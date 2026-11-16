@@ -139,7 +139,7 @@ describe('SchemaForm', () => {
     // Remover confirma num diálogo: Esc e Cancelar não removem e devolvem o foco ao botão.
     // O remover é um botão de ícone no cabeçalho do item (#592), não mais o botão vermelho.
     const removeFirst = screen.getByRole('button', { name: 'Remover pergunta 1' });
-    expect(removeFirst.className).not.toContain('text-error');
+    expect(removeFirst.className).not.toContain('bg-error');
     expect(removeFirst.className).toContain('h-8');
     expect(removeFirst.className).toContain('w-8');
     removeFirst.focus();
@@ -898,7 +898,7 @@ describe('SchemaForm: formulário de tela (#328)', () => {
     );
     await user.type(screen.getByLabelText(fieldLabel('Nome')), 'Ana');
     const discard = screen.getByRole('button', { name: 'Descartar' });
-    expect(discard.className).toContain('text-error');
+    expect(discard.className).toContain('bg-error');
     expect(screen.queryByRole('link', { name: 'Voltar' })).toBeNull();
 
     await user.click(discard);

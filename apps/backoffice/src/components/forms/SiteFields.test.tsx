@@ -107,7 +107,7 @@ describe('campos da configuração do site', () => {
 
     const group = screen.getByRole('group', { name: 'Recursos ligados' });
     const removeFirst = within(group).getByRole('button', { name: 'Remover recurso 1' });
-    expect(removeFirst.className).toContain('text-error');
+    expect(removeFirst.className).toContain('bg-error');
     removeFirst.focus();
     // Cancelar não remove e devolve o foco ao botão; "Remover" do diálogo remove.
     await user.keyboard('{Enter}');

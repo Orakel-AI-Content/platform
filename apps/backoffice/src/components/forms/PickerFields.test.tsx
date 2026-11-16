@@ -175,7 +175,7 @@ describe('seletores', () => {
     ).toBeNull();
     // Remover confirma num diálogo (#327): Cancelar mantém a imagem e devolve o foco ao botão.
     const remove = within(cover).getByRole('button', { name: 'Remover' });
-    expect(remove.className).toContain('text-error');
+    expect(remove.className).toContain('bg-error');
     await user.click(remove);
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());

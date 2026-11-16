@@ -39,10 +39,11 @@ acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
   fundo passa ao `primary-deep` (`solid`, com halo no hover; página atual da paginação; aba em
   pílula; dia, mês e ano selecionados; etapa concluída; Switcher ligado; indicador de
   navegação; contador do menu). O vermelho sólido ("Confirmar" de remoção e o selo do Badge)
-  segue a mesma regra, com o fundo `error-deep` no escuro. Gatilho que leva ao ar em `successButtonClass`, que volta ou interrompe em
-  `warningButtonClass` e que remove ou aborta em `dangerButtonClass`
-  (`shared/ConfirmDialog.tsx`): borda de 1px, texto na cor e, no hover, a borda inteira e um
-  halo; tinta de 10% só no escuro. Confirmação de remoção no `solid` em `bg-error`. Rótulo em
+  segue a mesma regra, com o fundo `error-deep` no escuro. Gatilho que leva ao ar em `successButtonClass` e que volta ou interrompe em
+  `warningButtonClass` (`shared/ConfirmDialog.tsx`): borda de 1px, texto na cor e, no hover, a
+  borda inteira e um halo; tinta de 10% só no escuro. Gatilho que remove ou aborta em
+  `dangerButtonClass`: vermelho sólido com texto branco (`error` no claro, `error-deep` no
+  escuro) e halo no hover. Confirmação de remoção no `solid` em `bg-error`. Rótulo em
   `font-semibold`; a transição (cor, borda, sombra e escala) some com movimento reduzido.
 - **Cores:** Tailwind 4, só com os tokens do `@theme inline` de `src/app/globals.css`; nada de
   cor solta. Os nomes são os do Ecme: `primary` (com `-deep`, `-mild` e `-subtle`), `error`,
@@ -695,8 +696,8 @@ Na Visão geral do site (`sites/[site]/page.tsx`, #596), o mesmo cartão em
   (#327). O estado (aberto e o alvo) fica no próprio componente, e a ação só roda no
   `onConfirm`; o título pergunta e nomeia o alvo ("Remover pergunta 2?", "Publicar exemplo-a
   agora?"), e o "Confirmar" diz o verbo ("Remover", "Publicar"). O botão que abre a
-  confirmação usa o `dangerButtonClass` no `customColorClass` (contorno de 1px e texto em
-  `error`; branco no claro, tinta de 10% no escuro; ver "Botões"), e o "Confirmar", o
+  confirmação usa o `dangerButtonClass` no `customColorClass` (vermelho sólido com texto
+  branco; ver "Botões"), e o "Confirmar", o
   `dangerConfirmButtonProps` no `confirmButtonProps` (`bg-error`). Na aba Publicação da página
   do site (#873), o contorno do
   gatilho diz a função: `successButtonClass` (verde) no que avança ("Publicar agora",

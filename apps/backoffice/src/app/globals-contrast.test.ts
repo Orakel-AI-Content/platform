@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  dangerButtonClass,
-  successButtonClass,
-  warningButtonClass,
-} from '../components/shared/ConfirmDialog.tsx';
+import { successButtonClass, warningButtonClass } from '../components/shared/ConfirmDialog.tsx';
 
 // Contraste dos tokens do Backoffice (#85; paleta do Ecme desde #202), lidos do próprio
 // globals.css nos dois temas. A razão é a da WCAG 2.x, como em packages/tokens/src/contrast.ts
@@ -335,6 +331,14 @@ const ECME_PAIRS: readonly EcmePair[] = [
     minimum: 4.5,
   },
   {
+    // Gatilho de remoção (`dangerButtonClass`, ADR 0026): sólido como o "Confirmar".
+    name: 'gatilho de remoção',
+    theme: 'claro',
+    text: 'text-neutral',
+    background: 'hover:bg-error',
+    minimum: 4.5,
+  },
+  {
     name: 'botão default',
     theme: 'claro',
     text: 'text-gray-700',
@@ -365,6 +369,14 @@ const ECME_PAIRS: readonly EcmePair[] = [
     theme: 'escuro',
     text: 'text-neutral',
     background: 'dark:bg-error-deep',
+    minimum: 4.5,
+    ecmeBackground: 'dark:bg-error',
+  },
+  {
+    name: 'gatilho de remoção',
+    theme: 'escuro',
+    text: 'dark:text-neutral',
+    background: 'dark:hover:bg-error-deep',
     minimum: 4.5,
     ecmeBackground: 'dark:bg-error',
   },
@@ -2246,7 +2258,8 @@ describe('pares do Ecme como o tema os combina', () => {
   });
 });
 
-// Gatilhos pela consequência (ADR 0026): o texto na cor sobre a tinta da mesma cor, que o par
+// Gatilhos de contorno (ADR 0026; o de remoção é sólido, nos pares acima): o texto na cor sobre
+// a tinta da mesma cor, que o par
 // acima não mede (o alfa do `#rrggbbaa` e do `/NN` é ignorado). Aqui a tinta é mesclada ao
 // fundo em que o botão aparece: no claro, o branco do próprio botão; no escuro, o cartão
 // (`gray-800`, o mais claro) e a página (`gray-950`). Vale em repouso e no hover.
@@ -2261,7 +2274,6 @@ function mixed(theme: Theme, color: string, alpha: number, background: string): 
 }
 
 describe.each([
-  ['danger', dangerButtonClass()],
   ['success', successButtonClass()],
   ['warning', warningButtonClass()],
 ])('gatilho %s', (_name, classes) => {
