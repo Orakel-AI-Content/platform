@@ -12,6 +12,7 @@ Monorepo da plataforma Orakel AI: uma rede de 5 a 20 sites de conteúdo gerados 
 
 - [Pré-requisitos](#pré-requisitos)
 - [Primeira vez](#primeira-vez)
+- [Reiniciar depois de mudar](#reiniciar-depois-de-mudar)
 - [Comandos](#comandos)
 - [Versão do site-builder e builds](#versão-do-site-builder-e-builds)
 - [Endereços e acessos](#endereços-e-acessos)
@@ -43,6 +44,31 @@ Pronto: o Backoffice fica em https://admin.orakel.localhost, e os sites de exemp
 (https://exemplo-a.localhost…) assim que o `build-runner` termina os builds que o seed pediu
 (veja [Endereços e acessos](#endereços-e-acessos)). Daí em diante, publicar e trocar versão é
 pelos botões do Backoffice ([Versão do site-builder e builds](#versão-do-site-builder-e-builds)).
+
+## Reiniciar depois de mudar
+
+O `local:up` só constrói as imagens que faltam. Imagem presente, mas desatualizada em relação
+ao código, não é detectada, por isso reconstrua antes de subir:
+
+```sh
+pnpm local:images && pnpm local:up   # reconstrói as imagens, recria os containers que mudaram e migra o banco
+```
+
+| Mudei…                                        | Comando                                                                    |
+| --------------------------------------------- | -------------------------------------------------------------------------- |
+| Qualquer código                               | `pnpm local:images && pnpm local:up`                                       |
+| Só o Backoffice (mais rápido)                 | `docker/bake.sh images && pnpm local:up`                                   |
+| Só o `.env.local`                             | `pnpm local:up`                                                            |
+| Os sites (`apps/blog`, pacotes, site-builder) | O primeiro comando e, no Backoffice, os passos abaixo (¹)                  |
+| Algo e quero começar do zero (apaga os dados) | `pnpm local:reset && pnpm local:up && pnpm local:seed && pnpm local:trust` |
+
+(¹) Os sites e a prévia rodam numa versão do site-builder, não na imagem `local`. Depois de
+reconstruir, em `/releases`, use "Gerar nova versão" e depois "Atualizar todos os sites"
+(detalhes em [Versão do site-builder e builds](#versão-do-site-builder-e-builds)).
+
+Confira com `pnpm local:check`. O `local:images` regrava a tag `local`, que é compartilhada:
+com sessões em paralelo, veja
+[`local-setup.md`](docs/guides/local-setup.md#sessões-em-paralelo).
 
 ## Comandos
 
