@@ -9,7 +9,7 @@ import type { Role } from '@/db/schema/index.ts';
 
 // Tela de revisão (#767): com `content.amend` e a versão em revisão, o passo Ajustes recebe o
 // editor no modo `amend`, ligado à versão vista e voltando à revisão em `?passo=ajustes`; a
-// prévia continua ao lado. Sem a permissão, ou fora de revisão, nada de editor (nem as opções
+// versão não aparece embutida (#880). Sem a permissão, ou fora de revisão, nada de editor (nem as opções
 // dele são lidas), e o "Corrigir" da rota provisória (#751) não existe mais. O parecer automático
 // da versão vista (workspace#94) vai ao painel com os rótulos dos três pontos.
 
@@ -122,8 +122,8 @@ describe('tela de revisão, passo Ajustes (#767)', () => {
       defaultValues: data,
       previewUrl: '/previa/exemplo-a/guia',
     });
-    // A prévia continua na tela, ao lado do painel.
-    expect(findAll(page, 'iframe')).toHaveLength(1);
+    // Sem visualização embutida (#880): a prévia só abre pelo cabeçalho, em nova aba.
+    expect(findAll(page, 'iframe')).toHaveLength(0);
   });
 
   it('sem content.amend, nem editor nem leitura das opções', async () => {
