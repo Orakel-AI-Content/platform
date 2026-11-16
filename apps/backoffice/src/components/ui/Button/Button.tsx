@@ -4,8 +4,10 @@
 //   `aria-disabled` em outro elemento (`asElement`); o Ecme o descartava;
 // - `loading` anuncia o estado (`aria-busy` e `aria-disabled`) e continua bloqueando o clique,
 //   sem tirar o foco do botão;
-// - o `solid` usa `dark:text-gray-950`: o texto branco sobre o `primary` do escuro dá 3,56:1
-//   (par em ECME_PAIRS do globals-contrast.test.ts);
+// - o `solid` mantém o texto branco no escuro e troca o fundo pelo `primary-deep` (4,83:1); o
+//   `primary` do escuro dá 3,56:1 com branco (par em ECME_PAIRS do globals-contrast.test.ts). No
+//   hover do escuro, o fundo fica e entra o halo dos gatilhos (ADR 0026): clarear o azul derruba
+//   o contraste, e um filtro de brilho escureceria o texto junto;
 // - `href` e `download` tipados (#247), para o link com cara de botão (`asElement={Link}` ou
 //   `asElement="a"`), como o `href` do Dropdown.Item (#239); `target` e `rel` (#274), para o
 //   link que abre em nova aba.
@@ -138,11 +140,13 @@ const Button = (props: ButtonProps) => {
   const solidColor = () => {
     const btn = {
       bgColor: classNames(
-        active ? `bg-primary-deep` : `bg-primary`,
+        active ? `bg-primary-deep` : `bg-primary dark:bg-primary-deep`,
         'shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_2px_rgb(0_0_0/0.12)]',
       ),
-      textColor: 'text-neutral dark:text-gray-950',
-      hoverColor: active ? '' : `hover:bg-primary-mild`,
+      textColor: 'text-neutral',
+      hoverColor: active
+        ? ''
+        : `hover:bg-primary-mild dark:hover:bg-primary-deep dark:hover:ring-4 dark:hover:ring-primary/25`,
       activeColor: ``,
     };
     return getBtnColor(btn);

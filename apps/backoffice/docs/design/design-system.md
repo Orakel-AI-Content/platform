@@ -35,7 +35,8 @@ acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
 - **Botões (ADR 0026):** o estilo segue a função. Principal em `solid` (azul), uma por área:
   o próximo passo do trabalho. Secundária no `default`: branco com borda no claro; no escuro,
   contorno `gray-600` sem preenchimento, para não se confundir com o campo. Terciária no
-  `plain`. Gatilho que leva ao ar em `successButtonClass`, que volta ou interrompe em
+  `plain`. O `solid` tem texto branco nos dois temas; no escuro, sobre o `primary-deep`, com
+  halo no hover. Gatilho que leva ao ar em `successButtonClass`, que volta ou interrompe em
   `warningButtonClass` e que remove ou aborta em `dangerButtonClass`
   (`shared/ConfirmDialog.tsx`): borda de 1px, texto na cor e, no hover, a borda inteira e um
   halo; tinta de 10% só no escuro. Confirmação de remoção no `solid` em `bg-error`. Rótulo em
@@ -78,6 +79,7 @@ acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
   | Tamanho do arquivo no Upload, escuro      | `dark:text-gray-400` (4,11:1)        | `dark:text-gray-300` (6,99:1)              |
   | Foco no remover arquivo do Upload, escuro | `outline-ring` (2,91:1)              | `dark:outline-primary-mild` (3,50:1)       |
   | Hover do Button `plain`, claro            | `hover:text-primary-mild` (4,14:1)   | `hover:text-primary-deep` (6,21:1)         |
+  | Fundo do Button `solid`, escuro           | `bg-primary` com branco (3,56:1)     | `dark:bg-primary-deep` (4,83:1)            |
 
   Par novo de texto ou foco sobre fundo, com ou sem `dark:`, entra em `ECME_PAIRS`, no tema em
   que aparece.

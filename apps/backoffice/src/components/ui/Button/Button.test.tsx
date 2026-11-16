@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Button } from './index.tsx';
 
-// Button do Ecme (#205): variantes com as cores do template (o `solid` com texto escuro no tema
-// escuro), `disabled` como atributo nativo e `loading` anunciado sem perder o foco.
+// Button do Ecme (#205): variantes com as cores do template (o `solid` com texto branco também no
+// escuro, sobre o `primary-deep`, ADR 0026), `disabled` como atributo nativo e `loading` anunciado sem perder o foco.
 
 afterEach(cleanup);
 
@@ -25,7 +25,9 @@ describe('Button', () => {
     expect(solid.className).toContain('button');
     expect(solid.className).toContain('bg-primary');
     expect(solid.className).toContain('text-neutral');
-    expect(solid.className).toContain('dark:text-gray-950');
+    // Texto branco também no escuro, sobre o `primary-deep` (ADR 0026).
+    expect(solid.className).not.toContain('dark:text-gray-950');
+    expect(solid.className).toContain('dark:bg-primary-deep');
     expect(solid.className).toContain('hover:bg-primary-mild');
 
     const plain = screen.getByRole('button', { name: 'Cancelar' });

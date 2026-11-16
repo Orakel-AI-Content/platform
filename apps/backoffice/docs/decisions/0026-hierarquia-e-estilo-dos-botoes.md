@@ -34,7 +34,12 @@ A função do botão decide o estilo:
   escuro, é transparente, com borda `gray-600` e `text-gray-100`. No hover, fundo e borda sobem
   um degrau (`gray-50` e `gray-400` no claro; `gray-700` e `gray-500` no escuro), sem o
   contorno azul do Ecme.
-- **`solid`:** ganha um brilho de 1px no topo e uma sombra curta. As cores ficam as do Ecme.
+- **`solid`:** ganha um brilho de 1px no topo e uma sombra curta. O texto fica branco também
+  no escuro: o fundo passa ao `primary-deep` (4,83:1 com branco), porque o `primary` do escuro
+  dá 3,56:1. No hover do escuro, o fundo não muda e entra um halo `ring-4` em `primary` a 25%,
+  como nos gatilhos: clarear o azul derrubaria o contraste, e um filtro de brilho escureceria o
+  texto junto. O "Confirmar" de remoção (`bg-error`) mantém o texto `gray-950` no escuro, porque
+  branco sobre o `error` do escuro não chega a 4,5:1.
 - **Gatilhos pela consequência:** borda de 1px na cor a 50% (40% no escuro), texto na cor e,
   no hover, a borda inteira e um halo `ring-4` a 15%. No claro, o fundo fica branco, porque os
   tokens do claro chegam a 4,5:1 só sobre o branco e qualquer tinta os derruba. No escuro, a

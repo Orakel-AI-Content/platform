@@ -326,6 +326,13 @@ const ECME_PAIRS: readonly EcmePair[] = [
     minimum: 4.5,
   },
   {
+    name: 'confirmar remoção',
+    theme: 'claro',
+    text: 'text-neutral',
+    background: 'bg-error',
+    minimum: 4.5,
+  },
+  {
     name: 'botão default',
     theme: 'claro',
     text: 'text-gray-700',
@@ -333,18 +340,29 @@ const ECME_PAIRS: readonly EcmePair[] = [
     minimum: 4.5,
   },
   {
+    // Texto branco (ADR 0026): o fundo vira o `primary-deep`; o `primary` do Ecme não chega.
     name: 'botão solid',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
+    // O hover mantém o fundo e ganha o halo; o `primary-mild` do Ecme não chega com branco.
     name: 'botão solid no hover',
     theme: 'escuro',
+    text: 'text-neutral',
+    background: 'dark:hover:bg-primary-deep',
+    minimum: 4.5,
+    ecmeBackground: 'dark:hover:bg-primary-mild',
+  },
+  {
+    // "Confirmar" da remoção (`dangerConfirmButtonProps`): texto escuro sobre o `error`.
+    name: 'confirmar remoção',
+    theme: 'escuro',
     text: 'dark:text-gray-950',
-    background: 'dark:hover:bg-primary-mild',
+    background: 'dark:bg-error',
     minimum: 4.5,
     ecme: 'text-neutral',
   },
