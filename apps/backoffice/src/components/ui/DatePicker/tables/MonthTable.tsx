@@ -60,7 +60,7 @@ const MonthTable = (props: MonthTableProps) => {
         className={classNames(
           'month-picker-cell',
           active && !disabled
-            ? 'month-picker-cell-active bg-primary'
+            ? 'month-picker-cell-active bg-primary dark:bg-primary-deep'
             : 'text-gray-800 dark:text-gray-100',
           !active && !disabled && 'hover:bg-gray-100 dark:hover:bg-gray-600',
           disabled && 'month-picker-cell-disabled',

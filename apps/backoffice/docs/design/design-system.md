@@ -35,8 +35,10 @@ acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
 - **Botões (ADR 0026):** o estilo segue a função. Principal em `solid` (azul), uma por área:
   o próximo passo do trabalho. Secundária no `default`: branco com borda no claro; no escuro,
   contorno `gray-600` sem preenchimento, para não se confundir com o campo. Terciária no
-  `plain`. O `solid` tem texto branco nos dois temas; no escuro, sobre o `primary-deep`, com
-  halo no hover. Gatilho que leva ao ar em `successButtonClass`, que volta ou interrompe em
+  `plain`. Todo fundo azul com texto ou ícone tem texto branco nos dois temas: no escuro, o
+  fundo passa ao `primary-deep` (`solid`, com halo no hover; página atual da paginação; aba em
+  pílula; dia, mês e ano selecionados; etapa concluída; Switcher ligado; indicador de
+  navegação; contador do menu). Gatilho que leva ao ar em `successButtonClass`, que volta ou interrompe em
   `warningButtonClass` e que remove ou aborta em `dangerButtonClass`
   (`shared/ConfirmDialog.tsx`): borda de 1px, texto na cor e, no hover, a borda inteira e um
   halo; tinta de 10% só no escuro. Confirmação de remoção no `solid` em `bg-error`. Rótulo em

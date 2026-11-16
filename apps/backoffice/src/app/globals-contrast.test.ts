@@ -416,8 +416,8 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'selo da barra lateral',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
   },
   {
@@ -779,10 +779,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'aba ativa em pílula',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   // Pagination (#214): página, página no hover, página atual e total. A página e o total no
   // claro são medidos sobre o body, o fundo mais escuro em que aparecem; no escuro, sobre o
@@ -834,10 +834,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'página atual da paginação',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
     name: 'total da paginação',
@@ -1274,10 +1274,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'texto do switcher ligado',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-white',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
     name: 'item do segmento',
@@ -1490,10 +1490,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'dia selecionado',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
     name: 'marca de hoje',
@@ -1535,10 +1535,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'mês ou ano ativo',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   // DateTimepicker (#318): o Calendar e o foco sobre o painel (`.picker-panel`: bg-white no
   // claro, como o cartão, e dark:bg-gray-900 no escuro). O TimeInput, o Button e o botão de
@@ -1825,10 +1825,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'ícone da etapa concluída',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-white',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
     name: 'número da etapa atual no body',
@@ -2014,8 +2014,8 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'indicador de navegação',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
   },
   // Skip link do (admin)/layout.tsx (#396): visível só com foco, com o texto do body sobre o

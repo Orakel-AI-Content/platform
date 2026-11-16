@@ -4,8 +4,8 @@
 //   única <ul>;
 // - `getPageHref(page)` opcional: com ele, cada posição é um `next/link` para a URL que quem
 //   chama monta (a lista conhece os outros filtros da query), e a paginação funciona sem JS;
-// - página atual no escuro com `dark:text-gray-950` sobre `dark:bg-primary` (o `text-neutral`
-//   do Ecme não chega a 4,5:1; docs/migration/ecme.md).
+// - página atual no escuro com texto branco sobre `dark:bg-primary-deep` (4,83:1; o branco sobre
+//   o `dark:bg-primary` do Ecme dá 3,56:1; ADR 0026).
 'use client';
 
 import { useState, useMemo } from 'react';
@@ -113,7 +113,7 @@ const Pagination = (props: PaginationProps) => {
   const pagerClass = {
     default: 'pagination-pager',
     inactive: 'pagination-pager-inactive',
-    active: `text-primary dark:bg-primary dark:text-gray-950`,
+    active: `text-primary dark:bg-primary-deep dark:text-neutral`,
     disabled: 'pagination-pager-disabled',
   };
 

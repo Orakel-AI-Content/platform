@@ -56,7 +56,11 @@ const VerticalSingleMenuItem = ({
       {showIcon && <VerticalMenuIcon icon={nav.icon} />}
       <span className={sideCollapsed ? 'sr-only' : undefined}>{nav.title}</span>
       {count && !sideCollapsed && (
-        <Badge aria-hidden="true" content={count.count} className="ml-auto bg-primary" />
+        <Badge
+          aria-hidden="true"
+          content={count.count}
+          className="ml-auto bg-primary dark:bg-primary-deep dark:text-neutral"
+        />
       )}
     </Link>
   );

@@ -9,8 +9,8 @@
 //   `PiCheckBold`/`PiXBold` (`react-icons/pi`);
 // - com `onStepChange`, o clique fica num <button type="button"> no `step-item-wrapper` (no Ecme,
 //   `onClick` no `div`, fora do teclado): Tab, Enter e Espaço nativos e o foco da regra global;
-// - cores pelo contraste (globals-contrast.test.ts): o ✓ da concluída é `dark:text-gray-950` no
-//   escuro (no Ecme, `text-white` sobre `primary`, 3,56:1); o hover do título clicável é
+// - cores pelo contraste (globals-contrast.test.ts): o ✓ da concluída fica branco, sobre
+//   `dark:bg-primary-deep` no escuro (no Ecme, `primary`, 3,56:1 com branco; ADR 0026); o hover do título clicável é
 //   `dark:hover:text-primary-mild` (no Ecme, `text-primary`, 4,25:1 no cartão); o vermelho
 //   padrão do Tailwind (`red-500`), fora da paleta, vira o token `error`.
 import classNames from '../utils/classNames';
@@ -81,7 +81,7 @@ const StepItem = (props: StepItemProps) => {
 
   const stepIconClass = classNames(
     `step-item-icon step-item-icon-${status}`,
-    status === COMPLETE && `bg-primary text-white dark:text-gray-950`,
+    status === COMPLETE && `bg-primary text-white dark:bg-primary-deep dark:text-white`,
     status === ERROR && `step-item-icon-error`,
     status === IN_PROGRESS &&
       `text-primary dark:text-gray-100 border-primary step-item-icon-current`,

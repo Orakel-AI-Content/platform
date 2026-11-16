@@ -40,6 +40,11 @@ A função do botão decide o estilo:
   como nos gatilhos: clarear o azul derrubaria o contraste, e um filtro de brilho escureceria o
   texto junto. O "Confirmar" de remoção (`bg-error`) mantém o texto `gray-950` no escuro, porque
   branco sobre o `error` do escuro não chega a 4,5:1.
+- **Texto branco em todo azul:** a mesma troca vale para toda peça com texto ou ícone sobre o
+  azul: página atual da paginação, aba em pílula, dia, mês e ano selecionados no calendário,
+  ícone da etapa concluída, Switcher ligado, indicador de navegação e contador do menu. No
+  escuro, o fundo passa ao `primary-deep` e o texto fica branco, com `dark:text-*` explícito
+  para vencer a cor de texto que a peça já tem no escuro.
 - **Gatilhos pela consequência:** borda de 1px na cor a 50% (40% no escuro), texto na cor e,
   no hover, a borda inteira e um halo `ring-4` a 15%. No claro, o fundo fica branco, porque os
   tokens do claro chegam a 4,5:1 só sobre o branco e qualquer tinta os derruba. No escuro, a
