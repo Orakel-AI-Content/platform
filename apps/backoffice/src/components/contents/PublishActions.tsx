@@ -1,6 +1,7 @@
 'use client';
 
 import type { ActionResult } from '@/components/shared/actionResult.ts';
+import { successButtonClass } from '@/components/shared/ConfirmDialog.tsx';
 import { formatDateTime } from '@/components/shared/siteLabels.ts';
 import { Button } from '@/components/ui/Button';
 
@@ -57,10 +58,11 @@ export function PublishActions({
         disabled={scope.pending}
         onSchedule={(at) => scope.run(() => schedule(at.toISOString()))}
       />
+      {/* Leva ao ar: o gatilho verde (ADR 0026), como o "Publicar agora" do site. */}
       <Button
         type="button"
-        variant="solid"
         size="sm"
+        customColorClass={successButtonClass}
         disabled={scope.pending}
         onClick={() => scope.run(publish)}
       >

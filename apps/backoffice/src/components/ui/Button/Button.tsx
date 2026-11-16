@@ -4,14 +4,19 @@
 //   `aria-disabled` em outro elemento (`asElement`); o Ecme o descartava;
 // - `loading` anuncia o estado (`aria-busy` e `aria-disabled`) e continua bloqueando o clique,
 //   sem tirar o foco do botão;
-// - o `solid` usa `dark:text-gray-950`: o texto branco sobre o `primary` do escuro dá 3,56:1
-//   (par em ECME_PAIRS do globals-contrast.test.ts);
+// - o `solid` mantém o texto branco no escuro e troca o fundo pelo `primary-deep` (4,83:1); o
+//   `primary` do escuro dá 3,56:1 com branco (par em ECME_PAIRS do globals-contrast.test.ts). No
+//   hover do escuro, o fundo fica e entra o halo dos gatilhos (ADR 0026): clarear o azul derruba
+//   o contraste, e um filtro de brilho escureceria o texto junto;
 // - `href` e `download` tipados (#247), para o link com cara de botão (`asElement={Link}` ou
 //   `asElement="a"`), como o `href` do Dropdown.Item (#239); `target` e `rel` (#274), para o
 //   link que abre em nova aba.
 // - o hover do `plain` usa `hover:text-primary-deep` no claro: o `primary-mild` do Ecme dá 4,14:1
 //   sobre `gray-100` (#396; par em ECME_PAIRS); o escuro mantém o `primary-mild`. Saem o
 //   `dark:primary-mild` e o `dark:active:primary-mild` do Ecme, que não são utilities.
+// - revisão dos botões (ADR 0026): o `default` deixa de ser um bloco `gray-700` no escuro (igual
+//   aos campos) e vira contorno `gray-600` sem preenchimento; no hover, fundo e borda sobem um
+//   degrau, sem o contorno azul do Ecme. O `solid` ganha o brilho de 1px no topo e a sombra curta.
 'use client';
 
 import classNames from '../utils/classNames';
@@ -134,9 +139,14 @@ const Button = (props: ButtonProps) => {
 
   const solidColor = () => {
     const btn = {
-      bgColor: active ? `bg-primary-deep` : `bg-primary`,
-      textColor: 'text-neutral dark:text-gray-950',
-      hoverColor: active ? '' : `hover:bg-primary-mild`,
+      bgColor: classNames(
+        active ? `bg-primary-deep` : `bg-primary dark:bg-primary-deep`,
+        'shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_2px_rgb(0_0_0/0.12)]',
+      ),
+      textColor: 'text-neutral',
+      hoverColor: active
+        ? ''
+        : `hover:bg-primary-mild dark:hover:bg-primary-deep dark:hover:ring-4 dark:hover:ring-primary/25`,
       activeColor: ``,
     };
     return getBtnColor(btn);
@@ -155,12 +165,12 @@ const Button = (props: ButtonProps) => {
   const defaultColor = () => {
     const btn = {
       bgColor: active
-        ? `bg-gray-100 border border-gray-300 dark:bg-gray-500 dark:border-gray-500`
-        : `bg-white border border-gray-300 dark:bg-gray-700 dark:border-gray-700`,
-      textColor: `text-gray-600 dark:text-gray-100`,
+        ? `bg-gray-100 border border-gray-400 dark:bg-gray-700 dark:border-gray-500`
+        : `bg-white border border-gray-300 shadow-xs dark:bg-transparent dark:border-gray-600 dark:shadow-none`,
+      textColor: `text-gray-700 dark:text-gray-100`,
       hoverColor: active
         ? ''
-        : `ring-primary dark:ring-white hover:border-primary dark:hover:border-white hover:ring-1 hover:text-primary dark:hover:text-white dark:hover:bg-transparent`,
+        : `hover:bg-gray-50 hover:border-gray-400 hover:text-gray-900 dark:hover:bg-gray-700 dark:hover:border-gray-500 dark:hover:text-white`,
       activeColor: ``,
     };
     return getBtnColor(btn);

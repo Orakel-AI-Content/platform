@@ -1,12 +1,17 @@
 /* Ecme v1.3.10 (e5f9a1d): src/assets/styles/components/_button.css
    Adaptado (#205): sem o `outline-none` do Ecme, que em @layer components venceria a regra
-   global de foco do @layer base (globals.css) e apagaria o contorno de 2px do teclado. */
+   global de foco do @layer base (globals.css) e apagaria o contorno de 2px do teclado.
+   Revisão dos botões (ADR 0026): `font-semibold` no lugar do `font-bold`, e a transição cobre
+   cor, borda e sombra (o hover deixa de saltar), além da escala do clique; com movimento
+   reduzido, nada anima. */
 @layer components {
   .button {
-    @apply font-bold whitespace-nowrap content-center;
+    @apply font-semibold whitespace-nowrap content-center;
+    @apply transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out;
+    @apply motion-reduce:transition-none;
   }
 
   .button-press-feedback {
-    @apply transition-transform active:scale-[0.98];
+    @apply active:scale-[0.98] motion-reduce:active:scale-100;
   }
 }

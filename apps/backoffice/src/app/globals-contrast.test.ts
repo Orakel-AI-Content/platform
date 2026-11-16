@@ -2,6 +2,12 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import {
+  dangerButtonClass,
+  successButtonClass,
+  warningButtonClass,
+} from '../components/shared/ConfirmDialog.tsx';
+
 // Contraste dos tokens do Backoffice (#85; paleta do Ecme desde #202), lidos do próprio
 // globals.css nos dois temas. A razão é a da WCAG 2.x, como em packages/tokens/src/contrast.ts
 // (que o pacote não exporta); a leitura de hex e OKLCH fica aqui para o Backoffice não depender
@@ -320,33 +326,52 @@ const ECME_PAIRS: readonly EcmePair[] = [
     minimum: 4.5,
   },
   {
+    name: 'confirmar remoção',
+    theme: 'claro',
+    text: 'text-neutral',
+    background: 'bg-error',
+    minimum: 4.5,
+  },
+  {
     name: 'botão default',
     theme: 'claro',
-    text: 'text-gray-600',
+    text: 'text-gray-700',
     background: 'bg-white',
     minimum: 4.5,
   },
   {
+    // Texto branco (ADR 0026): o fundo vira o `primary-deep`; o `primary` do Ecme não chega.
     name: 'botão solid',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
+    // O hover mantém o fundo e ganha o halo; o `primary-mild` do Ecme não chega com branco.
     name: 'botão solid no hover',
     theme: 'escuro',
+    text: 'text-neutral',
+    background: 'dark:hover:bg-primary-deep',
+    minimum: 4.5,
+    ecmeBackground: 'dark:hover:bg-primary-mild',
+  },
+  {
+    // "Confirmar" da remoção (`dangerConfirmButtonProps`): texto escuro sobre o `error`.
+    name: 'confirmar remoção',
+    theme: 'escuro',
     text: 'dark:text-gray-950',
-    background: 'dark:hover:bg-primary-mild',
+    background: 'dark:bg-error',
     minimum: 4.5,
     ecme: 'text-neutral',
   },
   {
+    // Sem preenchimento (ADR 0026): o fundo é o do cartão, o mais claro em que ele aparece.
     name: 'botão default',
     theme: 'escuro',
     text: 'dark:text-gray-100',
-    background: 'dark:bg-gray-700',
+    background: 'dark:bg-gray-800',
     minimum: 4.5,
   },
   // Badge, Tag e Avatar (#206).
@@ -1064,8 +1089,8 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'botão default no hover',
     theme: 'claro',
-    text: 'hover:text-primary',
-    background: 'bg-white',
+    text: 'hover:text-gray-900',
+    background: 'hover:bg-gray-50',
     minimum: 4.5,
   },
   {
@@ -1086,7 +1111,7 @@ const ECME_PAIRS: readonly EcmePair[] = [
     name: 'botão default no hover',
     theme: 'escuro',
     text: 'dark:hover:text-white',
-    background: 'dark:bg-gray-950',
+    background: 'dark:hover:bg-gray-700',
     minimum: 4.5,
   }, // Texto rico e popover de link (#275): o conteúdo e a barra sobre o fundo do editor (o
   // contêiner do `shared/RichTextEditor`, gray-100 e gray-700), e o campo de link sobre a
@@ -2216,5 +2241,55 @@ describe('pares do Ecme como o tema os combina', () => {
     const uses = (theme: ThemeName) =>
       ECME_PAIRS.filter((pair) => pair.theme === theme).map((pair) => pair.name);
     expect(uses('escuro')).toEqual(uses('claro'));
+  });
+});
+
+// Gatilhos pela consequência (ADR 0026): o texto na cor sobre a tinta da mesma cor, que o par
+// acima não mede (o alfa do `#rrggbbaa` e do `/NN` é ignorado). Aqui a tinta é mesclada ao
+// fundo em que o botão aparece: no claro, o branco do próprio botão; no escuro, o cartão
+// (`gray-800`, o mais claro) e a página (`gray-950`). Vale em repouso e no hover.
+function mixed(theme: Theme, color: string, alpha: number, background: string): string {
+  const fg = toSrgb(resolve(theme, color)!);
+  const bg = toSrgb(resolve(theme, background)!);
+  const channel = (i: number) =>
+    Math.round((fg[i]! * alpha + bg[i]! * (1 - alpha)) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${channel(0)}${channel(1)}${channel(2)}`;
+}
+
+describe.each([
+  ['danger', dangerButtonClass()],
+  ['success', successButtonClass()],
+  ['warning', warningButtonClass()],
+])('gatilho %s', (_name, classes) => {
+  const list = classes.split(' ');
+  const find = (pattern: RegExp) => {
+    const found = list.map((c) => pattern.exec(c)).find((m) => m !== null);
+    if (!found) throw new Error(`Sem ${pattern.source} em: ${classes}`);
+    return found;
+  };
+
+  it('claro: texto na cor sobre o branco, em repouso e no hover', () => {
+    const color = find(/^text-([\w-]+)$/)[1]!;
+    expect(find(/^bg-([\w-]+)$/)[1]).toBe('white');
+    expect(find(/^hover:bg-([\w-]+)$/)[1]).toBe('white');
+    expect(contrast(resolve(light, color)!, resolve(light, 'neutral')!)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+  });
+
+  it.each(['gray-800', 'gray-950'])('escuro: texto sobre a tinta no fundo %s', (background) => {
+    const color = find(/^dark:text-([\w-]+)$/)[1]!;
+    for (const pattern of [/^dark:bg-([\w-]+)\/(\d+)$/, /^dark:hover:bg-([\w-]+)\/(\d+)$/]) {
+      const [, tint, percent] = find(pattern);
+      const ratio = contrast(
+        resolve(dark, color)!,
+        mixed(dark, tint!, Number(percent) / 100, background),
+      );
+      expect(ratio, `${color} sobre ${tint}/${percent} em ${background}`).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    }
   });
 });

@@ -42,6 +42,7 @@ import {
 import { zonedDateTimeField } from '@/components/forms/ZonedDatetimeField';
 import { pushSuccess } from '@/components/shared/ActionFeedback.tsx';
 import { applyServerIssues } from '@/components/shared/applyServerIssues.ts';
+import { successButtonClass } from '@/components/shared/ConfirmDialog.tsx';
 import { ErrorSummary } from '@/components/shared/ErrorSummary.tsx';
 import { BLOCK_TYPE_LABEL } from '@/components/shared/siteLabels.ts';
 import { blockSummary, blockText } from '@/components/contents/blockSummary.ts';
@@ -539,8 +540,10 @@ export function ContentEditor({
       )}
       {canPublish && (
         // Como o envio: fora do `onSubmit`, e sem alteração publica a versão mais recente.
+        // Leva ao ar: o gatilho verde (ADR 0026).
         <Button
           type="button"
+          customColorClass={successButtonClass}
           disabled={busy}
           onClick={(event) => {
             setSending('publish');
