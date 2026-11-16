@@ -88,10 +88,10 @@ ThemeConfigurator completo.
   | Placeholder do campo, escuro                                 | `placeholder:text-gray-400` (4,11:1)             | `dark:placeholder:text-gray-300`           |
   | Descrição da notificação, escuro                             | `dark:text-gray-400` herdado do body (4,11:1)    | `dark:text-gray-300`                       |
   | `primary` como texto no cartão, escuro                       | `text-primary` (4,25:1)                          | `dark:text-primary-mild`                   |
-  | Texto do Badge, escuro                                       | `text-white` (2,82:1)                            | `text-neutral dark:text-gray-950` (7,02:1) |
+  | Texto do Badge, escuro                                       | `text-white` (2,82:1)                            | `dark:bg-error-deep` com branco (4,94:1)   |
   | Fundo das iniciais do Avatar, claro                          | `bg-gray-400` (2,31:1)                           | `bg-gray-600` (7,17:1)                     |
   | Item ativo do Menu na barra, escuro                          | `text-primary` (4,25:1)                          | `dark:text-primary-mild`                   |
-  | ✓ da etapa concluída do Steps, escuro                        | `text-white` (3,56:1)                            | `dark:text-gray-950` (5,56:1)              |
+  | ✓ da etapa concluída do Steps, escuro                        | `text-white` (3,56:1)                            | `dark:bg-primary-deep` com branco (4,83:1) |
   | Hover do título da etapa clicável do Steps no cartão, escuro | `text-primary` (4,25:1)                          | `dark:hover:text-primary-mild`             |
   | Título e ícone da etapa com erro do Steps                    | `text-red-500`/`border-red-500` (fora da paleta) | `text-error`/`border-error`                |
   | Hover do Button `plain`, claro                               | `hover:text-primary-mild` (4,14:1)               | `hover:text-primary-deep` (6,21:1)         |
