@@ -16,10 +16,16 @@ import {
   updateContent,
   type ContentEdit,
 } from '@/domain/content/contents.ts';
-import { publishVersion } from '@/domain/publications/publish.ts';
+import {
+  createAndPublish,
+  updateAndPublish,
+  type DirectPublication,
+} from '@/domain/publications/direct.ts';
+import { PUBLISH_DAY_TIME_ZONE, publishVersion } from '@/domain/publications/publish.ts';
 import { cancelScheduledPublication, schedulePublication } from '@/domain/publications/schedule.ts';
 import { unpublishContent, unpublishContents } from '@/domain/publications/unpublish.ts';
 import { resourcesFor } from '@/domain/sites/sites.ts';
+import { formatDateTime } from '@/components/shared/siteLabels.ts';
 
 import { noSession, refused } from '../content-form-result.ts';
 
@@ -121,6 +127,55 @@ export async function updateAndSubmitContentAction(
     ? `Versão ${version} salva e enviada para revisão.`
     : `Nenhuma alteração; a versão ${version} foi enviada para revisão.`;
   return { ok: true, message, id: contentId, saved };
+}
+
+/**
+ * O desfecho da publicação direta no toast: no ar, ou agendada na próxima vaga quando o limite
+ * diário do site já foi atingido (o horário em São Paulo, o dia do limite).
+ */
+function directMessage(published: DirectPublication): string {
+  const saved = published.created
+    ? `Versão ${published.version} salva e `
+    : `Versão ${published.version} `;
+  if (published.outcome === 'published') return `${saved}publicada.`;
+  return `${saved}agendada para ${formatDateTime(published.at, PUBLISH_DAY_TIME_ZONE)}: o limite diário de publicações do site já foi atingido.`;
+}
+
+/**
+ * Salvar e publicar na criação (ADR 0025): a versão 1 nasce e vai ao ar sem revisão, na mesma
+ * transação (`createAndPublish`); com o limite diário atingido, é agendada na próxima vaga.
+ */
+export async function createAndPublishContentAction(
+  siteId: string,
+  input: ContentEdit,
+): Promise<ContentFormResult> {
+  const actor = await currentActor();
+  if (!actor.ok) return noSession;
+  const result = await getDb().db.transaction(async (tx) =>
+    createAndPublish(tx, actor.value, siteId, input, await resourcesFor(tx, siteId)),
+  );
+  if (!result.ok) return refused(result.issues);
+  revalidateContentAndReview(siteId, result.value.id);
+  return { ok: true, message: directMessage(result.value), id: result.value.id };
+}
+
+/**
+ * Salvar e publicar na edição (ADR 0025): grava a N+1 e a publica sem revisão
+ * (`updateAndPublish`); sem alteração, publica a mais recente, se ainda não foi ao ar.
+ */
+export async function updateAndPublishContentAction(
+  siteId: string,
+  contentId: number,
+  input: ContentEdit,
+): Promise<ContentFormResult> {
+  const actor = await currentActor();
+  if (!actor.ok) return noSession;
+  const result = await getDb().db.transaction(async (tx) =>
+    updateAndPublish(tx, actor.value, siteId, contentId, input, await resourcesFor(tx, siteId)),
+  );
+  if (!result.ok) return refused(result.issues);
+  revalidateContentAndReview(siteId, contentId);
+  return { ok: true, message: directMessage(result.value), id: contentId };
 }
 
 /** Envia a versão mais recente (em rascunho) para revisão; a regra é do domínio. */

@@ -114,6 +114,12 @@ const SUBMIT_LABEL = {
 /** Rótulo de "Salvar e enviar para revisão" (#780), parado e durante o envio. */
 const SEND_LABEL = { idle: 'Salvar e enviar para revisão', pending: 'Enviando…' } as const;
 
+/** Rótulo de "Salvar e publicar" (ADR 0025), parado e durante o envio. */
+const PUBLISH_LABEL = { idle: 'Salvar e publicar', pending: 'Publicando…' } as const;
+
+/** Qual botão enviou o formulário: salvar, salvar e enviar, ou salvar e publicar. */
+type SendKind = 'save' | 'submit' | 'publish';
+
 /** Por quanto tempo o "Desfazer" da remoção de bloco fica disponível no toast (#112). */
 export const UNDO_MS = 10_000;
 
@@ -186,6 +192,7 @@ export function ContentEditor({
   options,
   action,
   submitAction,
+  publishAction,
   backHref,
   contentClassName,
   created = false,
@@ -210,6 +217,12 @@ export function ContentEditor({
    */
   submitAction?: (input: ContentEdit) => Promise<ContentFormResult>;
   /**
+   * Salvar e publicar sem revisão (ADR 0025), numa transação só. A página só a passa a quem
+   * edita e publica; com ela, fora do `amend`, a barra ganha o botão e o sucesso vai para o
+   * detalhe do conteúdo, como o envio.
+   */
+  publishAction?: (input: ContentEdit) => Promise<ContentFormResult>;
+  /**
    * Destino de "Voltar" (edição: link, com o aviso de saída) e de "Descartar" (criação:
    * confirmado num diálogo): o nível anterior da trilha. Na correção, para onde salvar leva
    * (a revisão, no passo Ajustes).
@@ -227,7 +240,7 @@ export function ContentEditor({
   const [pending, startTransition] = useTransition();
   const [summary, setSummary] = useState<string[]>([]);
   // Qual botão enviou: o rótulo de espera vai só nele.
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<SendKind>('save');
   // Toast do último bloco removido (#112): o "Desfazer" o devolve por 10 s, ou até salvar.
   const undoToast = useRef<string | null>(null);
   const form = useForm<FieldValues>({
@@ -383,17 +396,26 @@ export function ContentEditor({
     );
   };
 
-  /** Envio validado: salva (`action`) ou salva e envia para revisão (`submitAction`, #780). */
-  const onValid = (send: boolean) => (value: FieldValues) =>
+  /**
+   * Envio validado: salva (`action`), salva e envia para revisão (`submitAction`, #780) ou salva
+   * e publica (`publishAction`, ADR 0025).
+   */
+  const onValid = (kind: SendKind) => (value: FieldValues) =>
     startTransition(async () => {
       setSummary([]);
       // Valores crus da tela (o `value` do resolver já vem sem os vazios): base do reset.
       const sent = form.getValues();
-      const run = send && submitAction ? submitAction : action;
+      const run =
+        kind === 'submit' && submitAction
+          ? submitAction
+          : kind === 'publish' && publishAction
+            ? publishAction
+            : action;
       const result = await run(value as ContentEdit);
       if (result.ok) {
-        if (send) {
-          // O detalhe mostra o conteúdo em revisão; o toast confirma depois da navegação.
+        if (kind !== 'save') {
+          // O detalhe mostra o conteúdo em revisão ou publicado; o toast confirma depois da
+          // navegação.
           form.reset(sent);
           dropUndo();
           pushSuccess(result.message);
@@ -464,6 +486,8 @@ export function ContentEditor({
   const unchanged = mode !== 'create' && !form.formState.isDirty;
   // Fora da correção, e só se a página passa a action (#780).
   const canSend = mode !== 'amend' && submitAction !== undefined;
+  // Idem para a publicação direta: a página só a passa a quem edita e publica (ADR 0025).
+  const canPublish = mode !== 'amend' && publishAction !== undefined;
   // A correção só existe no passo Ajustes da revisão (#767): o rodapé fica no próprio formulário,
   // sem a barra fixa da página. As colunas são as da edição (#881).
   const embedded = mode === 'amend';
@@ -478,7 +502,7 @@ export function ContentEditor({
       aria-describedby={unchanged ? `${id}-save-note` : undefined}
       className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
     >
-      {SUBMIT_LABEL[mode][busy && !sending ? 'pending' : 'idle']}
+      {SUBMIT_LABEL[mode][busy && sending === 'save' ? 'pending' : 'idle']}
     </Button>
   );
   const extra = (
@@ -506,11 +530,24 @@ export function ContentEditor({
           disabled={busy}
           onClick={(event) => {
             // Antes da validação: o `isSubmitting` já põe a espera neste botão.
-            setSending(true);
-            void form.handleSubmit(onValid(true), onInvalid)(event);
+            setSending('submit');
+            void form.handleSubmit(onValid('submit'), onInvalid)(event);
           }}
         >
-          {SEND_LABEL[busy && sending ? 'pending' : 'idle']}
+          {SEND_LABEL[busy && sending === 'submit' ? 'pending' : 'idle']}
+        </Button>
+      )}
+      {canPublish && (
+        // Como o envio: fora do `onSubmit`, e sem alteração publica a versão mais recente.
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={(event) => {
+            setSending('publish');
+            void form.handleSubmit(onValid('publish'), onInvalid)(event);
+          }}
+        >
+          {PUBLISH_LABEL[busy && sending === 'publish' ? 'pending' : 'idle']}
         </Button>
       )}
     </>
@@ -542,8 +579,8 @@ export function ContentEditor({
             event.preventDefault();
             return;
           }
-          setSending(false);
-          void form.handleSubmit(onValid(false), onInvalid)(event);
+          setSending('save');
+          void form.handleSubmit(onValid('save'), onInvalid)(event);
         }}
       >
         {/* Duas colunas a partir de `xl` (#591), como o `ProductForm` do Ecme: os dados vêm

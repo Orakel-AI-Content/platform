@@ -83,6 +83,8 @@ type RenderProps = {
   respond?: (input: ContentEdit) => Promise<ContentFormResult>;
   /** Salvar e enviar para revisão (#780); sem ela, o botão não aparece. */
   submitAction?: (input: ContentEdit) => Promise<ContentFormResult>;
+  /** Salvar e publicar (ADR 0025); sem ela, o botão não aparece. */
+  publishAction?: (input: ContentEdit) => Promise<ContentFormResult>;
 };
 
 function renderEditor({
@@ -94,6 +96,7 @@ function renderEditor({
   previewUrl,
   respond = () => Promise.resolve(result),
   submitAction,
+  publishAction,
 }: RenderProps = {}) {
   const action = vi.fn<(input: ContentEdit) => Promise<ContentFormResult>>(respond);
   render(
@@ -106,6 +109,7 @@ function renderEditor({
         options={{ ...options, blockTypes }}
         action={action}
         submitAction={submitAction}
+        publishAction={publishAction}
         backHref={mode === 'create' ? '/sites/exemplo-a/conteudos' : BACK}
         created={created}
         previewUrl={previewUrl}
@@ -1071,6 +1075,76 @@ describe('título, slug e SEO (#590)', () => {
 
     await user.type(screen.getByLabelText('Descrição para buscadores'), 'A');
     expect(described('Descrição para buscadores')).toContain('1 caractere');
+  });
+});
+
+describe('salvar e publicar (ADR 0025)', () => {
+  const PUBLISH = 'Salvar e publicar';
+  const publishButton = () => screen.getByRole('button', { name: PUBLISH });
+  const published: ContentFormResult = { ok: true, message: 'Versão 2 salva e publicada.', id: 7 };
+  const publisher = (
+    respond: () => Promise<ContentFormResult> = () => Promise.resolve(published),
+  ) => vi.fn<(input: ContentEdit) => Promise<ContentFormResult>>(respond);
+
+  it('na criação e na edição, a barra tem o botão; na correção, não', () => {
+    for (const mode of ['create', 'edit'] as const) {
+      renderEditor({ mode, publishAction: publisher() });
+      const bar = screen.getByRole('button', { name: mode === 'create' ? 'Criar' : 'Salvar' });
+      expect(bar.closest('.sticky')?.contains(publishButton())).toBe(true);
+      cleanup();
+    }
+    renderEditor({ mode: 'amend', publishAction: publisher() });
+    expect(screen.queryByRole('button', { name: PUBLISH })).toBeNull();
+  });
+
+  it('sem a action da página (quem não publica), o botão não aparece', () => {
+    renderEditor({ submitAction: publisher() });
+    expect(screen.queryByRole('button', { name: PUBLISH })).toBeNull();
+  });
+
+  it('válido: chama só a action de publicar e vai para o detalhe do conteúdo', async () => {
+    const user = userEvent.setup();
+    const publishAction = publisher(() => Promise.resolve({ ...published, id: 9 }));
+    const submitAction = publisher();
+    const action = renderEditor({ mode: 'create', submitAction, publishAction });
+
+    await user.click(publishButton());
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/sites/exemplo-a/conteudos/9'));
+    expect(publishAction.mock.calls[0]?.[0]).toMatchObject({ title: 'Guia', slug: 'guia' });
+    expect(action).not.toHaveBeenCalled();
+    expect(submitAction).not.toHaveBeenCalled();
+    expect(await screen.findByText(published.message)).toBeTruthy();
+  });
+
+  it('na edição sem alteração, o botão ainda publica a versão mais recente', async () => {
+    const user = userEvent.setup();
+    const publishAction = publisher();
+    renderEditor({ publishAction });
+
+    expect(publishButton().hasAttribute('aria-disabled')).toBe(false);
+    await user.click(publishButton());
+
+    await waitFor(() => expect(publishAction).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(BACK));
+  });
+
+  it('recusa do domínio: o resumo, sem navegar', async () => {
+    const user = userEvent.setup();
+    renderEditor({
+      publishAction: publisher(() =>
+        Promise.resolve({
+          ok: false,
+          message: 'Não foi possível salvar o conteúdo.',
+          issues: [{ path: [], message: 'Nada a publicar: a versão 3 está publicado.' }],
+        }),
+      ),
+    });
+
+    await user.click(publishButton());
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Nada a publicar'));
+    expect(router.push).not.toHaveBeenCalled();
   });
 });
 

@@ -2,9 +2,14 @@ import { ContentEditor } from '@/components/contents/ContentEditor';
 import { noRead } from '@/components/shared/ForbiddenScreen';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { siteTrail } from '@/components/shared/trail.ts';
+import { can } from '@/domain/access/rbac.ts';
 
 import { noWrite, sitePageContext } from '../../editorial-page.tsx';
-import { createAndSubmitContentAction, createContentAction } from '../actions.ts';
+import {
+  createAndPublishContentAction,
+  createAndSubmitContentAction,
+  createContentAction,
+} from '../actions.ts';
 import { editorOptions } from '../editor-options.ts';
 
 export const dynamic = 'force-dynamic';
@@ -53,6 +58,11 @@ export default async function NewContentPage({ params }: { params: Promise<{ sit
         options={options}
         action={createContentAction.bind(null, site.id)}
         submitAction={createAndSubmitContentAction.bind(null, site.id)}
+        publishAction={
+          can(actor, 'content.publish')
+            ? createAndPublishContentAction.bind(null, site.id)
+            : undefined
+        }
       />
     </section>
   );
