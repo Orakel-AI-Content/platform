@@ -109,6 +109,7 @@ const PAIRS: Record<ThemeName, readonly (readonly [string, string, number])[]> =
     ['neutral', 'primary', 4.5],
     ['neutral', 'primary-mild', 4.5],
     ['neutral', 'error', 4.5],
+    ['neutral', 'error-deep', 4.5],
     ['neutral', 'success', 4.5],
     ['neutral', 'info', 4.5],
     // Cores do Ecme como texto sobre o fundo da página.
@@ -129,6 +130,7 @@ const PAIRS: Record<ThemeName, readonly (readonly [string, string, number])[]> =
     ['gray-950', 'primary', 4.5],
     ['gray-950', 'primary-mild', 4.5],
     ['gray-950', 'error', 4.5],
+    ['neutral', 'error-deep', 4.5],
     ['gray-950', 'success', 4.5],
     ['gray-950', 'info', 4.5],
     ['primary', 'gray-950', 4.5],
@@ -358,13 +360,13 @@ const ECME_PAIRS: readonly EcmePair[] = [
     ecmeBackground: 'dark:hover:bg-primary-mild',
   },
   {
-    // "Confirmar" da remoção (`dangerConfirmButtonProps`): texto escuro sobre o `error`.
+    // "Confirmar" da remoção (`dangerConfirmButtonProps`): branco sobre o `error-deep`.
     name: 'confirmar remoção',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-error',
+    text: 'text-neutral',
+    background: 'dark:bg-error-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-error',
   },
   {
     // Sem preenchimento (ADR 0026): o fundo é o do cartão, o mais claro em que ele aparece.
@@ -408,10 +410,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'badge',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-error',
+    text: 'text-neutral',
+    background: 'dark:bg-error-deep',
     minimum: 4.5,
-    ecme: 'text-white',
+    ecmeBackground: 'dark:bg-error',
   },
   {
     name: 'selo da barra lateral',
@@ -1871,8 +1873,8 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'confirmar destrutivo',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-error',
+    text: 'text-neutral',
+    background: 'dark:bg-error-deep',
     minimum: 4.5,
   },
   // Gatilhos que avançam e que voltam (#873): `text-success` e `text-warning`, no formato do

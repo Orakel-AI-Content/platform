@@ -36,13 +36,13 @@ describe('Card', () => {
 });
 
 describe('Badge', () => {
-  it('sozinho, mostra o conteúdo, com texto escuro no tema escuro', () => {
+  it('sozinho, mostra o conteúdo, com texto branco sobre o error-deep no tema escuro', () => {
     render(<Badge content={120} />);
     const badge = screen.getByText('120');
     expect(badge.className).toContain('bg-error');
     expect(badge.className).toContain('text-neutral');
-    expect(badge.className).toContain('dark:text-gray-950');
-    expect(badge.className).not.toContain('text-white');
+    expect(badge.className).toContain('dark:bg-error-deep');
+    expect(badge.className).not.toContain('dark:text-gray-950');
   });
 
   it('sem conteúdo vira ponto; com filho, o selo fica por cima e respeita o máximo', () => {

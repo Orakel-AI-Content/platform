@@ -63,6 +63,9 @@
   --primary-subtle: #2a85ff1a;
   --error: #cd3b29;
   --error-subtle: #ff6a551a;
+  /* Fundo vermelho com texto branco nos dois temas (ADR 0026), como o primary-deep do azul: o
+     error do claro, que o .dark não troca. Não existe no Ecme. */
+  --error-deep: #cd3b29;
   --success: #00804d;
   --success-subtle: #05eb7624;
   --info: #006be3;
@@ -117,6 +120,7 @@
   --color-primary-subtle: var(--primary-subtle);
   --color-error: var(--error);
   --color-error-subtle: var(--error-subtle);
+  --color-error-deep: var(--error-deep);
   --color-success: var(--success);
   --color-success-subtle: var(--success-subtle);
   --color-info: var(--info);

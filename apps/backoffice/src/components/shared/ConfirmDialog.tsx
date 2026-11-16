@@ -69,13 +69,13 @@ export const warningButtonClass = () =>
   'bg-white border-warning/50 text-warning shadow-xs hover:bg-white hover:border-warning hover:text-warning hover:ring-4 hover:ring-warning/15 dark:bg-warning/10 dark:border-warning/40 dark:text-warning dark:shadow-none dark:hover:bg-warning/10 dark:hover:border-warning dark:hover:text-warning';
 
 /**
- * "Confirmar" de um `ConfirmDialog type="danger"`: o `solid` em `bg-error`. No escuro, o texto
- * fica escuro (o `solid` passou ao branco, ADR 0026): branco sobre o `error` do escuro não chega
- * a 4,5:1, e o `gray-950` dá 7,02:1. O hover não mexe no fundo nem acende o halo azul do `solid`.
+ * "Confirmar" de um `ConfirmDialog type="danger"`: o `solid` em `bg-error`, com texto branco. No
+ * escuro, o fundo é o `error-deep` (4,94:1 com branco; o `error` do escuro não chega a 4,5:1,
+ * ADR 0026). O hover não mexe no fundo e troca o halo azul do `solid` pelo vermelho.
  */
 export const dangerConfirmButtonProps: ButtonProps = {
   customColorClass: () =>
-    'bg-error hover:bg-error dark:bg-error dark:hover:bg-error dark:text-gray-950 dark:hover:ring-error/25',
+    'bg-error hover:bg-error dark:bg-error-deep dark:hover:bg-error-deep dark:hover:ring-error/25',
 };
 
 const STATUS: Record<StatusType, { className: string; icon: ReactNode }> = {

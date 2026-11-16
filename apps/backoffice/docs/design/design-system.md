@@ -38,7 +38,8 @@ acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
   `plain`. Todo fundo azul com texto ou ícone tem texto branco nos dois temas: no escuro, o
   fundo passa ao `primary-deep` (`solid`, com halo no hover; página atual da paginação; aba em
   pílula; dia, mês e ano selecionados; etapa concluída; Switcher ligado; indicador de
-  navegação; contador do menu). Gatilho que leva ao ar em `successButtonClass`, que volta ou interrompe em
+  navegação; contador do menu). O vermelho sólido ("Confirmar" de remoção e o selo do Badge)
+  segue a mesma regra, com o fundo `error-deep` no escuro. Gatilho que leva ao ar em `successButtonClass`, que volta ou interrompe em
   `warningButtonClass` e que remove ou aborta em `dangerButtonClass`
   (`shared/ConfirmDialog.tsx`): borda de 1px, texto na cor e, no hover, a borda inteira e um
   halo; tinta de 10% só no escuro. Confirmação de remoção no `solid` em `bg-error`. Rótulo em
@@ -46,7 +47,8 @@ acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
 - **Cores:** Tailwind 4, só com os tokens do `@theme inline` de `src/app/globals.css`; nada de
   cor solta. Os nomes são os do Ecme: `primary` (com `-deep`, `-mild` e `-subtle`), `error`,
   `success`, `info` e `warning` (com `-subtle`), `neutral` (o branco) e a escala `gray-50` a
-  `gray-950`. Próprios do Backoffice: `ring` (o foco) e o raio de `rounded-md`. No claro,
+  `gray-950`. Próprios do Backoffice: `ring` (o foco), `error-deep` (fundo vermelho com texto branco nos
+  dois temas, ADR 0026) e o raio de `rounded-md`. No claro,
   `primary`, `info`, `error`, `success` e `warning` são escurecidos no mesmo tom até 4,5:1 com
   branco; o `.dark` devolve os valores originais do Ecme. A escala `gray`, o `neutral` e os
   `-subtle` são iguais nos dois temas: o escuro sai das variantes `dark:`, como no template
@@ -63,18 +65,18 @@ acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
   | Placeholder do campo, claro               | `placeholder:text-gray-400` (2,31:1) | `placeholder:text-gray-600`                |
   | Placeholder do campo, escuro              | `placeholder:text-gray-400` (4,11:1) | `dark:placeholder:text-gray-300`           |
   | `primary` como texto no cartão, escuro    | `text-primary` (4,25:1)              | `dark:text-primary-mild`                   |
-  | Texto do Badge, escuro                    | `text-white` (2,82:1)                | `text-neutral dark:text-gray-950` (7,02:1) |
+  | Texto do Badge, escuro                    | `text-white` (2,82:1)                | `dark:bg-error-deep` com branco (4,94:1)   |
   | Fundo das iniciais do Avatar, claro       | `bg-gray-400` (2,31:1)               | `bg-gray-600` (7,17:1)                     |
   | Item ativo do Menu na barra, escuro       | `text-primary` (4,25:1)              | `dark:text-primary-mild`                   |
   | Texto do Switcher desligado, claro        | `text-white` (1,26:1)                | `text-gray-900`                            |
-  | Texto do Switcher ligado, escuro          | `text-white` (3,56:1)                | `dark:text-gray-950` (5,56:1)              |
+  | Texto do Switcher ligado, escuro          | `text-white` (3,56:1)                | `dark:bg-primary-deep` com branco (4,83:1) |
   | Item do Segment, claro                    | `text-gray-500` (4,35:1)             | `text-gray-600`                            |
   | Item do Segment, escuro                   | `dark:text-gray-400` (4,11:1)        | `dark:text-gray-200`                       |
   | Foco no Segment, escuro                   | `outline-ring` (2,91:1)              | `dark:outline-primary-mild` (3,50:1)       |
   | Foco no campo do TimeInput, escuro        | `outline-none` (ring: 2,91:1)        | `dark:outline-primary-mild` (3,50:1)       |
   | Dia de outro mês no Calendar, claro       | `text-gray-400` (2,52:1)             | `text-gray-600` (7,81:1), sem negrito      |
   | Dia de outro mês no Calendar, escuro      | `dark:text-gray-600` (1,94:1)        | `dark:text-gray-400` (6,00:1), sem negrito |
-  | Dia, mês e ano ativos no Calendar, escuro | `text-white` (3,56:1)                | `dark:text-gray-950` (5,56:1)              |
+  | Dia, mês e ano ativos no Calendar, escuro | `text-white` (3,56:1)                | `dark:bg-primary-deep` com branco (4,83:1) |
   | Mês e ano do cabeçalho no hover, escuro   | `hover:text-primary` (4,25:1)        | `dark:hover:text-primary-mild` (5,11:1)    |
   | Mês e ano da grade no hover, escuro       | `hover:bg-gray-100` (1,00:1)         | `dark:hover:bg-gray-600` (7,17:1)          |
   | Tamanho do arquivo no Upload, claro       | `text-gray-500` (4,35:1)             | `text-gray-600` (7,17:1)                   |

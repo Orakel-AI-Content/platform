@@ -1,6 +1,7 @@
 // Ecme v1.3.10 (e5f9a1d): src/components/ui/Badge/Badge.tsx
-// Adaptado (#206): só tokens do @theme (`text-neutral` e `border-neutral` no lugar de `white`) e
-// texto escuro no tema escuro: o branco sobre o `error` do escuro dá 2,82:1 (par em ECME_PAIRS).
+// Adaptado (#206): só tokens do @theme (`text-neutral` e `border-neutral` no lugar de `white`) e,
+// no tema escuro, o fundo `error-deep` com texto branco: o branco sobre o `error` do escuro dá
+// 2,82:1 (par em ECME_PAIRS; ADR 0026).
 import classNames from '../utils/classNames';
 import type { CommonProps } from '../@types/common';
 import type { CSSProperties, Ref } from 'react';
@@ -26,7 +27,7 @@ const Badge = (props: BadgeProps) => {
   } = props;
 
   const badgeBaseClass =
-    'rounded-full text-xs font-semibold bg-error text-neutral dark:text-gray-950';
+    'rounded-full text-xs font-semibold bg-error text-neutral dark:bg-error-deep dark:text-neutral';
 
   const dot = typeof content !== 'number' && typeof content !== 'string';
 

@@ -38,8 +38,9 @@ A função do botão decide o estilo:
   no escuro: o fundo passa ao `primary-deep` (4,83:1 com branco), porque o `primary` do escuro
   dá 3,56:1. No hover do escuro, o fundo não muda e entra um halo `ring-4` em `primary` a 25%,
   como nos gatilhos: clarear o azul derrubaria o contraste, e um filtro de brilho escureceria o
-  texto junto. O "Confirmar" de remoção (`bg-error`) mantém o texto `gray-950` no escuro, porque
-  branco sobre o `error` do escuro não chega a 4,5:1.
+  texto junto. O vermelho sólido ("Confirmar" de remoção e o selo do Badge) segue a mesma
+  regra com um token novo, `error-deep` (`#cd3b29`, o `error` do claro, que o `.dark` não troca):
+  4,94:1 com branco, onde o `error` do escuro dá 2,82:1.
 - **Texto branco em todo azul:** a mesma troca vale para toda peça com texto ou ícone sobre o
   azul: página atual da paginação, aba em pílula, dia, mês e ano selecionados no calendário,
   ícone da etapa concluída, Switcher ligado, indicador de navegação e contador do menu. No
