@@ -37,9 +37,12 @@ describe('Button', () => {
 
     const fallback = screen.getByRole('button', { name: 'Voltar' });
     expect(fallback.className).toContain('bg-white');
-    expect(fallback.className).toContain('dark:bg-gray-700');
-    expect(fallback.className).toContain('text-gray-600');
+    // Sem preenchimento no escuro (ADR 0026): contorno, para não se confundir com o campo.
+    expect(fallback.className).toContain('dark:bg-transparent');
+    expect(fallback.className).toContain('dark:border-gray-600');
+    expect(fallback.className).toContain('text-gray-700');
     expect(fallback.className).toContain('dark:text-gray-100');
+    expect(fallback.className).not.toContain('hover:ring-1');
     // Tamanho padrão (md do ConfigProvider): 48 px de altura.
     expect(fallback.className).toContain('h-12');
   });

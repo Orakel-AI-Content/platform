@@ -124,9 +124,11 @@ export default async function ContentVersionsPage({ params }: Params) {
           )}
           {canWrite && (
             <>
+              {/* Uma ação principal por área (ADR 0026): com o envio disponível, ele é o próximo
+                  passo, e "Editar" fica secundária. */}
               <ButtonLink
                 href={`/sites/${siteId}/conteudos/${contentId}/editar`}
-                variant="solid"
+                variant={latest.status === 'rascunho' ? 'default' : 'solid'}
                 size="sm"
               >
                 Editar

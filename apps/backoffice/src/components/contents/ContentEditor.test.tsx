@@ -1097,6 +1097,14 @@ describe('salvar e publicar (ADR 0025)', () => {
     expect(screen.queryByRole('button', { name: PUBLISH })).toBeNull();
   });
 
+  it('leva ao ar: o gatilho verde, ao lado do envio neutro (ADR 0026)', () => {
+    renderEditor({ submitAction: publisher(), publishAction: publisher() });
+    expect(publishButton().className).toContain('text-success');
+    expect(
+      screen.getByRole('button', { name: 'Salvar e enviar para revisão' }).className,
+    ).not.toContain('text-success');
+  });
+
   it('sem a action da página (quem não publica), o botão não aparece', () => {
     renderEditor({ submitAction: publisher() });
     expect(screen.queryByRole('button', { name: PUBLISH })).toBeNull();

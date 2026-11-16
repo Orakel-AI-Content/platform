@@ -44,23 +44,29 @@ interface ConfirmDialogProps extends Omit<DialogProps, 'title'> {
   onConfirm?: () => void;
 }
 
-/** `customColorClass` do botão que dispara a ação destrutiva (contorno e texto em `error`). */
+// Gatilhos pela consequência (ADR 0026): contorno de 1px na cor, texto na cor e, no hover, a
+// borda inteira e um halo de 4px a 15%. No claro, o fundo fica branco: os tokens do claro
+// chegam a 4,5:1 só sobre o branco, e qualquer tinta atrás do texto os derruba. No escuro, a
+// tinta de 10% sobre o cartão (`gray-800`) mantém o AA (`error` 4,66:1, `success` 5,11:1,
+// `warning` 5,87:1). Strings literais: o Tailwind só gera as classes que encontra inteiras.
+
+/** `customColorClass` do botão que dispara a ação destrutiva (remover, despublicar, cancelar). */
 export const dangerButtonClass = () =>
-  'border-error ring-1 ring-error text-error hover:border-error hover:ring-error hover:text-error dark:bg-transparent dark:border-error dark:ring-error dark:text-error dark:hover:border-error dark:hover:text-error';
+  'bg-white border-error/50 text-error shadow-xs hover:bg-white hover:border-error hover:text-error hover:ring-4 hover:ring-error/15 dark:bg-error/10 dark:border-error/40 dark:text-error dark:shadow-none dark:hover:bg-error/10 dark:hover:border-error dark:hover:text-error';
 
 /**
- * `customColorClass` do gatilho que avança (publicar, atualizar, retomar, criar), no mesmo
- * formato do `dangerButtonClass`: contorno e texto em `success`.
+ * `customColorClass` do gatilho que leva ao ar (publicar, atualizar, retomar, criar), no mesmo
+ * formato do `dangerButtonClass`, em `success`.
  */
 export const successButtonClass = () =>
-  'border-success ring-1 ring-success text-success hover:border-success hover:ring-success hover:text-success dark:bg-transparent dark:border-success dark:ring-success dark:text-success dark:hover:border-success dark:hover:text-success';
+  'bg-white border-success/50 text-success shadow-xs hover:bg-white hover:border-success hover:text-success hover:ring-4 hover:ring-success/15 dark:bg-success/10 dark:border-success/40 dark:text-success dark:shadow-none dark:hover:bg-success/10 dark:hover:border-success dark:hover:text-success';
 
 /**
  * `customColorClass` do gatilho que volta ou interrompe (reverter, desfazer, pausar, reaplicar),
- * no mesmo formato do `dangerButtonClass`: contorno e texto em `warning`.
+ * no mesmo formato do `dangerButtonClass`, em `warning`.
  */
 export const warningButtonClass = () =>
-  'border-warning ring-1 ring-warning text-warning hover:border-warning hover:ring-warning hover:text-warning dark:bg-transparent dark:border-warning dark:ring-warning dark:text-warning dark:hover:border-warning dark:hover:text-warning';
+  'bg-white border-warning/50 text-warning shadow-xs hover:bg-white hover:border-warning hover:text-warning hover:ring-4 hover:ring-warning/15 dark:bg-warning/10 dark:border-warning/40 dark:text-warning dark:shadow-none dark:hover:bg-warning/10 dark:hover:border-warning dark:hover:text-warning';
 
 /** "Confirmar" de um `ConfirmDialog type="danger"`: o `solid` em `bg-error`. */
 export const dangerConfirmButtonProps: ButtonProps = {

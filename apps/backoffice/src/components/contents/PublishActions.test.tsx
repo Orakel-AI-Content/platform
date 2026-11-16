@@ -69,6 +69,13 @@ describe('disponibilidade pelo status', () => {
     ]);
   });
 
+  it('Publicar leva ao ar: o gatilho verde, sem o solid (ADR 0026)', () => {
+    render(<Publish {...actions()} />);
+
+    expect(button('Publicar').className).toContain('text-success');
+    expect(button('Publicar').className).not.toContain('bg-primary');
+  });
+
   it('com agendado, mostra o horário marcado em São Paulo e Cancelar agendamento', () => {
     render(
       <Publish
