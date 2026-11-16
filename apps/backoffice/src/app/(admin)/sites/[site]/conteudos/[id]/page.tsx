@@ -12,7 +12,8 @@ import { UnpublishDialog } from '@/components/contents/UnpublishDialog';
 import { ReturnNotice } from '@/components/review/ReturnNotice';
 import { getDb } from '@/db/client.ts';
 import { can } from '@/domain/access/rbac.ts';
-import { LIVE_STATUSES, listLiveContents } from '@/domain/content/contents.ts';
+import { listLiveContents } from '@/domain/content/contents.ts';
+import { liveOf, relevantVersions } from '@/domain/content/relevant-versions.ts';
 import { scheduledPublicationAt } from '@/domain/publications/schedule.ts';
 import { pendingReturn } from '@/domain/reviews/reviews.ts';
 import { DetailLayout } from '@/components/shared/DetailLayout';
@@ -49,22 +50,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return { title: itemTitle(latest?.data.title, 'Versões') };
 }
 
-/** A versão no ar entre as versões lidas: a mais recente entre `LIVE_STATUSES`, se `publicado`. */
-function liveOf<V extends { status: string }>(versions: readonly V[]): V | undefined {
-  const last = versions.findLast((version) =>
-    (LIVE_STATUSES as readonly string[]).includes(version.status),
-  );
-  return last?.status === 'publicado' ? last : undefined;
-}
-
 /**
  * Um conteúdo na tela de detalhe do guia (#371): o título no PageHeader com as ações de quem tem
  * content.write ("Editar" e, com a versão mais recente em rascunho, "Enviar para revisão") e as
  * de quem tem content.publish: "Publicar" e "Agendar" para a versão aprovada, ou o horário
  * marcado e "Cancelar agendamento" para a agendada (#492), e, com o conteúdo no ar,
  * "Despublicar" (#494), com o destino do 301 entre os conteúdos no ar do site; o revisor tem
- * content.publish sem content.write. O domínio confere de novo. Abaixo, o resumo à esquerda e as versões,
- * da primeira à mais recente, à direita (empilham abaixo de `xl`). A recusa das ações vai ao
+ * content.publish sem content.write. O domínio confere de novo. Abaixo, o resumo à esquerda e, à
+ * direita, só as versões relevantes (`relevantVersions`: a publicada e a mais recente, se posterior
+ * a ela); empilham abaixo de `xl`. A recusa das ações vai ao
  * Alert do escopo, logo abaixo da linha do título. Para todo leitor (#597), "Ver prévia" da versão
  * mais recente e, com o conteúdo no ar, "Ver no site"; no resumo, autores e taxonomias pelo nome
  * (as leituras do editor) e as datas de publicação e da última alteração. Com uma devolução
@@ -173,7 +167,7 @@ export default async function ContentVersionsPage({ params }: Params) {
             contentId={contentId}
             timeZone={timeZone}
             labelledBy="versions-title"
-            rows={versions.value.map((version) => ({
+            rows={relevantVersions(versions.value).map((version) => ({
               version: version.version,
               status: version.status,
               title: version.data.title,
