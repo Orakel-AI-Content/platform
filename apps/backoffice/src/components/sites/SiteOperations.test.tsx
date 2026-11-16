@@ -200,7 +200,10 @@ describe('ações nas etapas', () => {
     });
     const color = (name: RegExp) => {
       const classes = screen.getByRole('button', { name }).className.split(' ');
-      return ['success', 'warning', 'error'].find((token) => classes.includes(`text-${token}`));
+      // Contorno na cor (verde e âmbar) ou sólido (vermelho, ADR 0026).
+      return ['success', 'warning', 'error'].find(
+        (token) => classes.includes(`text-${token}`) || classes.includes(`bg-${token}`),
+      );
     };
 
     expect(color(/^Publicar agora/)).toBe('success');
