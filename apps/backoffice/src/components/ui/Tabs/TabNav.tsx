@@ -5,7 +5,8 @@
 //   vêm do botão, e setas, Home e End movem o foco e ativam a aba, pulando as desabilitadas;
 // - `id` e `aria-controls` ligam a aba ao painel; `disabled` nativo tira a aba do teclado;
 // - cores da aba ativa substituídas onde não chegam a 4,5:1 (docs/migration/ecme.md):
-//   `dark:text-primary-mild` no sublinhado e `dark:text-gray-950` na pílula.
+//   `dark:text-primary-mild` no sublinhado e, na pílula, texto branco sobre `dark:bg-primary-deep`
+//   (ADR 0026).
 'use client';
 
 import classNames from '../utils/classNames';
@@ -68,7 +69,9 @@ const TabNav = (props: TabNavProps) => {
     `tab-nav-${variant}`,
     isSelected && `tab-nav-active text-primary dark:text-primary-mild`,
     isSelected && variant === 'underline' && `border-primary`,
-    isSelected && variant === 'pill' && `bg-primary text-neutral dark:text-gray-950`,
+    isSelected &&
+      variant === 'pill' &&
+      `bg-primary text-neutral dark:bg-primary-deep dark:text-neutral`,
     disabled && 'tab-nav-disabled',
     !disabled && !isSelected && `hover:text-primary dark:hover:text-primary-mild`,
     className,

@@ -82,7 +82,7 @@ const Switcher = (props: SwitcherProps) => {
     onChange?.(nextChecked, e);
   };
 
-  const switcherColor = switcherClass || 'bg-primary dark:bg-primary';
+  const switcherColor = switcherClass || 'bg-primary dark:bg-primary-deep';
 
   return (
     <label

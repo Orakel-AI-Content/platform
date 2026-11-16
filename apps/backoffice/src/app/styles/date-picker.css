@@ -7,8 +7,8 @@
    - dia de outro mês em gray-600 (claro) e gray-400 (escuro), não gray-400 e gray-600, que ficam
      abaixo de 4,5:1 sobre o cartão; para seguir distinto do dia do mês (gray-700 e gray-400, em
      negrito pela linha), perde o negrito;
-   - mês e ano ativos com `text-neutral dark:text-gray-950`, como o Button solid: o branco sobre
-     o primary do escuro dá 3,56:1. */
+   - mês e ano ativos em `text-neutral`, com o fundo `dark:bg-primary-deep` no escuro (no
+     componente), como o Button solid: o branco sobre o primary do escuro dá 3,56:1 (ADR 0026). */
 @layer components {
   .picker {
     @apply z-40;
@@ -92,7 +92,7 @@
 
   .month-picker-cell-active,
   .year-picker-cell-active {
-    @apply text-neutral dark:text-gray-950;
+    @apply text-neutral dark:text-neutral;
   }
 
   .month-picker-cell-disabled,

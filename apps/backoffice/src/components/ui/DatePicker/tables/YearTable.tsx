@@ -46,7 +46,7 @@ const YearTable = (props: YearTableProps) => {
         className={classNames(
           'year-picker-cell',
           active && !disabled
-            ? 'year-picker-cell-active bg-primary'
+            ? 'year-picker-cell-active bg-primary dark:bg-primary-deep'
             : 'text-gray-800 dark:text-gray-100',
           !active && !disabled && 'hover:bg-gray-100 dark:hover:bg-gray-600',
           disabled && 'year-picker-cell-disabled',
