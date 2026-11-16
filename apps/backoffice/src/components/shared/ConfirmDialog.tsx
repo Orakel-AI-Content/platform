@@ -44,15 +44,17 @@ interface ConfirmDialogProps extends Omit<DialogProps, 'title'> {
   onConfirm?: () => void;
 }
 
-// Gatilhos pela consequência (ADR 0026): contorno de 1px na cor, texto na cor e, no hover, a
-// borda inteira e um halo de 4px a 15%. No claro, o fundo fica branco: os tokens do claro
+// Gatilhos pela consequência (ADR 0026). O que remove ou aborta é vermelho sólido com texto
+// branco: `error` no claro (4,94:1) e `error-deep` no escuro (o `error` do escuro dá 2,82:1); o
+// hover não clareia o fundo, acende o halo. Os outros dois têm contorno de 1px na cor, texto na
+// cor e, no hover, a borda inteira e um halo de 4px a 15%. No claro, o fundo fica branco: os tokens do claro
 // chegam a 4,5:1 só sobre o branco, e qualquer tinta atrás do texto os derruba. No escuro, a
 // tinta de 10% sobre o cartão (`gray-800`) mantém o AA (`error` 4,66:1, `success` 5,11:1,
 // `warning` 5,87:1). Strings literais: o Tailwind só gera as classes que encontra inteiras.
 
 /** `customColorClass` do botão que dispara a ação destrutiva (remover, despublicar, cancelar). */
 export const dangerButtonClass = () =>
-  'bg-white border-error/50 text-error shadow-xs hover:bg-white hover:border-error hover:text-error hover:ring-4 hover:ring-error/15 dark:bg-error/10 dark:border-error/40 dark:text-error dark:shadow-none dark:hover:bg-error/10 dark:hover:border-error dark:hover:text-error';
+  'bg-error border-error text-neutral shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_2px_rgb(0_0_0/0.12)] hover:bg-error hover:border-error hover:text-neutral hover:ring-4 hover:ring-error/20 dark:bg-error-deep dark:border-error-deep dark:text-neutral dark:hover:bg-error-deep dark:hover:border-error-deep dark:hover:text-neutral dark:hover:ring-error/25';
 
 /**
  * `customColorClass` do gatilho que leva ao ar (publicar, atualizar, retomar, criar), no mesmo
@@ -69,13 +71,13 @@ export const warningButtonClass = () =>
   'bg-white border-warning/50 text-warning shadow-xs hover:bg-white hover:border-warning hover:text-warning hover:ring-4 hover:ring-warning/15 dark:bg-warning/10 dark:border-warning/40 dark:text-warning dark:shadow-none dark:hover:bg-warning/10 dark:hover:border-warning dark:hover:text-warning';
 
 /**
- * "Confirmar" de um `ConfirmDialog type="danger"`: o `solid` em `bg-error`. No escuro, o texto
- * fica escuro (o `solid` passou ao branco, ADR 0026): branco sobre o `error` do escuro não chega
- * a 4,5:1, e o `gray-950` dá 7,02:1. O hover não mexe no fundo nem acende o halo azul do `solid`.
+ * "Confirmar" de um `ConfirmDialog type="danger"`: o `solid` em `bg-error`, com texto branco. No
+ * escuro, o fundo é o `error-deep` (4,94:1 com branco; o `error` do escuro não chega a 4,5:1,
+ * ADR 0026). O hover não mexe no fundo e troca o halo azul do `solid` pelo vermelho.
  */
 export const dangerConfirmButtonProps: ButtonProps = {
   customColorClass: () =>
-    'bg-error hover:bg-error dark:bg-error dark:hover:bg-error dark:text-gray-950 dark:hover:ring-error/25',
+    'bg-error hover:bg-error dark:bg-error-deep dark:hover:bg-error-deep dark:hover:ring-error/25',
 };
 
 const STATUS: Record<StatusType, { className: string; icon: ReactNode }> = {

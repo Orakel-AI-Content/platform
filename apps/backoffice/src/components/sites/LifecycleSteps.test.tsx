@@ -558,8 +558,9 @@ describe('Reaplicar infraestrutura (workspace#98)', () => {
     );
 
     expect(screen.getByRole('button', { name: REAPPLY }).className).toContain('text-warning');
+    // O vermelho de remoção é sólido (ADR 0026).
     expect(screen.getByRole('button', { name: 'Remover infraestrutura' }).className).toContain(
-      'text-error',
+      'bg-error',
     );
   });
 

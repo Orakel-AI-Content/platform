@@ -3,8 +3,8 @@
    - o <input> fica `sr-only` (no Ecme, `hidden`): continua no Tab e no leitor de tela, e o foco
      do teclado desenha no rótulo o contorno --ring de 2px da regra global;
    - o texto de `unCheckedContent` no claro é `text-gray-900` (no Ecme, `text-white` sobre
-     `bg-gray-200`, 1,26:1), e o de `checkedContent` no escuro, `dark:text-gray-950` (no Ecme,
-     `text-white` sobre `dark:bg-primary`, 3,56:1);
+     `bg-gray-200`, 1,26:1), e o de `checkedContent` fica branco, com o fundo `dark:bg-primary-deep`
+     no escuro (no Ecme, `dark:bg-primary`, 3,56:1 com branco; ADR 0026);
    - `text-white!` no lugar de `!text-white`, a forma do Tailwind 4. */
 @layer components {
   .switcher {
@@ -32,7 +32,7 @@
 
       .switcher-content {
         margin: 0 1.65rem 0 0.45rem;
-        @apply text-white dark:text-gray-950;
+        @apply text-white dark:text-white;
       }
     }
 

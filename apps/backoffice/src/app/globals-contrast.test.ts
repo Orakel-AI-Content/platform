@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  dangerButtonClass,
-  successButtonClass,
-  warningButtonClass,
-} from '../components/shared/ConfirmDialog.tsx';
+import { successButtonClass, warningButtonClass } from '../components/shared/ConfirmDialog.tsx';
 
 // Contraste dos tokens do Backoffice (#85; paleta do Ecme desde #202), lidos do próprio
 // globals.css nos dois temas. A razão é a da WCAG 2.x, como em packages/tokens/src/contrast.ts
@@ -109,6 +105,7 @@ const PAIRS: Record<ThemeName, readonly (readonly [string, string, number])[]> =
     ['neutral', 'primary', 4.5],
     ['neutral', 'primary-mild', 4.5],
     ['neutral', 'error', 4.5],
+    ['neutral', 'error-deep', 4.5],
     ['neutral', 'success', 4.5],
     ['neutral', 'info', 4.5],
     // Cores do Ecme como texto sobre o fundo da página.
@@ -129,6 +126,7 @@ const PAIRS: Record<ThemeName, readonly (readonly [string, string, number])[]> =
     ['gray-950', 'primary', 4.5],
     ['gray-950', 'primary-mild', 4.5],
     ['gray-950', 'error', 4.5],
+    ['neutral', 'error-deep', 4.5],
     ['gray-950', 'success', 4.5],
     ['gray-950', 'info', 4.5],
     ['primary', 'gray-950', 4.5],
@@ -333,6 +331,14 @@ const ECME_PAIRS: readonly EcmePair[] = [
     minimum: 4.5,
   },
   {
+    // Gatilho de remoção (`dangerButtonClass`, ADR 0026): sólido como o "Confirmar".
+    name: 'gatilho de remoção',
+    theme: 'claro',
+    text: 'text-neutral',
+    background: 'hover:bg-error',
+    minimum: 4.5,
+  },
+  {
     name: 'botão default',
     theme: 'claro',
     text: 'text-gray-700',
@@ -358,13 +364,21 @@ const ECME_PAIRS: readonly EcmePair[] = [
     ecmeBackground: 'dark:hover:bg-primary-mild',
   },
   {
-    // "Confirmar" da remoção (`dangerConfirmButtonProps`): texto escuro sobre o `error`.
+    // "Confirmar" da remoção (`dangerConfirmButtonProps`): branco sobre o `error-deep`.
     name: 'confirmar remoção',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-error',
+    text: 'text-neutral',
+    background: 'dark:bg-error-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-error',
+  },
+  {
+    name: 'gatilho de remoção',
+    theme: 'escuro',
+    text: 'dark:text-neutral',
+    background: 'dark:hover:bg-error-deep',
+    minimum: 4.5,
+    ecmeBackground: 'dark:bg-error',
   },
   {
     // Sem preenchimento (ADR 0026): o fundo é o do cartão, o mais claro em que ele aparece.
@@ -408,16 +422,16 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'badge',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-error',
+    text: 'text-neutral',
+    background: 'dark:bg-error-deep',
     minimum: 4.5,
-    ecme: 'text-white',
+    ecmeBackground: 'dark:bg-error',
   },
   {
     name: 'selo da barra lateral',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
   },
   {
@@ -779,10 +793,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'aba ativa em pílula',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   // Pagination (#214): página, página no hover, página atual e total. A página e o total no
   // claro são medidos sobre o body, o fundo mais escuro em que aparecem; no escuro, sobre o
@@ -834,10 +848,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'página atual da paginação',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
     name: 'total da paginação',
@@ -1274,10 +1288,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'texto do switcher ligado',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-white',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
     name: 'item do segmento',
@@ -1490,10 +1504,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'dia selecionado',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
     name: 'marca de hoje',
@@ -1535,10 +1549,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'mês ou ano ativo',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-neutral',
+    ecmeBackground: 'dark:bg-primary',
   },
   // DateTimepicker (#318): o Calendar e o foco sobre o painel (`.picker-panel`: bg-white no
   // claro, como o cartão, e dark:bg-gray-900 no escuro). O TimeInput, o Button e o botão de
@@ -1825,10 +1839,10 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'ícone da etapa concluída',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
-    ecme: 'text-white',
+    ecmeBackground: 'dark:bg-primary',
   },
   {
     name: 'número da etapa atual no body',
@@ -1871,8 +1885,8 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'confirmar destrutivo',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-error',
+    text: 'text-neutral',
+    background: 'dark:bg-error-deep',
     minimum: 4.5,
   },
   // Gatilhos que avançam e que voltam (#873): `text-success` e `text-warning`, no formato do
@@ -2014,8 +2028,8 @@ const ECME_PAIRS: readonly EcmePair[] = [
   {
     name: 'indicador de navegação',
     theme: 'escuro',
-    text: 'dark:text-gray-950',
-    background: 'dark:bg-primary',
+    text: 'text-neutral',
+    background: 'dark:bg-primary-deep',
     minimum: 4.5,
   },
   // Skip link do (admin)/layout.tsx (#396): visível só com foco, com o texto do body sobre o
@@ -2244,7 +2258,8 @@ describe('pares do Ecme como o tema os combina', () => {
   });
 });
 
-// Gatilhos pela consequência (ADR 0026): o texto na cor sobre a tinta da mesma cor, que o par
+// Gatilhos de contorno (ADR 0026; o de remoção é sólido, nos pares acima): o texto na cor sobre
+// a tinta da mesma cor, que o par
 // acima não mede (o alfa do `#rrggbbaa` e do `/NN` é ignorado). Aqui a tinta é mesclada ao
 // fundo em que o botão aparece: no claro, o branco do próprio botão; no escuro, o cartão
 // (`gray-800`, o mais claro) e a página (`gray-950`). Vale em repouso e no hover.
@@ -2259,7 +2274,6 @@ function mixed(theme: Theme, color: string, alpha: number, background: string): 
 }
 
 describe.each([
-  ['danger', dangerButtonClass()],
   ['success', successButtonClass()],
   ['warning', warningButtonClass()],
 ])('gatilho %s', (_name, classes) => {

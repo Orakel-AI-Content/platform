@@ -178,7 +178,7 @@ describe('popover de link', () => {
     for (const dismiss of ['Esc', 'Cancelar'] as const) {
       toggle(popover, 'open');
       const removeLink = await within(popover).findByRole('button', { name: 'Remover link' });
-      expect(removeLink.className).toContain('text-error');
+      expect(removeLink.className).toContain('bg-error');
       hide.mockClear();
       await user.click(removeLink);
       expect(hide).toHaveBeenCalled();

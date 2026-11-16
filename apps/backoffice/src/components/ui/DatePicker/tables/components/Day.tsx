@@ -3,7 +3,7 @@
 // - pela acessibilidade, o nome do dia é a data por extenso no locale ("19 de outubro de 2026",
 //   com `Intl`, porque o `LL` do dayjs pede plugin), não só o número; o selecionado expõe
 //   `aria-pressed` e o de hoje, `aria-current="date"`;
-// - selecionado no escuro com `dark:text-gray-950`, como o Button solid, pelo contraste;
+// - selecionado no escuro em branco sobre `dark:bg-primary-deep`, como o Button solid (ADR 0026);
 // - `hidden` no lugar do `d-none`, que não existe no Tailwind nem no Ecme;
 // - sem as classes de intervalo (fundo `primary-subtle`, pontas e hoje no intervalo): sem
 //   o cálculo de intervalo e sem o RangeCalendar, nenhuma tela marca intervalo.
@@ -106,7 +106,7 @@ const Day = (props: DayProps) => {
         !disabled && !selected && !inRange && 'date-picker-cell-hoverable',
         selected &&
           !disabled &&
-          'date-picker-cell-selected bg-primary text-neutral dark:text-gray-950',
+          'date-picker-cell-selected bg-primary text-neutral dark:bg-primary-deep dark:text-neutral',
         !inRange && !firstInRange && !lastInRange && 'rounded-full',
         className,
       )}

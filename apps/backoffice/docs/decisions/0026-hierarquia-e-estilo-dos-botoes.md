@@ -27,7 +27,7 @@ A função do botão decide o estilo:
 | Terciária           | `plain`                                                                    | Cancelar em diálogo, ações de ícone                  |
 | Leva ao ar          | `successButtonClass` (verde)                                               | Publicar, Salvar e publicar, Publicar agora, Retomar |
 | Volta ou interrompe | `warningButtonClass` (âmbar)                                               | Voltar à versão anterior, Pausar, Reaplicar          |
-| Remove ou aborta    | `dangerButtonClass` (vermelho)                                             | Despublicar, Remover, Cancelar build                 |
+| Remove ou aborta    | `dangerButtonClass` (vermelho sólido, texto branco)                        | Despublicar, Remover, Cancelar build                 |
 | Confirma a remoção  | `solid` em `bg-error` (`dangerConfirmButtonProps`)                         | "Remover" do diálogo                                 |
 
 - **`default`:** fica com `text-gray-700`, borda `gray-300` e sombra curta no claro. No
@@ -38,12 +38,22 @@ A função do botão decide o estilo:
   no escuro: o fundo passa ao `primary-deep` (4,83:1 com branco), porque o `primary` do escuro
   dá 3,56:1. No hover do escuro, o fundo não muda e entra um halo `ring-4` em `primary` a 25%,
   como nos gatilhos: clarear o azul derrubaria o contraste, e um filtro de brilho escureceria o
-  texto junto. O "Confirmar" de remoção (`bg-error`) mantém o texto `gray-950` no escuro, porque
-  branco sobre o `error` do escuro não chega a 4,5:1.
-- **Gatilhos pela consequência:** borda de 1px na cor a 50% (40% no escuro), texto na cor e,
+  texto junto. O vermelho sólido ("Confirmar" de remoção e o selo do Badge) segue a mesma
+  regra com um token novo, `error-deep` (`#cd3b29`, o `error` do claro, que o `.dark` não troca):
+  4,94:1 com branco, onde o `error` do escuro dá 2,82:1.
+- **Texto branco em todo azul:** a mesma troca vale para toda peça com texto ou ícone sobre o
+  azul: página atual da paginação, aba em pílula, dia, mês e ano selecionados no calendário,
+  ícone da etapa concluída, Switcher ligado, indicador de navegação e contador do menu. No
+  escuro, o fundo passa ao `primary-deep` e o texto fica branco, com `dark:text-*` explícito
+  para vencer a cor de texto que a peça já tem no escuro.
+- **Gatilho de remoção sólido:** o `dangerButtonClass` é vermelho sólido com texto branco,
+  como o "Confirmar" (`error` no claro e `error-deep` no escuro, 4,94:1), com o brilho do
+  `solid` e o halo vermelho no hover, sem clarear o fundo. Destruir é a consequência mais séria,
+  e o peso visual acompanha.
+- **Gatilhos pela consequência (verde e âmbar):** borda de 1px na cor a 50% (40% no escuro), texto na cor e,
   no hover, a borda inteira e um halo `ring-4` a 15%. No claro, o fundo fica branco, porque os
   tokens do claro chegam a 4,5:1 só sobre o branco e qualquer tinta os derruba. No escuro, a
-  tinta é de 10%, e o pior caso, `error` sobre o cartão `gray-800`, dá 4,66:1. O
+  tinta é de 10%, e o pior caso, `success` sobre o cartão `gray-800`, dá 5,11:1. O
   `globals-contrast.test.ts` confere esses pares com o alfa mesclado ao fundo.
 - **Uma principal por área:** na página do conteúdo, "Editar" fica `default` enquanto
   "Enviar para revisão" está disponível. "Publicar" passa ao verde.
