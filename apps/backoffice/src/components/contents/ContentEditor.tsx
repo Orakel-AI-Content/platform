@@ -464,7 +464,8 @@ export function ContentEditor({
   const unchanged = mode !== 'create' && !form.formState.isDirty;
   // Fora da correção, e só se a página passa a action (#780).
   const canSend = mode !== 'amend' && submitAction !== undefined;
-  // A correção só existe no passo Ajustes da revisão (#767): o editor cabe na coluna do painel.
+  // A correção só existe no passo Ajustes da revisão (#767): o rodapé fica no próprio formulário,
+  // sem a barra fixa da página. As colunas são as da edição (#881).
   const embedded = mode === 'amend';
 
   const submit = (
@@ -547,20 +548,10 @@ export function ContentEditor({
       >
         {/* Duas colunas a partir de `xl` (#591), como o `ProductForm` do Ecme: os dados vêm
             primeiro no DOM (primeiros no empilhado e no Tab) e o `flex-row-reverse` os põe à
-            direita. Embutido no painel da revisão (`amend`, #767), uma coluna só. */}
-        <div
-          className={classNames(
-            'flex flex-col gap-4',
-            !embedded && 'xl:flex-row-reverse',
-            contentClassName,
-          )}
-        >
-          <div
-            className={classNames(
-              'flex flex-col gap-4',
-              !embedded && 'xl:w-[440px] xl:shrink-0 2xl:w-[500px]',
-            )}
-          >
+            direita. Também na correção, no painel da revisão (`amend`, #767), que ocupa a largura
+            toda (#881). */}
+        <div className={classNames('flex flex-col gap-4 xl:flex-row-reverse', contentClassName)}>
+          <div className="flex flex-col gap-4 xl:w-[440px] xl:shrink-0 2xl:w-[500px]">
             <section aria-labelledby={`${id}-meta`}>
               <Card>
                 {/* Como o título de seção do `SchemaForm`: o `h4 mb-6` do Ecme, `h2` na estrutura. */}
@@ -617,7 +608,7 @@ export function ContentEditor({
               (`xl:flex-1`): o invólucro do `FormItem` encolhia até o conteúdo, e o
               `row-reverse` deixava as duas colunas presas à direita. O erro da lista ("ao menos
               um bloco") é a mensagem do `FormItem` (#329). */}
-          <div className={classNames('min-w-0 flex-auto', !embedded && 'xl:flex-1')}>
+          <div className="min-w-0 flex-auto xl:flex-1">
             <FieldGroup
               as="section"
               message={blocksError}
