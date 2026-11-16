@@ -301,7 +301,7 @@ describe('barra de ações e continuar no editor (#109)', () => {
     expect(screen.queryByRole('button', { name: 'Descartar' })).toBeNull();
   });
 
-  it('na correção (#767), embutida na revisão: sem a barra fixa e sem Voltar, numa coluna só', () => {
+  it('na correção (#767), embutida na revisão: sem a barra fixa e sem Voltar, nas duas colunas da edição (#881)', () => {
     renderEditor({ mode: 'amend' });
 
     const submit = screen.getByRole('button', { name: 'Salvar correção' });
@@ -311,8 +311,9 @@ describe('barra de ações e continuar no editor (#109)', () => {
     const footer = submit.closest('.card');
     expect(footer?.contains(screen.getByRole('button', { name: 'Ver prévia' }))).toBe(true);
     expect(footer?.querySelector('[role="alert"]')).toBeTruthy();
-    expect(document.querySelector('[class*="xl:flex-row-reverse"]')).toBeNull();
-    expect(blocksColumn()?.className.split(' ')).not.toContain('xl:flex-1');
+    const column = blocksColumn();
+    expect(column?.className.split(' ')).toContain('xl:flex-1');
+    expect(column?.parentElement?.className).toContain('xl:flex-row-reverse');
   });
 
   it('em duas colunas, a de blocos cresce até preencher a linha a partir de xl (#875)', () => {
