@@ -24,12 +24,15 @@ function sourceFiles(dir: string): string[] {
  * Gravam só colunas de uma tabela exportada que não vão para o snapshot: o estado do site e o
  * `status` da versão na revisão e no agendamento da publicação (ADR 0015 e 0017 da unidade:
  * `agendado` e a volta a `aprovado` não mudam o snapshot; a mudança pendente nasce no job do
- * horário marcado). Gerar mudança pendente ali agendaria um build sem diferença.
+ * horário marcado). Gerar mudança pendente ali agendaria um build sem diferença. A publicação
+ * direta (ADR 0025) só leva a versão a `aprovado`; a mudança pendente vem da gravação da versão
+ * e da publicação, que ela chama.
  */
 const OPERATIONAL_ONLY = [
   path.join('builds', 'site-state.ts'),
   path.join('reviews', 'reviews.ts'),
   path.join('publications', 'schedule.ts'),
+  path.join('publications', 'direct.ts'),
 ];
 
 const writes = new RegExp(`\\.(?:insert|update|delete)\\((?:${EXPORTED_TABLES.join('|')})\\)`);

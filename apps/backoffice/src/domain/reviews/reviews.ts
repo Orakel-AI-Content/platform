@@ -15,10 +15,11 @@ import {
 import { requireRole, type Actor } from '../access/rbac.ts';
 import { enqueueCorrection } from '../generation/runs.ts';
 import {
-  nextPublicationSlot,
-  PUBLISH_SLOT_HORIZON_DAYS,
-  publishVersion,
-} from '../publications/publish.ts';
+  isDailyLimit,
+  publishNowOrNextSlot,
+  scheduleOnNextSlot,
+  type PublicationOutcome,
+} from '../publications/overflow.ts';
 import { schedulePublication } from '../publications/schedule.ts';
 import {
   listLiveContents,
@@ -400,13 +401,7 @@ export async function approveVersion(
  * Desfecho da decisão do revisor (workspace#89): no ar agora ou agendado em `at`. `overflowed`
  * diz que o dia pedido estava cheio e a publicação foi para a próxima vaga.
  */
-export type ApprovalOutcome = {
-  reviewId: number;
-  publicationId: number;
-  outcome: 'published' | 'scheduled';
-  at: Date;
-  overflowed: boolean;
-};
+export type ApprovalOutcome = { reviewId: number } & PublicationOutcome;
 
 /** Interrompe o savepoint da decisão quando um passo é recusado: desfaz também a aprovação. */
 class DecisionAborted extends Error {
@@ -428,7 +423,7 @@ async function approveThen(
   siteId: string,
   contentId: number,
   version: number,
-  publish: (savepoint: Executor) => Promise<Result<Omit<ApprovalOutcome, 'reviewId'>>>,
+  publish: (savepoint: Executor) => Promise<Result<PublicationOutcome>>,
 ): Promise<Result<ApprovalOutcome>> {
   const allowed = requireRole(actor, 'content.publish');
   if (!allowed.ok) return allowed;
@@ -449,42 +444,6 @@ async function approveThen(
   }
 }
 
-const isDailyLimit = (result: Result<unknown>): boolean =>
-  !result.ok && result.issues.some((issue) => issue.code === 'publication.daily_limit');
-
-/**
- * Transbordo do limite diário: agenda na próxima vaga (`nextPublicationSlot`), no mesmo
- * horário de `from`. Sem vaga no horizonte (inclusive com o limite `0`), `publication.no_slot`.
- */
-async function scheduleOnNextSlot(
-  tx: Executor,
-  actor: Actor,
-  siteId: string,
-  contentId: number,
-  version: number,
-  from: Date,
-  now: Date,
-): Promise<Result<Omit<ApprovalOutcome, 'reviewId'>>> {
-  const at = await nextPublicationSlot(tx, siteId, from);
-  if (at === undefined) {
-    return refused(
-      'publication.no_slot',
-      `O site ${siteId} não tem vaga de publicação nos próximos ${PUBLISH_SLOT_HORIZON_DAYS} dias (dia de São Paulo)`,
-    );
-  }
-  const scheduled = await schedulePublication(tx, actor, siteId, contentId, version, at, { now });
-  if (!scheduled.ok) return scheduled;
-  return {
-    ok: true,
-    value: {
-      publicationId: scheduled.value.publicationId,
-      outcome: 'scheduled',
-      at,
-      overflowed: true,
-    },
-  };
-}
-
 /**
  * Aprova e publica na hora, numa decisão só (workspace#89): `approveVersion` e depois
  * `publishVersion`, duas transições (ADRs 0015 e 0017). Com o limite do dia de São Paulo
@@ -500,22 +459,9 @@ export async function approveAndPublish(
   options: { now?: Date } = {},
 ): Promise<Result<ApprovalOutcome>> {
   const now = options.now ?? new Date();
-  return approveThen(tx, actor, siteId, contentId, version, async (savepoint) => {
-    const published = await publishVersion(savepoint, actor, siteId, contentId, version, { now });
-    if (published.ok) {
-      return {
-        ok: true,
-        value: {
-          publicationId: published.value.publicationId,
-          outcome: 'published',
-          at: now,
-          overflowed: false,
-        },
-      };
-    }
-    if (!isDailyLimit(published)) return published;
-    return scheduleOnNextSlot(savepoint, actor, siteId, contentId, version, now, now);
-  });
+  return approveThen(tx, actor, siteId, contentId, version, (savepoint) =>
+    publishNowOrNextSlot(savepoint, actor, siteId, contentId, version, now),
+  );
 }
 
 /**

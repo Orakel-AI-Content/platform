@@ -13,7 +13,11 @@ import { siteTrail } from '@/components/shared/trail.ts';
 
 import { noWrite } from '../../../editorial-page.tsx';
 import { itemTitle } from '../../../item-title.ts';
-import { updateAndSubmitContentAction, updateContentAction } from '../../actions.ts';
+import {
+  updateAndPublishContentAction,
+  updateAndSubmitContentAction,
+  updateContentAction,
+} from '../../actions.ts';
 import { previewUrl } from '../../content-urls.ts';
 import { readContentVersions } from '../../content-versions.ts';
 import { editorOptions } from '../../editor-options.ts';
@@ -98,6 +102,11 @@ export default async function EditContentPage({ params, searchParams }: Params &
         options={options}
         action={updateContentAction.bind(null, siteId, contentId)}
         submitAction={updateAndSubmitContentAction.bind(null, siteId, contentId)}
+        publishAction={
+          can(actor, 'content.publish')
+            ? updateAndPublishContentAction.bind(null, siteId, contentId)
+            : undefined
+        }
         created={criado === '1'}
         previewUrl={previewUrl(siteId, latest.data)}
       />
