@@ -24,15 +24,15 @@ import { Radio } from '@/components/ui/Radio';
 import { Steps } from '@/components/ui/Steps';
 import type { ContentListItem } from '@/domain/content/contents.ts';
 
-// Painel da tela de revisão (#75), ao lado da visualização a partir de `xl` e abaixo dela antes
-// (#373). É um wizard de quatro passos (#766) sobre o `Steps` do Ecme, no exemplo "Controlled":
+// Painel da tela de revisão (#75), na largura toda da tela: a versão não aparece embutida, e a
+// conferência visual é pelo "Abrir prévia" do cabeçalho (#880). É um wizard de quatro passos
+// (#766) sobre o `Steps` do Ecme, no exemplo "Controlled":
 // Checagens (`checks`, workspace#87, e `changes`, o que mudou desde a última revisão, #768),
 // Ajustes (a correção, #767), Leitura (`opinion`, o parecer automático, workspace#94, acima do
 // checklist, que só informa e nunca entra em `blocked`) e Decisão (as aprovações e a devolução), com
 // "Anterior" e "Próximo" no rodapé. Em Ajustes fica o editor no modo `amend` (#751), montado pela
-// página com a Server Action dele: a prévia continua ao lado, e salvar volta à revisão neste
-// passo, já na versão nova. Sem `content.amend`, ou com a versão fora de revisão, o passo diz
-// por que não há correção.
+// página com a Server Action dele: salvar volta à revisão neste passo, já na versão nova. Sem
+// `content.amend`, ou com a versão fora de revisão, o passo diz por que não há correção.
 // Os quatro passos ficam montados e os inativos levam `hidden`: voltar a um passo encontra as
 // caixas e o comentário digitado como estavam. O passo atual fica em `?passo=` (`router.replace`,
 // como o período da audiência), e a página o devolve na prop `step`: a troca de versão remonta o

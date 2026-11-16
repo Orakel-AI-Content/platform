@@ -1,7 +1,7 @@
-// Coluna de resumo das telas de detalhe (site, conteúdo e revisão, #445): o cartão de perfil do
+// Coluna de resumo das telas de detalhe (site e conteúdo, #445): o cartão de perfil do
 // `CustomerDetails` do Ecme. Sem React: serve a Server e Client Components.
 
-/** Largura da coluna de resumo, a mesma nas três telas. */
+/** Largura da coluna de resumo, a mesma nas duas telas. */
 export const DETAIL_SUMMARY_CLASS =
   'min-w-[330px] xl:max-w-[330px] 2xl:min-w-[400px] 2xl:max-w-[400px]';
 
