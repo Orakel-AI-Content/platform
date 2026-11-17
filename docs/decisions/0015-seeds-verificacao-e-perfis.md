@@ -38,3 +38,12 @@ Healthchecks, GlitchTip e Lighthouse CI como substitutos opcionais.
 
 - Os scripts leem o arquivo de ambiente sem executá-lo (`infra/local/lib.sh`).
 - `SENTRY_DSN` e `HEARTBEAT_BASE_URL` apontam para os hosts internos quando o perfil está ligado.
+
+## Nota (2026-11-17)
+
+Os perfis `observability` (GlitchTip, Valkey, Healthchecks e o one-shot `glitchtip-db`) e
+`lighthouse` (LHCI server) saíram do compose local, com os hosts `glitchtip.`, `hc.` e
+`lhci.orakel.localhost` do Caddy: nenhum fluxo os usava e eles não fazem parte do caminho até
+produção (Orakel-AI-Content/workspace#99). `SENTRY_DSN` e `HEARTBEAT_BASE_URL` continuam como
+costuras, vazias no local; a costura `LIGHTHOUSE_PROVIDER`, que nenhum código lia, saiu do
+`.env.example`. O resto desta decisão segue valendo.

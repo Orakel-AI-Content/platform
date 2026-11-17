@@ -27,3 +27,10 @@ de publicar imagens da edição comunitária. Faltava o desenho: console, mídia
 
 - O hostname `minio.orakel.localhost` e o `infra/local/minio/init.sh` do 12.0 viram
   `s3.orakel.localhost` e `infra/local/s3/init.sh`.
+
+## Nota (2026-11-17)
+
+O console `weed admin` (serviço `s3-admin`, volume `s3-admin-data` e o host
+`s3.orakel.localhost` do Caddy) saiu do ambiente local: nenhum fluxo o usava e ele não faz
+parte do caminho até produção (Orakel-AI-Content/workspace#99). O SeaweedFS, o `s3-init` e a
+mídia pública pelo filer seguem como descritos acima.

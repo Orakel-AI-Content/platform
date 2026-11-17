@@ -50,25 +50,6 @@ preview.orakel.localhost {
 	import protected {$BLOG_PREVIEW_UPSTREAM}
 }
 
-# Console do armazenamento (SeaweedFS, weed admin).
-s3.orakel.localhost {
-	import protected s3-admin:23646
-}
-
-# Perfil observability: erros (GlitchTip) e heartbeats (Healthchecks).
-glitchtip.orakel.localhost {
-	import protected glitchtip:8000
-}
-
-hc.orakel.localhost {
-	import protected healthchecks:8000
-}
-
-# Perfil lighthouse: relatórios do Lighthouse CI.
-lhci.orakel.localhost {
-	import protected lhci-server:9001
-}
-
 # Sites publicados no edge-local (substituto da Cloudflare): <site>.localhost, público como
 # em produção. Bloco genérico (qualquer host que os de cima não atendem), com certificado por
 # site emitido no primeiro acesso: com o endereço *.localhost, o Caddy emitiria um curinga, e o

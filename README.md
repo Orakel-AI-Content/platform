@@ -121,8 +121,6 @@ mesmo com `BLOG_PREVIEW_UPSTREAM=host.docker.internal:4321`.
 | Reiniciar um serviço                            | `infra/local/compose.sh restart <serviço>`                  |
 | Qualquer outro comando do compose               | `infra/local/compose.sh <args>`                             |
 | Abrir o Postgres no terminal                    | `psql postgres://orakel:orakel-local@localhost:5432/orakel` |
-| Subir GlitchTip e Healthchecks                  | `infra/local/compose.sh --profile observability up -d`      |
-| Subir o servidor do Lighthouse CI               | `infra/local/compose.sh --profile lighthouse up -d`         |
 
 Serviços mais usados nos logs: `backoffice-web`, `backoffice-worker`, `build-runner`,
 `caddy`, `edge-local`. Com um perfil ativo, repita o `--profile` no `ps`, `logs` e `down`. A
@@ -270,19 +268,15 @@ problema veio com um conteúdo publicado → "Desfazer última publicação" enq
 
 Valores padrão do `.env.example`, só do ambiente local.
 
-| Endereço                                                  | Serviço                               | Acesso                                    |
-| --------------------------------------------------------- | ------------------------------------- | ----------------------------------------- |
-| https://admin.orakel.localhost                            | Backoffice                            | Login de teste                            |
-| https://preview.orakel.localhost/exemplo-a/guia-completo/ | Visualização de rascunhos             | Login de teste                            |
-| https://exemplo-a.localhost · https://exemplo-b.localhost | Sites publicados                      | Público, depois do primeiro build         |
-| https://media.exemplo-a.localhost                         | Mídia do site                         | Público, só leitura                       |
-| https://s3.orakel.localhost                               | Console do SeaweedFS                  | Login de teste                            |
-| https://glitchtip.orakel.localhost                        | GlitchTip (perfil `observability`)    | Login de teste + conta na primeira visita |
-| https://hc.orakel.localhost                               | Healthchecks (perfil `observability`) | Login de teste + conta na primeira visita |
-| https://lhci.orakel.localhost                             | LHCI server (perfil `lighthouse`)     | Login de teste                            |
-| `localhost:5432`                                          | Postgres (banco `orakel`)             | `orakel` / `orakel-local`                 |
-| http://localhost:8333                                     | S3                                    | `orakel-local` / `orakel-local-secret`    |
-| http://localhost:8123/play                                | ClickHouse (Analytics Engine local)   | `orakel` / `orakel-local`                 |
+| Endereço                                                  | Serviço                             | Acesso                                 |
+| --------------------------------------------------------- | ----------------------------------- | -------------------------------------- |
+| https://admin.orakel.localhost                            | Backoffice                          | Login de teste                         |
+| https://preview.orakel.localhost/exemplo-a/guia-completo/ | Visualização de rascunhos           | Login de teste                         |
+| https://exemplo-a.localhost · https://exemplo-b.localhost | Sites publicados                    | Público, depois do primeiro build      |
+| https://media.exemplo-a.localhost                         | Mídia do site                       | Público, só leitura                    |
+| `localhost:5432`                                          | Postgres (banco `orakel`)           | `orakel` / `orakel-local`              |
+| http://localhost:8333                                     | S3                                  | `orakel-local` / `orakel-local-secret` |
+| http://localhost:8123/play                                | ClickHouse (Analytics Engine local) | `orakel` / `orakel-local`              |
 
 **Login de teste:** sem senha; a tela lista os usuários e basta clicar em um —
 `admin@orakel.local`, `editor@orakel.local`, `revisor@orakel.local` ou `operacao@orakel.local`

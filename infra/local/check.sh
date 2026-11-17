@@ -24,7 +24,7 @@ echo "Serviços"
 # Sem pipe no laço: num subshell, as falhas não chegariam à contagem final. Campos com |,
 # porque Health vem vazio nos serviços sem healthcheck.
 # Só estes terminam de propósito; qualquer outro serviço parado é falha.
-ONE_SHOT="backoffice-migrate s3-init glitchtip-db"
+ONE_SHOT="backoffice-migrate s3-init"
 services=$(compose ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}')
 while IFS='|' read -r service state health exit_code; do
   [ -n "$service" ] || continue
@@ -56,7 +56,6 @@ fi
 status_of() { curl -sk -o /dev/null -w '%{http_code}' --max-time 10 "$1"; }
 expect "admin.orakel.localhost pede login" "$(status_of https://admin.orakel.localhost/)" '302'
 expect "preview.orakel.localhost pede login" "$(status_of https://preview.orakel.localhost/)" '302'
-expect "s3.orakel.localhost pede login" "$(status_of https://s3.orakel.localhost/)" '302'
 expect "exemplo-a.localhost chega ao edge-local" "$(status_of https://exemplo-a.localhost/)" '200|404'
 # O edge-local também responde 404 a host que não conhece: quem atendeu vem do Server.
 server_of() { curl -sk -o /dev/null -w '%header{server}' --max-time 10 "$1"; }
