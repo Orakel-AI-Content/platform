@@ -17,8 +17,6 @@ do Backoffice é só de fluxos críticos (ADR 0019). O E2E local é opcional e s
 vagas da máquina, com um banco só da sessão e sem build (`docs/guides/local-setup.md`,
 "Sessões em paralelo"). A sessão não roda a suíte inteira: as telas rodam no PR (job
 `e2e-telas`) e a pilha completa, fora dele (`e2e.yml`).
-Legado: `pnpm local:isolated up <id>` (Backoffice com build, banco copiado e Caddy da sessão),
-que sai depois de 2 semanas sem uso.
 Cada unidade também terá `CLAUDE.md`, regras e `settings.json` próprios, para quando
 a sessão for aberta direto nela.
 

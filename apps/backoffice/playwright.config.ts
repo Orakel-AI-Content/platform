@@ -9,9 +9,8 @@ import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/te
 // @next/env é CommonJS: fora do Next, só o import padrão funciona.
 nextEnv.loadEnvConfig(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'));
 
-// Banco da sessão (pnpm local:e2e:telas, ou o par legado do pnpm local:isolated): os specs, a
-// limpeza e o globalSetup abrem o banco pela DATABASE_URL do env.ts do app. O config roda no
-// processo principal e em cada worker.
+// Banco da sessão (pnpm local:e2e:telas): os specs, a limpeza e o globalSetup abrem o banco pela
+// DATABASE_URL do env.ts do app. O config roda no processo principal e em cada worker.
 if (process.env.E2E_DATABASE_URL) process.env.DATABASE_URL = process.env.E2E_DATABASE_URL;
 
 // Só fluxos críticos (ADR 0019 da raiz): aparência, teclado e acessibilidade das telas ficam nos
@@ -37,7 +36,7 @@ const stackLayer: PlaywrightTestConfig = {
   // No runner Linux, cada build de site cria interfaces de rede no host e o Chromium aborta a
   // navegação em curso (net::ERR_NETWORK_CHANGED); no CI, o teste repete (ADR 0016 da raiz).
   retries: process.env.CI ? 2 : 0,
-  use: { baseURL: process.env.E2E_BASE_URL ?? 'https://admin.orakel.localhost' },
+  use: { baseURL: 'https://admin.orakel.localhost' },
   projects: [
     { name: 'chromium', use: chromium },
     { name: 'stack', grep: /@stack/, use: chromium },
