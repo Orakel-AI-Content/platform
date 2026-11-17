@@ -284,7 +284,7 @@ decisions:
     }
   ops.local_storage:
     {
-      value: 'SeaweedFS 4.48 (S3 :8333, filer :8888, console weed admin em s3.orakel.localhost); buckets pelo s3-init; mídia pelo filer via Caddy em media.<site>.localhost; ADRs 0012 e 0013',
+      value: 'SeaweedFS 4.48 (S3 :8333, filer :8888); buckets pelo s3-init; mídia pelo filer via Caddy em media.<site>.localhost; ADRs 0012 e 0013',
       source: user,
       input_ref: '11.6 — Substitutos da nuvem; Hostnames',
     }
@@ -296,7 +296,7 @@ decisions:
     }
   ops.local_tooling:
     {
-      value: 'Seeds no db:seed do backoffice + infra/local/seeds/sites.json (domínios .localhost); local:check, local:publish, local:load (k6); perfis observability (GlitchTip, Healthchecks) e lighthouse (LHCI server); ADR 0015',
+      value: 'Seeds no db:seed do backoffice + infra/local/seeds/sites.json (domínios .localhost); local:check, local:publish, local:load (k6); ADR 0015',
       source: user,
       input_ref: '11.6 — Seeds; Testes; Substitutos da nuvem',
     }
@@ -370,7 +370,7 @@ decisions:
     }
   extra.env-vars:
     {
-      value: 'ACCESS_TEAM_DOMAIN, ACCESS_JWKS_URL, ACCESS_AUD, S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, DEPLOY_TARGET, AE_SQL_TRANSPORT, AE_SQL_URL, IMAGE_REGISTRY, BR_BACKUP_ENDPOINT, HEARTBEAT_BASE_URL, SENTRY_DSN, LIGHTHOUSE_PROVIDER',
+      value: 'ACCESS_TEAM_DOMAIN, ACCESS_JWKS_URL, ACCESS_AUD, S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, DEPLOY_TARGET, AE_SQL_TRANSPORT, AE_SQL_URL, IMAGE_REGISTRY, BR_BACKUP_ENDPOINT, HEARTBEAT_BASE_URL, SENTRY_DSN',
       source: input,
       input_ref: 'Configuração e segredos',
       provisional: true,
