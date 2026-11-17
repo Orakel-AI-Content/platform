@@ -56,6 +56,10 @@ Legado: o `pnpm local:isolated` (Backoffice com `next build`, banco copiado e Ca
 sessão), que sai depois de 2 semanas sem uso. O `pnpm local:e2e:area` (a suíte contra a pilha
 local, `E2E_STACK=1`) continua até a mudança do `e2e.sh`.
 
+Nota (2026-11-17): o `pnpm local:isolated` foi removido, junto com o ensaio de máquina limpa
+(`infra/local/clean-machine.sh`), no corte do ferramental local sem uso
+(Orakel-AI-Content/workspace#99).
+
 ## Alternativas consideradas
 
 - Manter a suíte completa em todo PR (0016): o PR continuaria pagando a infraestrutura em

@@ -86,10 +86,6 @@ pnpm local:e2e             # Playwright contra https://admin.orakel.localhost (E
 O `--with-deps` instala, no Linux, as bibliotecas do sistema que o Chromium usa (pede root ou
 `sudo`); no macOS, não faz nada.
 
-Para ensaiar esta seção e a "Primeira vez" numa máquina limpa, `infra/local/clean-machine.sh`
-roda os dois blocos acima, literalmente, num Linux com Docker próprio (Docker-in-Docker), sem
-tocar no ambiente da máquina; o log vai para `clean-machine.log`.
-
 ## Worktrees
 
 Cada sessão de branch em paralelo trabalha numa worktree própria, criada e removida pelo
@@ -152,26 +148,6 @@ Contra a pilha local (`E2E_STACK=1`, com o ambiente compartilhado no ar):
   projeto `chromium`; `pnpm local:e2e:area smoke` roda as jornadas marcadas com `@smoke` (uma
   por área). Ocupa uma das mesmas vagas.
 
-### Legado: `pnpm local:isolated`
-
-Substituído pelo `local:e2e:telas` (ADR 0017); sai depois de 2 semanas sem uso. Sobe um par
-só da sessão, com o ambiente compartilhado no ar:
-
-```sh
-pnpm local:isolated up 433     # legado; imprime E2E_BASE_URL e E2E_DATABASE_URL
-E2E_BASE_URL=https://admin.orakel.localhost:<porta> \
-  E2E_DATABASE_URL=postgres://…/orakel_433 pnpm local:e2e:area sites,revisao
-pnpm local:isolated down 433   # legado
-```
-
-O `<id>` (letras minúsculas, dígitos e hífen) dá nome ao banco `orakel_<id>` (cópia do
-compartilhado por `pg_dump | psql`) e ao container `orakel-<id>-caddy`. O `up` roda o
-`next build` pelo turbo e o `next start` na primeira porta livre a partir de 3100 (PID e log em
-`.e2e/<id>/`), e um Caddy avulso na primeira porta livre a partir de 8400, com CA própria. O
-`down` encerra o `next start`, remove o Caddy e apaga o banco. Não há worker nem build-runner da
-sessão. Num worktree sem `.env.local`, aponte o da raiz (legado):
-`ORAKEL_ENV_FILE=<raiz>/.env.local pnpm local:isolated up <id>` (legado).
-
 ## Comandos
 
 | Comando                                                     | O que faz                                                                          |
@@ -191,7 +167,6 @@ sessão. Num worktree sem `.env.local`, aponte o da raiz (legado):
 | `pnpm local:e2e`                                            | E2E completo com Playwright                                                        |
 | `pnpm local:e2e:telas <área>`                               | E2E de telas de uma área, sem build, numa das vagas                                |
 | `pnpm local:e2e:area <área>` · `smoke`                      | E2E de uma área ou só os `@smoke`, numa das vagas da máquina                       |
-| `pnpm local:isolated up <id>` · `down <id>` (legado)        | Backoffice no host, banco e Caddy só da sessão                                     |
 | `infra/local/compose.sh <args>`                             | Qualquer comando do compose com os arquivos certos                                 |
 
 O `local:load` precisa do site publicado e do `backoffice-worker` de pé. Depois do k6, confere

@@ -80,9 +80,7 @@ CLICKHOUSE_PASSWORD=orakel-ci -p 127.0.0.1:58123:8123 clickhouse/clickhouse-serv
   roda o `telas` com `next dev`, numa das vagas da máquina, num banco copiado por TEMPLATE de
   `orakel_e2e_template` (ADR 0017 da raiz). O `playwright.config.ts` usa o `E2E_DATABASE_URL` no
   lugar da `DATABASE_URL` nos specs, na limpeza e no `globalSetup`. Contra a pilha local:
-  `pnpm local:e2e:area <arquivo sem .spec.ts>` (ou `smoke`), na raiz. O par isolado
-  (`pnpm local:isolated up <id>`, legado, com `E2E_BASE_URL` e `E2E_DATABASE_URL`) sai depois de
-  2 semanas sem uso.
+  `pnpm local:e2e:area <arquivo sem .spec.ts>` (ou `smoke`), na raiz.
 - **Quando escrever E2E** (ADR 0019 da raiz): só para um fluxo crítico novo (gravação pela
   tela, permissão por papel, publicação), nunca por tela nova ou alterada. Teclado, foco, menus,
   Drawer, tema e axe ficam nos testes de componente (ADR 0020 da raiz); para um link navegar no
