@@ -5,7 +5,6 @@ Consulte para saber onde criar cada arquivo.
 ```
 packages/content-model/
 ├── package.json            # exports ".", "./v1", "./fixtures/v1/*"
-├── Dockerfile              # só de teste (ADR 0005)
 ├── fixtures/v1/            # snapshots NDJSON dos sites de exemplo (exemplo-a, exemplo-b)
 └── src/
     ├── index.ts            # ".": versões suportadas, Result, Issue

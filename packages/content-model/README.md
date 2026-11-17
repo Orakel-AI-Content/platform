@@ -25,8 +25,6 @@ Fixtures dos sites de exemplo: `@orakel/content-model/fixtures/v1/exemplo-a.ndjs
 | `pnpm lint`      | ESLint (preset `domain`)           |
 | `pnpm typecheck` | `tsc --noEmit`                     |
 
-Em container limpo, da raiz: `docker buildx bake content-model-test`.
-
 ## Documentação
 
 `docs/README.md` (desta pasta) e, para o sistema, `docs/` da raiz.

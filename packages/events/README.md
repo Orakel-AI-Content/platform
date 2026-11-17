@@ -26,8 +26,6 @@ startPageviewTracking({ articleId: 42 });
 | `pnpm lint`      | ESLint (preset `domain`, sem Zod no `client/`) |
 | `pnpm typecheck` | `tsc` do pacote e do `client/` (DOM)           |
 
-Em container limpo, da raiz: `docker buildx bake events-test`.
-
 ## Documentação
 
 `docs/README.md` (desta pasta) e, para o sistema, `docs/` da raiz.

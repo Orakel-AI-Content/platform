@@ -23,5 +23,4 @@ Arquivos: `@orakel/tokens/themes/<id>.css` e `@orakel/tokens/fonts/<arquivo>` (s
 `/fonts/` pelo blog).
 
 Comandos (nesta pasta): `pnpm build` · `pnpm test` · `pnpm lint` · `pnpm typecheck` ·
-`pnpm fonts` (baixa as fontes dos temas; à mão). Container limpo (da raiz):
-`docker buildx bake tokens-test`. Documentação: `docs/README.md`.
+`pnpm fonts` (baixa as fontes dos temas; à mão). Documentação: `docs/README.md`.

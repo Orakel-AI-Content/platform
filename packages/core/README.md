@@ -15,5 +15,4 @@ const result = edgeFiles(snapshot);
 if (!result.ok) throw permanentFailure(result.issues); // código 10 no render
 ```
 
-Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`. Container limpo (da
-raiz): `docker buildx bake core-test`. Documentação: `docs/README.md`.
+Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`. Documentação: `docs/README.md`.

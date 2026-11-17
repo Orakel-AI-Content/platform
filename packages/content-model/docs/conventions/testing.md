@@ -26,4 +26,3 @@ Complementa `docs/conventions/testing.md` da raiz só com o que é deste pacote.
 
 - Nesta pasta: `pnpm test` · um arquivo: `pnpm vitest run src/v1/snapshot.test.ts`
 - Da raiz: `pnpm turbo run test --filter=@orakel/content-model`
-- Em container limpo: `docker buildx bake content-model-test` (da raiz)

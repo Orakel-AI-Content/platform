@@ -11,7 +11,6 @@ monorepo — regras gerais no `CLAUDE.md` da raiz.
 - Testar: `pnpm test` (um arquivo: `pnpm vitest run <caminho>`)
 - Lint / tipos: `pnpm lint` · `pnpm typecheck`
 - Fontes dos temas (à mão, resultado commitado): `pnpm fonts`
-- Container limpo (da raiz): `docker buildx bake tokens-test`
 
 ## Regras invioláveis
 

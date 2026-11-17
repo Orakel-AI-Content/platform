@@ -78,7 +78,8 @@ decisions:
     { value: "ESLint layer('domain') + exceção do Astro em src/v*/astro/**", source: inherited }
   ops.container:
     {
-      value: 'Dockerfile só de teste; alvo content-client-test fora dos grupos publicados e do CI',
+      value: not_applicable,
+      rationale: 'Sem imagem; lint, tipos e testes pelos comandos pnpm (Orakel-AI-Content/workspace#99)',
       source: user,
     }
   ops.deploy:
@@ -93,12 +94,11 @@ commands:
   lint: pnpm lint
   typecheck: pnpm typecheck
   from_root: pnpm turbo run lint typecheck test --filter=@orakel/content-client
-  docker_test: docker buildx bake content-client-test
 
 structure:
   tree: |
     packages/content-client/
-    ├── package.json  tsconfig.json  eslint.config.js  vitest.config.ts  Dockerfile
+    ├── package.json  tsconfig.json  eslint.config.js  vitest.config.ts
     └── src/
         ├── index.ts  failures.ts
         └── v1/{index,ndjson,read-snapshot,meta-file,test-server}.ts + astro/{index,loaders}.ts
