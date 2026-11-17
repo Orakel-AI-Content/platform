@@ -87,7 +87,11 @@ decisions:
     }
   quality.lint_format: { value: "ESLint layer('domain')", source: inherited }
   ops.container:
-    { value: 'Dockerfile só de teste; alvo core-test fora dos grupos e do CI', source: user }
+    {
+      value: not_applicable,
+      rationale: 'Sem imagem; lint, tipos e testes pelos comandos pnpm (Orakel-AI-Content/workspace#99)',
+      source: user,
+    }
   ops.deploy:
     {
       value: not_applicable,
@@ -100,12 +104,11 @@ commands:
   lint: pnpm lint
   typecheck: pnpm typecheck
   from_root: pnpm turbo run lint typecheck test --filter=@orakel/core
-  docker_test: docker buildx bake core-test
 
 structure:
   tree: |
     packages/core/
-    ├── package.json  tsconfig.json  eslint.config.js  vitest.config.ts  Dockerfile
+    ├── package.json  tsconfig.json  eslint.config.js  vitest.config.ts
     └── src/
         ├── index.ts  result.ts  head.ts  xml.ts  crawlers.ts  policy.ts
         └── v1/{index,site,routes,seo,json-ld,sitemap,rss,robots,redirects,headers,files}.ts

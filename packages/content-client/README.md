@@ -18,5 +18,4 @@ const loaders = snapshotLoaders({
 export const collections = { contents: defineCollection({ loader: loaders.contents }) /* … */ };
 ```
 
-Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`. Container limpo (da
-raiz): `docker buildx bake content-client-test`. Documentação: `docs/README.md`.
+Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`. Documentação: `docs/README.md`.

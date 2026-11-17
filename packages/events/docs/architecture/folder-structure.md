@@ -5,7 +5,6 @@ Consulte para saber onde criar cada arquivo.
 ```
 packages/events/
 ├── package.json            # exports ".", "./v1", "./v1/client"; sideEffects: false
-├── Dockerfile              # só de teste (ADR 0006)
 └── src/
     ├── index.ts            # ".": SUPPORTED_FORMAT_VERSIONS, Result, Issue
     ├── result.ts

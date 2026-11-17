@@ -50,7 +50,11 @@ decisions:
   integration.consumers: { value: 'apps/blog: Carousel, Header, ShareLinks', source: user }
   integration.env: { value: not_applicable, rationale: Código de navegador, source: inferred }
   ops.container:
-    { value: 'Dockerfile só de teste; alvo elements-test fora dos grupos e do CI', source: user }
+    {
+      value: not_applicable,
+      rationale: 'Sem imagem; lint, tipos e testes pelos comandos pnpm (Orakel-AI-Content/workspace#99)',
+      source: user,
+    }
   ops.deploy:
     { value: not_applicable, rationale: 'Chega aos sites no bundle do blog', source: inherited }
 
@@ -59,12 +63,11 @@ commands:
   lint: pnpm lint
   typecheck: pnpm typecheck
   from_root: pnpm turbo run lint typecheck test --filter=@orakel/elements
-  docker_test: docker buildx bake elements-test
 
 structure:
   tree: |
     packages/elements/
-    ├── package.json  tsconfig.json  eslint.config.js  vitest.config.ts  Dockerfile
+    ├── package.json  tsconfig.json  eslint.config.js  vitest.config.ts
     └── src/{index,base,define,motion,carousel,menu,copy-link,share,test-dom}.ts
         + register/{carousel,menu,copy-link,share}.ts + *.test.ts
   paths:

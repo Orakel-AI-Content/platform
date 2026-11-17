@@ -94,50 +94,6 @@ group "default" {
   targets = ["images", "release", "local"]
 }
 
-# Imagens só de teste: fora dos grupos "images" e "release" (não são publicadas nem
-# rodam no images.yml). Uso: docker buildx bake content-model-test
-target "content-model-test" {
-  inherits   = ["_base"]
-  dockerfile = "packages/content-model/Dockerfile"
-  target     = "test"
-  output     = ["type=cacheonly"]
-}
-
-target "content-client-test" {
-  inherits   = ["_base"]
-  dockerfile = "packages/content-client/Dockerfile"
-  target     = "test"
-  output     = ["type=cacheonly"]
-}
-
-target "tokens-test" {
-  inherits   = ["_base"]
-  dockerfile = "packages/tokens/Dockerfile"
-  target     = "test"
-  output     = ["type=cacheonly"]
-}
-
-target "core-test" {
-  inherits   = ["_base"]
-  dockerfile = "packages/core/Dockerfile"
-  target     = "test"
-  output     = ["type=cacheonly"]
-}
-
-target "elements-test" {
-  inherits   = ["_base"]
-  dockerfile = "packages/elements/Dockerfile"
-  target     = "test"
-  output     = ["type=cacheonly"]
-}
-
-target "events-test" {
-  inherits   = ["_base"]
-  dockerfile = "packages/events/Dockerfile"
-  target     = "test"
-  output     = ["type=cacheonly"]
-}
-
 # Grupos: crie-os junto com o primeiro alvo de cada um (grupo vazio é erro no bake).
 #
 #   group "images"  { targets = ["backoffice", "infra-runner"] }  # a cada merge na main

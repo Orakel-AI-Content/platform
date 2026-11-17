@@ -120,9 +120,8 @@ decisions:
   # Bloco 7
   ops.container:
     {
-      value: 'Dockerfile só de teste (turbo prune → install → lint, typecheck, test); alvo content-model-test no bake, fora dos grupos images e release; fora do CI',
-      rationale: Teste reproduzível em ambiente limpo,
-      pedido pelo usuário,
+      value: not_applicable,
+      rationale: 'Sem imagem; lint, tipos e testes pelos comandos pnpm (Orakel-AI-Content/workspace#99)',
       source: user,
     }
   ops.error_handling: { value: 'Result com Issue; só bug lança', source: inherited }
@@ -180,12 +179,11 @@ commands:
   test: pnpm test
   test_one: pnpm vitest run <caminho>
   from_root: pnpm turbo run lint typecheck test --filter=@orakel/content-model
-  docker_test: docker buildx bake content-model-test
 
 structure:
   tree: |
     packages/content-model/
-    ├── CLAUDE.md  README.md  package.json  tsconfig.json  eslint.config.js  vitest.config.ts  Dockerfile
+    ├── CLAUDE.md  README.md  package.json  tsconfig.json  eslint.config.js  vitest.config.ts
     ├── .claude/{settings.json, rules/{schema,semantic,fixtures}.md}
     ├── docs/{README.md, project-spec.yaml, architecture/, conventions/testing.md, decisions/}
     ├── fixtures/v1/{exemplo-a,exemplo-b}.ndjson

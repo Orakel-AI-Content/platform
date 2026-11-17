@@ -9,7 +9,6 @@ regras gerais no `CLAUDE.md` da raiz.
 
 - Testar: `pnpm test` (um arquivo: `pnpm vitest run <caminho>`)
 - Lint / tipos: `pnpm lint` · `pnpm typecheck`
-- Container limpo (da raiz): `docker buildx bake content-client-test`
 
 ## Regras invioláveis
 

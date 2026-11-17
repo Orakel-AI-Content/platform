@@ -89,7 +89,8 @@ decisions:
   quality.lint_format: { value: "ESLint layer('domain')", source: inherited }
   ops.container:
     {
-      value: 'Dockerfile só de teste com build; alvo tokens-test fora dos grupos e do CI',
+      value: not_applicable,
+      rationale: 'Sem imagem; lint, tipos e testes pelos comandos pnpm (Orakel-AI-Content/workspace#99)',
       source: user,
     }
   ops.deploy:
@@ -106,12 +107,11 @@ commands:
   lint: pnpm lint
   typecheck: pnpm typecheck
   from_root: pnpm turbo run build lint typecheck test --filter=@orakel/tokens
-  docker_test: docker buildx bake tokens-test
 
 structure:
   tree: |
     packages/tokens/
-    ├── package.json  tsconfig.json  eslint.config.js  vitest.config.ts  Dockerfile
+    ├── package.json  tsconfig.json  eslint.config.js  vitest.config.ts
     ├── themes/<id>/{theme.tokens.json, fonts/*.woff2 + *.LICENSE.txt}
     ├── scripts/subset-fonts.ts
     ├── src/{schema,resolve,contrast,css,fonts,build}.ts + *.test.ts

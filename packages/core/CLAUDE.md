@@ -10,7 +10,6 @@ regras gerais no `CLAUDE.md` da raiz.
 - Testar: `pnpm test` (um arquivo: `pnpm vitest run <caminho>`; atualizar snapshots: `-u`)
 - Cobertura (meta de 90%): `pnpm vitest run --coverage`
 - Lint / tipos: `pnpm lint` · `pnpm typecheck`
-- Container limpo (da raiz): `docker buildx bake core-test`
 
 ## Regras invioláveis
 

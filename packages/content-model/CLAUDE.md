@@ -10,7 +10,6 @@ regras gerais no `CLAUDE.md` da raiz.
 - Testar: `pnpm test` (um arquivo: `pnpm vitest run <caminho>`)
 - Lint / tipos: `pnpm lint` · `pnpm typecheck`
 - Da raiz: `pnpm turbo run lint typecheck test --filter=@orakel/content-model`
-- Container limpo (da raiz): `docker buildx bake content-model-test`
 
 ## Regras invioláveis
 

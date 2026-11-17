@@ -131,9 +131,9 @@ decisions:
 
   ops.container:
     {
-      value: 'Dockerfile só de teste; alvo events-test fora dos grupos images e release; fora do CI',
-      source: recommended,
-      rationale: Mesmo padrão do content-model,
+      value: not_applicable,
+      rationale: 'Sem imagem; lint, tipos e testes pelos comandos pnpm (Orakel-AI-Content/workspace#99)',
+      source: user,
     }
   ops.error_handling:
     {
@@ -171,12 +171,11 @@ commands:
   test: pnpm test
   test_one: pnpm vitest run <caminho>
   from_root: pnpm turbo run lint typecheck test --filter=@orakel/events
-  docker_test: docker buildx bake events-test
 
 structure:
   tree: |
     packages/events/
-    ├── CLAUDE.md  README.md  package.json  tsconfig.json  eslint.config.js  vitest.config.ts  Dockerfile
+    ├── CLAUDE.md  README.md  package.json  tsconfig.json  eslint.config.js  vitest.config.ts
     ├── .claude/{settings.json, rules/{format,client,layout}.md}
     ├── docs/{README.md, project-spec.yaml, architecture/, conventions/testing.md, decisions/}
     └── src/
