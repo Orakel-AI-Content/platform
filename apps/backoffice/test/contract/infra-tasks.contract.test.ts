@@ -32,13 +32,11 @@ import {
 } from '../../src/domain/infra/runs.ts';
 import {
   INFRA_APPLY_TASK,
-  INFRA_CHECK_ALL_KEY,
   INFRA_CHECK_TASK,
   INFRA_PLAN_TASK,
   INTERRUPTED_INFRA_MESSAGE,
   recoverInterruptedInfraRuns,
   scheduleInfraApply,
-  scheduleInfraCheckAll,
   scheduleInfraPlan,
 } from '../../src/domain/infra/schedule.ts';
 import { createSite } from '../../src/domain/sites/sites.ts';
@@ -450,15 +448,6 @@ describe('infra-check', () => {
 
     expect(await checkJobs()).toEqual([
       { queue_name: 'infra:exemplo-a', key: 'infra-check:exemplo-a', max_attempts: 1 },
-    ]);
-  });
-
-  it('a da partida fica fora das filas de site, com uma chave só', async () => {
-    await db.transaction((tx) => scheduleInfraCheckAll(tx));
-    await db.transaction((tx) => scheduleInfraCheckAll(tx));
-
-    expect(await checkJobs()).toEqual([
-      { queue_name: null, key: INFRA_CHECK_ALL_KEY, max_attempts: 1 },
     ]);
   });
 
