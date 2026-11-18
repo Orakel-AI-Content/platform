@@ -16,6 +16,10 @@ cobrem não está aqui.
 - Exceção: `@orakel/content-client/astro` (loader do Content Layer) pode importar Astro.
 - Nada de fork por site: diferenças entre sites viram campo de configuração no
   `content-model`, nunca `if (siteId === …)`.
+- Mudou um contrato (`content-model`, `events`, API de exportação)? Siga as regras de
+  evolução de `docs/architecture/overview.md`: aditiva dentro da versão, incompatível cria
+  a próxima — salvo enquanto todos os sites estiverem na mesma versão do site-builder,
+  quando produtor e consumidores podem mudar juntos, no mesmo PR, sem nova versão.
 
 ## Nomes
 
