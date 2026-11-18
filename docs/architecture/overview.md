@@ -78,7 +78,11 @@ flowchart LR
 | Variáveis CSS dos temas                                           | `@orakel/tokens`         | elements, ui, blog                                           |
 
 Regras de evolução: aditiva dentro de uma versão; mudança incompatível cria a próxima
-versão; o parse ignora campos desconhecidos. Versão do motor (a versão do site-builder,
+versão; o parse ignora campos desconhecidos. Exceção: enquanto todos os sites estiverem
+na mesma versão do site-builder, a mudança incompatível é permitida sem criar a próxima
+versão, desde que produtor e consumidores sejam atualizados juntos, no mesmo PR. Quando
+houver sites em versões diferentes do site-builder em produção, a regra volta a exigir a
+próxima versão. Versão do motor (a versão do site-builder,
 `release` no código) pelo `release.yml` (`workflow_dispatch` com `version`), que publica a imagem `site-builder:X.Y.Z` e
 cria a tag `site-builder-vX.Y.Z` (major = muda o schema
 da API ou exige migração de configuração; ADR 0018). Quem dispara é o job `release-run` do
