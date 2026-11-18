@@ -121,9 +121,12 @@ mesmo com `BLOG_PREVIEW_UPSTREAM=host.docker.internal:4321`.
 | Reiniciar um serviço                            | `infra/local/compose.sh restart <serviço>`                  |
 | Qualquer outro comando do compose               | `infra/local/compose.sh <args>`                             |
 | Abrir o Postgres no terminal                    | `psql postgres://orakel:orakel-local@localhost:5432/orakel` |
+| Ligar a audiência simulada (ClickHouse)         | `LOCAL_AUDIENCE=1 pnpm local:up`                            |
 
 Serviços mais usados nos logs: `backoffice-web`, `backoffice-worker`, `build-runner`,
-`caddy`, `edge-local`. Com um perfil ativo, repita o `--profile` no `ps`, `logs` e `down`. A
+`caddy`, `edge-local`. A audiência simulada (ClickHouse e consolidação da audiência) fica fora
+do `local:up` padrão: com `LOCAL_AUDIENCE=1` no `.env.local` ou no shell, o `compose.sh` a inclui
+em todo comando (`docs/guides/local-setup.md`, "Audiência simulada"). A
 prévia não é serviço do compose: é um container do `build-runner` na versão corrente
 (`docker logs -f orakel-preview-<versão>`; `docker ps --filter label=orakel.role=preview`).
 
@@ -135,7 +138,7 @@ ambiente (padrão: `.env.local`).
 | Quero…                                               | Comando                                       |
 | ---------------------------------------------------- | --------------------------------------------- |
 | Pedir o build de um site ao Backoffice pelo terminal | `pnpm local:publish <site>`                   |
-| Gerar carga de pageviews e conferir no ClickHouse    | `pnpm local:load [<site>]`                    |
+| Gerar carga de pageviews e conferir no ClickHouse    | `LOCAL_AUDIENCE=1 pnpm local:load [<site>]`   |
 | Acompanhar os builds disparados pelo Backoffice      | `infra/local/compose.sh logs -f build-runner` |
 
 Pelo Backoffice, toda gravação agenda o build do site; depois de `BUILD_WINDOW_SECONDS` (30 s no
@@ -275,7 +278,7 @@ Valores padrão do `.env.example`, só do ambiente local.
 | https://media.exemplo-a.localhost                         | Mídia do site                       | Público, só leitura                    |
 | `localhost:5432`                                          | Postgres (banco `orakel`)           | `orakel` / `orakel-local`              |
 | http://localhost:8333                                     | S3                                  | `orakel-local` / `orakel-local-secret` |
-| http://localhost:8123/play                                | ClickHouse (Analytics Engine local) | `orakel` / `orakel-local`              |
+| http://localhost:8123/play (com `LOCAL_AUDIENCE=1`)       | ClickHouse (Analytics Engine local) | `orakel` / `orakel-local`              |
 
 **Login de teste:** sem senha; a tela lista os usuários e basta clicar em um —
 `admin@orakel.local`, `editor@orakel.local`, `revisor@orakel.local` ou `operacao@orakel.local`

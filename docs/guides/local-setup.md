@@ -150,26 +150,27 @@ Contra a pilha local (`E2E_STACK=1`, com o ambiente compartilhado no ar):
 
 ## Comandos
 
-| Comando                                                     | O que faz                                                                          |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `pnpm dev`                                                  | Todas as unidades em modo dev                                                      |
-| `pnpm build` · `pnpm lint` · `pnpm typecheck` · `pnpm test` | Pipeline do Turborepo                                                              |
-| `pnpm format`                                               | Prettier no repositório                                                            |
-| `pnpm local:up`                                             | Constrói as imagens que faltam, sobe o compose e roda `db:migrate`                 |
-| `pnpm local:check`                                          | Confere o ambiente; sai com 1 se algo falhar                                       |
-| `pnpm local:publish <site>`                                 | Pede o build ao Backoffice (fila do "Publicar agora") e espera o resultado         |
-| `pnpm local:load [<site>]`                                  | Carga k6 com países variados; confere ClickHouse, tabelas diárias e ausência de IP |
-| `pnpm local:trust`                                          | Instala a CA atual do Caddy no Keychain (macOS)                                    |
-| `pnpm local:seed`                                           | Roda `db:seed` (usuários, exemplos e `infra/local/seeds/`) e enfileira os builds   |
-| `pnpm local:down`                                           | Para os containers, prévia do `build-runner` inclusive (mantém os dados)           |
-| `pnpm local:reset`                                          | Para e **apaga os volumes**                                                        |
-| `pnpm local:images`                                         | Reconstrói as imagens depois de mudar o código (tags de produção, SHA do commit)   |
-| `pnpm local:e2e`                                            | E2E completo com Playwright                                                        |
-| `pnpm local:e2e:telas <área>`                               | E2E de telas de uma área, sem build, numa das vagas                                |
-| `pnpm local:e2e:area <área>` · `smoke`                      | E2E de uma área ou só os `@smoke`, numa das vagas da máquina                       |
-| `infra/local/compose.sh <args>`                             | Qualquer comando do compose com os arquivos certos                                 |
+| Comando                                                     | O que faz                                                                           |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm dev`                                                  | Todas as unidades em modo dev                                                       |
+| `pnpm build` · `pnpm lint` · `pnpm typecheck` · `pnpm test` | Pipeline do Turborepo                                                               |
+| `pnpm format`                                               | Prettier no repositório                                                             |
+| `pnpm local:up`                                             | Constrói as imagens que faltam, sobe o compose e roda `db:migrate`                  |
+| `pnpm local:check`                                          | Confere o ambiente; sai com 1 se algo falhar                                        |
+| `pnpm local:publish <site>`                                 | Pede o build ao Backoffice (fila do "Publicar agora") e espera o resultado          |
+| `pnpm local:load [<site>]`                                  | Carga k6 (só com a audiência); confere ClickHouse, tabelas diárias e ausência de IP |
+| `pnpm local:trust`                                          | Instala a CA atual do Caddy no Keychain (macOS)                                     |
+| `pnpm local:seed`                                           | Roda `db:seed` (usuários, exemplos e `infra/local/seeds/`) e enfileira os builds    |
+| `pnpm local:down`                                           | Para os containers, prévia do `build-runner` inclusive (mantém os dados)            |
+| `pnpm local:reset`                                          | Para e **apaga os volumes**                                                         |
+| `pnpm local:images`                                         | Reconstrói as imagens depois de mudar o código (tags de produção, SHA do commit)    |
+| `pnpm local:e2e`                                            | E2E completo com Playwright                                                         |
+| `pnpm local:e2e:telas <área>`                               | E2E de telas de uma área, sem build, numa das vagas                                 |
+| `pnpm local:e2e:area <área>` · `smoke`                      | E2E de uma área ou só os `@smoke`, numa das vagas da máquina                        |
+| `infra/local/compose.sh <args>`                             | Qualquer comando do compose com os arquivos certos                                  |
 
-O `local:load` precisa do site publicado e do `backoffice-worker` de pé. Depois do k6, confere
+O `local:load` precisa do site publicado, do `backoffice-worker` de pé e da audiência simulada
+ligada (veja "Audiência simulada"); sem ela, sai com 1 antes do k6. Depois do k6, confere
 no ClickHouse que todos os pageviews chegaram (com `sid` só fora do EEE, Reino Unido e Suíça),
 dispara `aggregate-audience` no `backoffice-worker`, espera o job terminar (prazo em
 `AGGREGATE_TIMEOUT`, padrão 120 s) e compara o total de `audience_daily_site` com o ClickHouse na
@@ -187,13 +188,35 @@ durante a carga; achar o IP, como qualquer outra divergência, faz o comando sai
 | Visualização         | `https://preview.orakel.localhost/<site>/<caminho>` | Login de teste do access-mock                        |
 | Sites publicados     | `https://<site>.localhost`                          | Público (edge-local)                                 |
 | Mídia dos sites      | `https://media.<site>.localhost`                    | Público, só leitura (filer do SeaweedFS)             |
-| ClickHouse (AE)      | `http://localhost:8123`                             | `CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD`            |
+| ClickHouse (AE)      | `http://localhost:8123` (só com a audiência)        | `CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD`            |
 | access-mock (Access) | `http://localhost:8788`                             | JWKS em `/cdn-cgi/access/certs`                      |
 | Caddy (Tunnel)       | portas 80 e 443                                     | CA interna (veja "Primeira vez")                     |
 
 As portas só escutam em `127.0.0.1`. Buckets (criados pelo `s3-init` a cada `local:up`):
 `media-originals`, `build-cache`, `backups`, `brasil` e `media-<site>` de cada site de
 `infra/local/seeds/sites.json`.
+
+## Audiência simulada
+
+O ClickHouse (o Analytics Engine local) e a consolidação da audiência no `backoffice-worker`
+ficam fora do `local:up` padrão (ADR 0029). Sem eles, os sites publicados continuam mandando
+pageviews: o ae-sim do `edge-local` grava cada ponto em NDJSON no volume
+(`/data/events/<dia>.ndjson`) e o job `aggregate-audience` só avisa que não consolidou.
+
+Para ligar, `LOCAL_AUDIENCE=1` no `.env.local` (ou no shell, que vence) e suba de novo:
+
+```sh
+LOCAL_AUDIENCE=1 pnpm local:up
+LOCAL_AUDIENCE=1 pnpm local:check   # confere analytics.events e as redes do ClickHouse
+LOCAL_AUDIENCE=1 pnpm local:load
+```
+
+Com a variável, o `compose.sh` acrescenta `--profile audience` e
+`infra/local/compose.audience.yaml` (ClickHouse, `EDGE_LOCAL_CLICKHOUSE_*` no `edge-local` e
+`AE_SQL_*` no `backoffice-worker`) a todo comando, `ps`, `logs` e `down` inclusive. Para
+desligar, tire a variável e rode `pnpm local:up`: o `--remove-orphans` remove o container do
+ClickHouse e o volume `clickhouse-data` fica. O worker rodado na máquina lê as `AE_SQL_*` do
+`.env.local`; descomente-as só com a audiência ligada.
 
 ## Builds
 
@@ -275,8 +298,9 @@ backoffice). O site precisa de um contexto editorial (aba Contextos) e de um aut
 
 `orakel-internal` (serviços da VPS e a prévia), `orakel-export` (API de exportação, a prévia e
 `render`; sem internet), `orakel-publish` (`publish`, `edge-local`, S3), `orakel-docker`
-(`build-runner` e `docker-socket-proxy`) e `orakel-edge` (Caddy, `edge-local`, ClickHouse, S3).
-O ClickHouse também fica na `orakel-internal`, para o `backoffice-worker` (ADR 0018).
+(`build-runner` e `docker-socket-proxy`) e `orakel-edge` (Caddy, `edge-local`, S3 e, com a
+audiência, o ClickHouse). O ClickHouse também fica na `orakel-internal`, para o
+`backoffice-worker` (ADR 0018).
 Detalhes no ADR 0010; o proxy do socket, nos ADRs 0011 e 0021.
 
 ## Problemas comuns
@@ -284,7 +308,7 @@ Detalhes no ADR 0010; o proxy do socket, nos ADRs 0011 e 0021.
 - **`Falta .env.local`**: `cp .env.example .env.local`.
 - **`ERR_PNPM_NO_MATURE_MATCHING_VERSION`**: a versão pedida saiu há menos de 24 h;
   use a anterior no `catalog` ou espere.
-- **Porta ocupada**: pare o serviço local que usa 5432, 8123 ou 8333.
+- **Porta ocupada**: pare o serviço local que usa 5432, 8333 ou, com a audiência, 8123.
 - **`exit code: 137` ou `Killed` no `local:up` ou no `local:images`**: memória do Docker abaixo do mínimo
   (veja "Pré-requisitos"); aumente e rode de novo.
 - **`getaddrinfo ENOTFOUND admin.orakel.localhost` no E2E (Linux)**: o sistema não resolve
