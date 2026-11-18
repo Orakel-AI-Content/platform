@@ -1,7 +1,6 @@
 import { localDriver } from '../domain/infra/drivers.ts';
 import {
   INFRA_APPLY_TASK,
-  INFRA_CHECK_ALL_KEY,
   INFRA_CHECK_TASK,
   INFRA_PLAN_TASK,
   INFRA_REMOVE_WORKER_TASK,
@@ -165,28 +164,7 @@ describe('build-runner', () => {
     expect(Object.keys(runner)).not.toContain(RESTORE_MEDIA_TASK);
   });
 
-  it('o cron confere a infra contra a descrição uma vez por dia, com a chave da partida', () => {
-    const items = parseCrontab(BUILD_RUNNER_CRONTAB);
-    const item = items.find((i) => i.task === INFRA_CHECK_TASK);
-
-    expect(items).toHaveLength(1);
-    expect(item?.options).toMatchObject({
-      maxAttempts: 1,
-      jobKey: INFRA_CHECK_ALL_KEY,
-      jobKeyMode: 'replace',
-    });
-    // Um disparo por dia: às 06:00 sim, uma hora depois não.
-    const at = (iso: string) => {
-      const d = new Date(iso);
-      return {
-        min: d.getUTCMinutes(),
-        hour: d.getUTCHours(),
-        date: d.getUTCDate(),
-        month: d.getUTCMonth() + 1,
-        dow: d.getUTCDay(),
-      };
-    };
-    expect(item?.match(at('2026-11-13T06:00:00Z'))).toBe(true);
-    expect(item?.match(at('2026-11-13T07:00:00Z'))).toBe(false);
+  it('o build-runner não tem cron: a conferência da infra não roda sozinha', () => {
+    expect(parseCrontab(BUILD_RUNNER_CRONTAB)).toEqual([]);
   });
 });
