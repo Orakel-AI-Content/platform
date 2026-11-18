@@ -290,7 +290,7 @@ decisions:
     }
   ops.local_analytics:
     {
-      value: 'ClickHouse 25.8 com analytics.events no layout do AE; ae-sim do edge-local grava nela; spike AE × ClickHouse passou (mesma SQL); ADR 0014',
+      value: 'ClickHouse 25.8 com analytics.events no layout do AE; ae-sim do edge-local grava nela; spike AE × ClickHouse passou (mesma SQL); ADR 0014; fora do local:up padrão, ligado por LOCAL_AUDIENCE=1 (ADR 0029)',
       source: user,
       input_ref: '11.6 — Substitutos da nuvem; L0 — spike AE × ClickHouse',
     }
