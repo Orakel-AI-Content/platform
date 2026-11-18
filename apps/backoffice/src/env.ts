@@ -47,8 +47,8 @@ const EnvObjectSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   /** Visualização SSR dos sites (apps/blog): a tela de revisão a abre em iframe, /<site>/<caminho>. */
   PREVIEW_BASE_URL: z.url(),
-  /** Janela de agrupamento dos builds: 900 em produção, 30 no local. */
-  BUILD_WINDOW_SECONDS: z.coerce.number().int().min(0).default(900),
+  /** Janela de agrupamento dos builds: 60 em produção, 30 no local. */
+  BUILD_WINDOW_SECONDS: z.coerce.number().int().min(0).default(60),
   /** Limite diário de publicações por site (dia de America/Sao_Paulo); o site pode ter o próprio. */
   PUBLISH_DAILY_LIMIT: z.coerce.number().int().min(0).default(10),
   SENTRY_DSN: z.union([z.url(), z.literal('')]).optional(),

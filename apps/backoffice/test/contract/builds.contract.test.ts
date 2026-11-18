@@ -679,7 +679,7 @@ describe('janela por site', () => {
       const bia = await publish('exemplo-b', 'bia');
       expectRunAt(await runAt('exemplo-b'), bia, 45_000);
     } finally {
-      configureBuildWindow(15 * 60_000);
+      configureBuildWindow(60_000);
     }
   });
 

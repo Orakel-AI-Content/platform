@@ -29,7 +29,7 @@ describe('parseEnv', () => {
     expect(parseEnv(valid)).toMatchObject({
       NODE_ENV: 'development',
       LOG_LEVEL: 'info',
-      BUILD_WINDOW_SECONDS: 900,
+      BUILD_WINDOW_SECONDS: 60,
       PUBLISH_DAILY_LIMIT: 10,
     });
   });
