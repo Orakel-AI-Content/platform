@@ -42,7 +42,7 @@ Previstas (gere com `/scaffold` no caminho da unidade):
 - `packages/ui` – ilhas React (último recurso)
 - `adapters/astro` – integração Astro
 - `apps/generator` – geração com LLM (fase 2)
-- `apps/backoffice` (retomada) – módulos da L4: Conteúdo, Mídia, Revisão, Publicação e ações do Registro de instâncias (retomar, rollback) (próximo da fila)
+- `apps/backoffice` (retomada) – módulos da L4: Conteúdo, Mídia, Revisão, Publicação e ações do Registro de instâncias (retomar, rollback)
 
 ## Regras invioláveis
 
@@ -52,11 +52,15 @@ Previstas (gere com `/scaffold` no caminho da unidade):
 - Versão de dependência só no `catalog` de `pnpm-workspace.yaml`; na unidade, `catalog:`.
 - Use `.env.example` como referência; nunca leia nem escreva `.env` ou `.env.local`.
 - Não edite `.agents/`, `.claude/skills/` nem `skills-lock.json` (skills do orakel).
-- Nova decisão de arquitetura → ADR em `docs/decisions/`; mudou a estrutura → atualize `docs/architecture/overview.md`.
+- ADR em `docs/decisions/` só quando a decisão muda contrato, segurança ou custo; as demais
+  ficam na descrição do PR (ADR 0029). Mudou a estrutura → atualize `docs/architecture/overview.md`.
 - Unidade nova → linha em "Unidades" acima e em `units:` de `docs/project-spec.yaml`.
 - Tela do Backoffice nova ou alterada: o template Ecme (`Orakel-AI-Content/design-reference`)
   é a referência de design e de código de frontend; porte seguindo
-  `apps/backoffice/docs/migration/ecme.md` (ADR 0016 da unidade).
+  `apps/backoffice/docs/migration/ecme.md` (ADR 0016 da unidade). Até o go-live, polimento de
+  UI e portes novos do Ecme estão congelados: tela nova reaproveita os componentes já portados
+  (ADR 0029).
+- Até o go-live, nenhuma funcionalidade nova entra no ambiente local (ADR 0029).
 
 ## Workflow orakel
 
