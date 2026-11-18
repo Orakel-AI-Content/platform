@@ -79,7 +79,7 @@ relevantes e leia-os primeiro.
 - `docs/design/accessibility.md` – meta WCAG 2.2 AA
 - `docs/domain/glossary.md` – termos do domínio
 - `docs/guides/local-setup.md` – ambiente local
-- `docs/guides/vps-setup.md` – instalação do Backoffice de produção na VPS Hostinger, com a criação de cada recurso (VPS, Tunnel, Access, R2 e tokens)
+- `docs/guides/vps-setup.md` – instalação do Backoffice de produção na VPS Hostinger, configurada pelo Easypanel, com a criação de cada recurso (VPS, Easypanel, Tunnel, Access, R2 e tokens)
 - `docs/guides/claude-code.md` – como o repositório usa o Claude Code
 - `docs/decisions/` – por que as escolhas foram feitas
 - `docs/project-spec.yaml` – todas as decisões e as unidades previstas
