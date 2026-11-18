@@ -27,7 +27,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /**
  * Conferência da infra contra a descrição atual (workspace#98, build-runner). Sem payload
- * (partida e cron diário), enfileira um job por site de `infra_aplicada` em diante, cada um na
+ * (nada o agenda sozinho desde workspace#102), enfileira um job por site de `infra_aplicada` em diante, cada um na
  * fila `infra:<site>`: assim nunca roda junto com uma criação, remoção ou reaplicação, e a falha
  * de um site não atrapalha os outros. Com `{ siteId }`, pula o site que tem execução de infra
  * aberta ou que deixou de ser elegível; senão, roda o plano descartável e grava o resultado

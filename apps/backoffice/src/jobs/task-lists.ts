@@ -15,7 +15,6 @@ import { REVIEW_OPINION_TASK } from '../domain/reviews/opinions.ts';
 import { CHECK_RELEASE_IMAGE_TASK, RELEASE_RUN_TASK } from '../domain/releases/releases.ts';
 import {
   INFRA_APPLY_TASK,
-  INFRA_CHECK_ALL_KEY,
   INFRA_CHECK_TASK,
   INFRA_PLAN_TASK,
   INFRA_REMOVE_WORKER_TASK,
@@ -121,10 +120,7 @@ export function buildRunnerTasks(
 export const BUILD_RUNNER_CONCURRENCY = 2;
 
 /**
- * Cron do build-runner: a conferência da infra contra a descrição (workspace#98) uma vez por
- * dia, para pegar mudanças feitas à mão na Cloudflare; a partida também a agenda. Mesma chave
- * do job da partida, numa tentativa só: a próxima é o cron do dia seguinte.
+ * Cron do build-runner: vazio. A conferência da infra contra a descrição (workspace#98) não roda
+ * sozinha, nem por cron nem na partida (workspace#102); o próximo cron do build-runner entra aqui.
  */
-export const BUILD_RUNNER_CRONTAB = [
-  `0 6 * * * ${INFRA_CHECK_TASK} ?max=1&jobKey=${INFRA_CHECK_ALL_KEY}&jobKeyMode=replace`,
-].join('\n');
+export const BUILD_RUNNER_CRONTAB = '';
