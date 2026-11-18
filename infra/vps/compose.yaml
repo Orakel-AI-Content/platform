@@ -29,8 +29,8 @@ x-backoffice: &backoffice
     PREVIEW_BASE_URL: ${PREVIEW_BASE_URL:?defina PREVIEW_BASE_URL}
     SENTRY_DSN: ${SENTRY_DSN:-}
     HEARTBEAT_BASE_URL: ${HEARTBEAT_BASE_URL:-}
-    # Janela de agrupamento dos builds (12.0, L3): 900 em produção, 30 no local.
-    BUILD_WINDOW_SECONDS: ${BUILD_WINDOW_SECONDS:-900}
+    # Janela de agrupamento dos builds (12.0, L3): 60 em produção, 30 no local.
+    BUILD_WINDOW_SECONDS: ${BUILD_WINDOW_SECONDS:-60}
     # Limite diário de publicações por site (dia de America/Sao_Paulo); o site pode ter o próprio.
     PUBLISH_DAILY_LIMIT: ${PUBLISH_DAILY_LIMIT:-10}
     # Geração básica (ADR 0018 do backoffice): fora de fixture, a chave é obrigatória.
