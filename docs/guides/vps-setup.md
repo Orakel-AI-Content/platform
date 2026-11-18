@@ -1,8 +1,9 @@
 # Backoffice na VPS Hostinger
 
 Consulte para instalar ou reinstalar o Backoffice de produção na VPS da Hostinger, atrás do
-Cloudflare Tunnel e do Access. O guia cobre a criação de cada recurso: a VPS, a zona, o Tunnel,
-o Access, o R2 e os tokens. Tudo é criado à mão, na ordem abaixo. Divergiu do que está aqui?
+Cloudflare Tunnel e do Access. A VPS é configurada pelo **Easypanel**, o painel instalado nela. O
+guia cobre a criação de cada recurso: a VPS, o Easypanel, a zona, o Tunnel, o Access, o R2 e os
+tokens. Tudo é criado à mão, na ordem abaixo. Divergiu do que está aqui?
 Corrija este guia por PR.
 
 Sobem `postgres`, `backoffice-migrate`, `backoffice-web`, `backoffice-worker` e `cloudflared`
@@ -14,8 +15,12 @@ e §9.2):
 - todo hostname atrás do Access;
 - todo token restrito ao IP da VPS e com expiração.
 
-Os nomes de menu do hPanel e do painel da Cloudflare mudam com o tempo. Se um caminho não
-bater, procure pelo nome em negrito.
+O Easypanel é a interface do dia a dia da VPS. O **hPanel** (painel da Hostinger) só aparece no
+que fica fora da VPS e que o Easypanel não alcança: IPs, snapshot, sistema operacional, chave SSH
+inicial, firewall de rede e o terminal de emergência.
+
+Os nomes de menu do Easypanel, do hPanel e do painel da Cloudflare mudam com o tempo. Se um
+caminho não bater, procure pelo nome em negrito.
 
 **Marcadores nos comandos** (nenhum valor real vai para o Git):
 
@@ -31,9 +36,10 @@ bater, procure pelo nome em negrito.
 
 | Recurso                             | Onde                                 | Para quê                                 | Passo   |
 | ----------------------------------- | ------------------------------------ | ---------------------------------------- | ------- |
-| VPS (Ubuntu 24.04 + Docker)         | Hostinger (hPanel)                   | Roda o compose                           | 2       |
+| VPS (Ubuntu 24.04 + Easypanel)      | Hostinger (hPanel)                   | Roda o compose                           | 2       |
 | Chave SSH e usuário `orakel`        | Sua máquina e VPS                    | Acesso administrativo, sem senha         | 2.4–2.5 |
-| Firewall da VPS                     | hPanel                               | Só o SSH entra                           | 2.8     |
+| Usuário admin do Easypanel          | Easypanel, pelo túnel SSH            | Configurar e acompanhar a VPS            | 2.8     |
+| Firewall da VPS                     | hPanel                               | Só o SSH entra                           | 2.9     |
 | Zona `<dominio>`                    | Cloudflare + Registro.br             | DNS de `admin.*` e `preview.*`           | 3       |
 | Tunnel `orakel-control-plane`       | Cloudflare                           | Liga a VPS à Cloudflare sem porta aberta | 4       |
 | Time do Zero Trust, login e MFA     | Cloudflare Zero Trust + GitHub       | Quem entra e como                        | 5       |
@@ -51,7 +57,8 @@ bater, procure pelo nome em negrito.
 - [ ] Domínio do control plane registrado no Registro.br (workspace#124).
 - [ ] Chave da Anthropic com limite de gasto (workspace#126). Sem ela, suba com
       `LLM_MODEL=fixture` (passo 9).
-- [ ] VPS contratada na Hostinger, com acesso ao hPanel (https://hpanel.hostinger.com).
+- [ ] VPS contratada na Hostinger, com acesso ao hPanel (https://hpanel.hostinger.com), para a
+      instalação do sistema com o Easypanel (passo 2.3).
 - [ ] Acesso de leitura aos pacotes da organização `Orakel-AI-Content` no GitHub.
 
 **Na sua máquina** (não na VPS):
@@ -85,13 +92,14 @@ backup do Postgres (#111).
 
 ### 2.3 Sistema operacional
 
-Use **Ubuntu 24.04 LTS**, de preferência o modelo **Ubuntu 24.04 with Docker**.
+Use o modelo **Ubuntu 24.04 with Easypanel**: Ubuntu 24.04 LTS com Docker e Easypanel já
+instalados.
 
 1. hPanel → VPS → **Sistema operacional e painel** (ou **SO e painel**). Confira o sistema
    instalado.
-2. Se precisar trocar: **Alterar sistema operacional** → **Ubuntu 24.04 with Docker** (em
-   "Aplicativos" ou "Sistema operacional puro com Docker"). Sem esse modelo, escolha **Ubuntu
-   24.04** puro: o Docker entra no passo 2.7.
+2. Se precisar trocar: **Alterar sistema operacional** → **Aplicativos** (ou **SO com painel**)
+   → **Easypanel**, sobre Ubuntu 24.04. Sem esse modelo, escolha **Ubuntu 24.04** puro: o
+   Easypanel entra no passo 2.7.
 3. **Reinstalar apaga a VPS inteira.** Confira antes que não há nada nela que precise ficar.
 4. Na instalação, o hPanel pede a senha de root. Gere uma senha longa e guarde no gestor de
    senhas. Ela só é usada no terminal do navegador do hPanel, em emergência.
@@ -160,25 +168,25 @@ sudo apt-get install -y unattended-upgrades
 sudo dpkg-reconfigure -plow unattended-upgrades    # responda "Yes"
 ```
 
-### 2.7 Docker
+### 2.7 Docker e Easypanel
 
-Com o modelo "Ubuntu 24.04 with Docker", só confira:
+Com o modelo "Ubuntu 24.04 with Easypanel", só confira:
 
 ```sh
 docker version && docker compose version    # Compose v2
+docker ps --format '{{.Names}}' | grep easypanel    # o Easypanel está rodando
 ```
 
-Com o Ubuntu puro, instale pelo repositório oficial do Docker:
+Com o Ubuntu puro, instale o Easypanel pelo script oficial. Ele instala o Docker, inicia o
+Docker Swarm e sobe o Easypanel (exige as portas 80 e 443 livres):
 
 ```sh
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] \
-  https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
-  | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
-sudo apt-get update
-sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+curl -sSL https://get.easypanel.io | sudo sh
 ```
+
+O Easypanel roda o Docker em modo Swarm e publica no host as portas 80 e 443 (o Traefik dele) e
+3000 (o painel). O firewall do passo 2.9 as bloqueia de fora. O `compose.yaml` continua subindo
+com `docker compose`, que funciona normalmente num nó Swarm.
 
 Nos dois casos, dê ao `orakel` acesso ao Docker e entre de novo para valer:
 
@@ -189,10 +197,35 @@ exit
 
 Quem está no grupo `docker` tem poder de root na máquina. Só o `orakel` entra nele.
 
-### 2.8 Firewall da VPS (hPanel)
+### 2.8 Acesso ao Easypanel
+
+O painel do Easypanel não ganha porta de entrada nem hostname público: ele é aberto por um túnel
+SSH, a partir da sua máquina.
+
+1. Abra o túnel e deixe o terminal aberto enquanto usar o painel:
+
+   ```sh
+   ssh -N -L 3000:localhost:3000 orakel-vps
+   ```
+
+2. Abra http://localhost:3000. No primeiro acesso, o Easypanel pede para criar o usuário
+   administrador:
+   - e-mail `<email-do-dono>`;
+   - senha longa, guardada no gestor de senhas.
+3. No seu usuário do Easypanel, ligue a **autenticação em dois fatores** (2FA).
+4. Não configure domínio para o painel (**Settings** → **Panel domain** fica vazio). Com domínio,
+   ele passaria a responder pelo Traefik nas portas 80 e 443.
+
+No Easypanel você acompanha a VPS (**Monitor**: CPU, memória e disco) e faz a manutenção do
+Docker (limpeza de imagens e atualização do próprio Easypanel). Os serviços do Backoffice sobem
+pelo `docker compose` do passo 10, fora dos projetos do Easypanel: não crie neles serviços que
+publiquem portas ou domínios.
+
+### 2.9 Firewall da VPS (hPanel)
 
 O firewall do hPanel fica fora da VPS e **descarta toda entrada que não tenha regra**. Ele é a
-camada principal.
+camada principal, e o Easypanel não o substitui: é ele que esconde as portas 80, 443 e 3000 que o
+Easypanel publica no host.
 
 1. hPanel → VPS → **Segurança** → **Firewall** → **Criar configuração de firewall** → nome
    `orakel`.
@@ -202,9 +235,9 @@ camada principal.
    - Porta **22**;
    - Origem: o seu IP, se ele for fixo, ou **Qualquer**.
 3. Não crie regra para 80, 443 nem 3000. O Backoffice só entra pelo Tunnel, que é conexão de
-   saída.
+   saída, e o Easypanel só pelo túnel SSH (passo 2.8).
 4. Ative a configuração na VPS (**Ativar** ou **Sincronizar**).
-5. Teste `ssh orakel-vps` de novo.
+5. Teste `ssh orakel-vps` e o túnel do Easypanel de novo.
 
 Ficou trancado do lado de fora?
 
@@ -212,9 +245,9 @@ Ficou trancado do lado de fora?
 2. Se ele também não abrir, desative o firewall no hPanel.
 3. Corrija a regra do SSH e ative de novo.
 
-O `ufw` dentro da VPS é opcional. O Docker contorna o `ufw` nas portas publicadas, e o compose
-não publica nenhuma, então ele não protege nada a mais aqui. Se quiser ligá-lo mesmo assim,
-libere o SSH antes:
+O `ufw` dentro da VPS é opcional. O Docker contorna o `ufw` nas portas publicadas, inclusive nas
+do Easypanel, e o compose não publica nenhuma, então ele não protege nada a mais aqui. Se quiser
+ligá-lo mesmo assim, libere o SSH antes:
 
 ```sh
 sudo ufw allow 22/tcp && sudo ufw default deny incoming && sudo ufw enable
@@ -485,7 +518,7 @@ Esperado no `ps -a`:
 - `backoffice-migrate` `Exited (0)`;
 - `backoffice-worker` e `cloudflared` `Up`.
 
-Falhou? Rode `docker compose logs <serviço>`. O `env.ts` lista as variáveis inválidas, sem os
+Falhou? Rode `docker compose logs <serviço>` na VPS. O `env.ts` lista as variáveis inválidas, sem os
 valores. No log do `cloudflared`, procure `Registered tunnel connection`. No painel, o Tunnel
 aparece como **Healthy** em Zero Trust → **Networks** → **Tunnels**.
 
@@ -527,14 +560,15 @@ Access mostra "That account does not have access", e o Backoffice não aparece. 
    ```sh
    nmap -Pn -p- <ipv4-da-vps>            # só a 22 aberta
    nmap -6 -Pn -p- <ipv6-da-vps>         # idem (precisa de IPv6 na sua rede)
-   curl -m 5 -k https://<ipv4-da-vps>/   # sem resposta (timeout ou conexão recusada)
-   curl -m 5 http://<ipv4-da-vps>:3000/  # idem
+   curl -m 5 -k https://<ipv4-da-vps>/   # sem resposta (timeout): Traefik do Easypanel bloqueado
+   curl -m 5 http://<ipv4-da-vps>:3000/  # idem: painel do Easypanel bloqueado
    ```
 
-   E na VPS, nenhum container escutando no host:
+   E na VPS, nenhum container do compose escutando no host. As portas 80, 443 e 3000 são do
+   Easypanel e só respondem por dentro, porque o firewall do passo 2.9 as bloqueia:
 
    ```sh
-   sudo ss -tlnp | grep -v sshd          # nada de docker-proxy nem de porta 3000
+   sudo ss -tlnp | grep -v sshd          # só 80, 443 e 3000 (Easypanel)
    docker compose ps --format '{{.Name}} {{.Ports}}'   # coluna de portas vazia
    ```
 
@@ -551,6 +585,7 @@ Anote no gestor de senhas, com a data de criação e a de rotação (§9.2):
 | Item                                       | Rotação             |
 | ------------------------------------------ | ------------------- |
 | Senha de root (hPanel) e senha do `orakel` | anual               |
+| Admin do Easypanel (senha e 2FA)           | anual               |
 | Chave SSH `orakel_vps`                     | em troca de máquina |
 | `cert.pem` e credencial do Tunnel          | em troca de máquina |
 | OAuth App do GitHub (Client secret)        | anual               |
