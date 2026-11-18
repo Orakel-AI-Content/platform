@@ -154,7 +154,8 @@ site, como qualquer outro.
 | E2E completo contra o ambiente local                 | `pnpm local:e2e`                        |
 
 Áreas = arquivos `apps/backoffice/test/e2e/<área>.spec.ts` (ex.: `sites`, `midia`, `revisao`).
-O E2E do Backoffice cobre só fluxos críticos (ADR 0019); tela nova ganha teste de componente.
+O E2E do Backoffice cobre só fluxos críticos (ADR 0019); tela nova exige teste de contrato do
+domínio, e teste de componente só para comportamento não trivial (ADR 0029).
 Argumentos extras vão para o Playwright.
 
 ### Imagens Docker

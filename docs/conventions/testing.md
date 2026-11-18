@@ -55,10 +55,17 @@ export default mergeConfig(baseConfig, withCoverageThreshold(90)); // só nos pa
 
 - O E2E cobre o que o produto não pode deixar de fazer e só o app inteiro prova: gravação pela
   tela, permissão por papel e publicação. Hoje são 10 testes de telas e 4 de pilha.
-- Tela nova ou alterada não ganha E2E: ganha teste de componente (`test:browser`). Só um fluxo
-  crítico novo entra no E2E.
+- Tela nova ou alterada não ganha E2E. Só um fluxo crítico novo entra no E2E.
 - No teste de fluxo, nada de aparência: classe, tamanho, posição, título da aba, ordem de
   colunas e axe não entram.
+
+## Tela nova do Backoffice (ADR 0029)
+
+- Exige teste de contrato do domínio que ela usa: unitário quando a regra é pura, a suíte
+  `test:contract` quando depende de transação.
+- Teste de componente (`test:browser`) só para comportamento não trivial, nos termos da seção
+  abaixo.
+- Nenhuma camada de teste nova é criada; as da tabela "Tipos" são as que existem.
 
 ## Testes de componente do Backoffice (ADR 0020)
 
