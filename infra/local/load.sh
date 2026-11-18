@@ -4,10 +4,17 @@
 # que todos chegaram, com sessão só fora do EEE, Reino Unido e Suíça; nas tabelas diárias do
 # Postgres, depois da consolidação disparada no backoffice-worker, que o total bate com o
 # ClickHouse; e em nenhuma tabela do caminho nem nos logs da carga, o IP do container do k6.
-# Precisa do site publicado (o local:seed pede o primeiro build; ou pnpm local:publish <site>).
+# Precisa do site publicado (o local:seed pede o primeiro build; ou pnpm local:publish <site>)
+# e da audiência simulada ligada (LOCAL_AUDIENCE=1, ADR 0029).
 set -eu
 cd "$(dirname "$0")/../.."
 . infra/local/lib.sh
+
+if ! audience_on; then
+  echo "O local:load precisa da audiência simulada (ClickHouse e consolidação). Ligue com" >&2
+  echo "LOCAL_AUDIENCE=1 no shell ou no .env.local e rode pnpm local:up de novo." >&2
+  exit 1
+fi
 
 site="${1:-exemplo-a}"
 count="${PAGEVIEWS:-1000}"
