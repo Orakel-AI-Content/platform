@@ -8,7 +8,6 @@ import { localDriver, tofuDriver, type InfraDriver } from '../domain/infra/drive
 import {
   BUILD_RUNNER_INFRA_RECOVERY,
   recoverInterruptedInfraRuns,
-  scheduleInfraCheckAll,
 } from '../domain/infra/schedule.ts';
 import { schedulePreviewReconcile } from '../domain/preview/preview.ts';
 import { getBuildRunnerEnv, getEnv, type BuildRunnerEnv, type Env } from '../env.ts';
@@ -115,9 +114,6 @@ await runProcess('build-runner', async (logger) => {
   // O container da prévia sobrevive ao build-runner (restart unless-stopped): a cada partida, a
   // reconciliação confere que ele está na versão corrente (ADR 0024 da raiz).
   await schedulePreviewReconcile(db);
-  // Um deploy pode ter trazido uma descrição nova da infra: a partida confere todos os sites, e
-  // o cron diário (BUILD_RUNNER_CRONTAB) pega o que mudou à mão na Cloudflare (workspace#98).
-  await scheduleInfraCheckAll(db);
   const env = getEnv();
   const runtime = dockerRuntime({
     host: runner.DOCKER_HOST,
