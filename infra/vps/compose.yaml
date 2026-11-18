@@ -163,6 +163,50 @@ services:
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
 
+  # Liga a VPS ao Cloudflare Tunnel (gerenciado localmente), atrás do Access: o Backoffice e a
+  # prévia não expõem porta. Só no perfil production: no local, o Caddy faz este papel
+  # (infra/local/Caddyfile) e o `pnpm local:up` não ativa o perfil. Conexão só de saída, pela
+  # rede internal (a única com internet entre as que alcançam o backoffice-web e a prévia).
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    profiles: [production]
+    restart: unless-stopped
+    command: ['tunnel', '--no-autoupdate', '--config', '/etc/cloudflared/config.yml', 'run']
+    configs:
+      - source: cloudflared
+        target: /etc/cloudflared/config.yml
+    volumes:
+      # JSON da credencial do Tunnel, criado fora do repositório; legível pelo usuário da imagem
+      # (nonroot, uid 65532).
+      - ${CLOUDFLARED_CREDENTIALS_FILE:?defina CLOUDFLARED_CREDENTIALS_FILE}:/etc/cloudflared/credentials.json:ro
+    networks: [internal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    depends_on:
+      backoffice-web:
+        condition: service_healthy
+
+# Ingress do Tunnel, versionado aqui e não num arquivo à parte: nem o cloudflared nem o
+# `configs.file` expandem variáveis, e só o `content` é interpolado pelo Compose. Reproduz o
+# admin e o preview do infra/local/Caddyfile. A API de exportação e a interna só existem na rede
+# dos containers (ADR 0004 do backoffice): 404 no hostname público. Qualquer outro host: 404.
+configs:
+  cloudflared:
+    content: |
+      tunnel: ${CLOUDFLARED_TUNNEL_ID:?defina CLOUDFLARED_TUNNEL_ID}
+      credentials-file: /etc/cloudflared/credentials.json
+      ingress:
+        - hostname: admin.${CONTROL_PLANE_DOMAIN:?defina CONTROL_PLANE_DOMAIN}
+          path: ^/api/(export|internal)(/|$$)
+          service: http_status:404
+        - hostname: admin.${CONTROL_PLANE_DOMAIN}
+          service: http://backoffice-web:3000
+        # Prévia dos sites (apelido blog-preview, ADR 0024), criada pelo build-runner.
+        - hostname: preview.${CONTROL_PLANE_DOMAIN}
+          service: http://blog-preview:4321
+        - service: http_status:404
+
 networks:
   internal:
     name: orakel-internal
