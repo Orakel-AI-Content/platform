@@ -15,7 +15,7 @@ async function freshPublish() {
 }
 
 afterEach(async () => {
-  (await freshSchedule()).configureBuildWindow(15 * 60_000);
+  (await freshSchedule()).configureBuildWindow(60_000);
   (await freshPublish()).configureDailyPublishLimit(3);
 });
 

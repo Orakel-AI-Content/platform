@@ -7,7 +7,7 @@
  * produção). A chave é um `Symbol.for`, a mesma em todas as cópias.
  */
 export type ProcessSettings = {
-  /** Janela de agrupamento padrão dos builds (BUILD_WINDOW_SECONDS): 15 min em produção. */
+  /** Janela de agrupamento padrão dos builds (BUILD_WINDOW_SECONDS): 60 s em produção. */
   buildWindowMs: number;
   /** Limite diário padrão de publicações por site (PUBLISH_DAILY_LIMIT). */
   dailyPublishLimit: number;
@@ -18,5 +18,5 @@ const KEY = Symbol.for('orakel.backoffice.process-settings');
 /** Os valores do processo, criados com os padrões no primeiro acesso de qualquer cópia. */
 export function processSettings(): ProcessSettings {
   const store = globalThis as unknown as Record<symbol, ProcessSettings | undefined>;
-  return (store[KEY] ??= { buildWindowMs: 15 * 60_000, dailyPublishLimit: 10 });
+  return (store[KEY] ??= { buildWindowMs: 60_000, dailyPublishLimit: 10 });
 }

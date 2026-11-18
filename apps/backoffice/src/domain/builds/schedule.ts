@@ -6,7 +6,7 @@ import { SYSTEM_ACTOR } from '../access/rbac.ts';
 import { processSettings } from '../process-settings.ts';
 
 /**
- * Janela de agrupamento padrão dos builds (proposta): 15 min em produção, 30 s no local. Vem
+ * Janela de agrupamento padrão dos builds: 60 s em produção, 30 s no local. Vem
  * de BUILD_WINDOW_SECONDS, aplicada na partida de cada processo (runProcess e instrumentation
  * do Next); o domínio não lê o ambiente. Um site pode ter a própria (`sites.buildWindowSeconds`).
  * Guardada em `processSettings`, compartilhada pelas cópias do módulo no build do Next.

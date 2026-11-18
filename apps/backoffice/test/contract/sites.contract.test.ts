@@ -83,7 +83,7 @@ describe('registro de instâncias', () => {
         { id: 'exemplo-b', buildWindowSeconds: null, effectiveBuildWindowSeconds: 45 },
       ]);
     } finally {
-      configureBuildWindow(15 * 60_000);
+      configureBuildWindow(60_000);
     }
   });
 });
