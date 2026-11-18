@@ -1,13 +1,12 @@
 #!/usr/bin/env sh
 # Compose do ambiente local: base da VPS + override local, com as variáveis de .env.local
-# (ou de ORAKEL_ENV_FILE, para rodar com outro arquivo — por exemplo, no CI).
+# (ou de ORAKEL_ENV_FILE, para rodar com outro arquivo — por exemplo, no CI). Com
+# LOCAL_AUDIENCE=1, também o perfil audience e o compose.audience.yaml (ClickHouse e
+# consolidação da audiência).
 set -eu
 cd "$(dirname "$0")/../.."
-env_file="${ORAKEL_ENV_FILE:-.env.local}"
-if [ ! -f "$env_file" ]; then
-  echo "Falta $env_file. Crie a partir do modelo: cp .env.example .env.local" >&2
-  exit 1
-fi
+# Lê o arquivo de variáveis (ENV_FILE) e sai se ele faltar.
+. infra/local/lib.sh
 # No Linux, o docker-socket-proxy precisa do gid do grupo dono do socket (o 0 do .env.example é o
 # do Docker Desktop). Sem DOCKER_SOCKET_GID no shell, vale o do socket; o shell tem precedência
 # sobre o --env-file.
@@ -15,6 +14,9 @@ if [ "$(uname -s)" = Linux ] && [ -z "${DOCKER_SOCKET_GID:-}" ] && [ -S /var/run
   DOCKER_SOCKET_GID=$(stat -c %g /var/run/docker.sock)
   export DOCKER_SOCKET_GID
 fi
-exec docker compose --env-file "$env_file" \
+if audience_on; then
+  set -- --profile audience -f infra/local/compose.audience.yaml "$@"
+fi
+exec docker compose --env-file "$ENV_FILE" \
   -f infra/vps/compose.yaml \
   -f infra/local/compose.override.yaml "$@"

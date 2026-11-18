@@ -18,6 +18,10 @@ registry() { env_or IMAGE_REGISTRY ghcr.io/orakel-ai-content; }
 # leitura do s3-init (infra/local/s3/init.sh).
 local_sites() { sed -n 's/^  "\([a-z0-9-]*\)": {.*/\1/p' infra/local/seeds/sites.json; }
 
+# Audiência simulada (infra/local/compose.audience.yaml, ADR 0029): LOCAL_AUDIENCE=1 no shell
+# ou no arquivo de variáveis; o shell vence, e `LOCAL_AUDIENCE=` no shell desliga.
+audience_on() { [ "${LOCAL_AUDIENCE-$(env_value LOCAL_AUDIENCE)}" = 1 ]; }
+
 clickhouse_query() {
   infra/local/compose.sh exec -T clickhouse clickhouse-client --user "$(env_or CLICKHOUSE_USER orakel)" \
     --password "$(env_or CLICKHOUSE_PASSWORD orakel-local)" -q "$1"

@@ -1,6 +1,8 @@
 # Override do ambiente local (ADR 0008): portas no host e os substitutos da nuvem — S3
 # (SeaweedFS), Tunnel + Access (Caddy e access-mock), deploy na Cloudflare (edge-local, com o
-# ae-sim) e Analytics Engine (ClickHouse). Em produção esses papéis são externos.
+# ae-sim). Em produção esses papéis são externos. O Analytics Engine local (ClickHouse) e a
+# consolidação da audiência ficam em compose.audience.yaml, que o compose.sh só inclui com
+# LOCAL_AUDIENCE=1.
 # Caminhos relativos partem de infra/vps (pasta do primeiro arquivo do compose).
 services:
   postgres:
@@ -85,20 +87,14 @@ services:
 
   # Substituto do deploy na Cloudflare (12.0, L3): um Worker por site, versões e rollback.
   # Sites pelo Caddy (*.localhost → :8080); administração (:8081) só na rede publish. O
-  # ae-sim grava os pontos do Analytics Engine no ClickHouse.
+  # ae-sim grava os pontos do Analytics Engine em NDJSON no volume, ou no ClickHouse com a
+  # audiência ligada (compose.audience.yaml).
   edge-local:
     image: ${IMAGE_REGISTRY:-ghcr.io/orakel-ai-content}/edge-local:${EDGE_LOCAL_TAG:-local}
     restart: unless-stopped
-    environment:
-      EDGE_LOCAL_CLICKHOUSE_URL: http://clickhouse:8123
-      EDGE_LOCAL_CLICKHOUSE_USER: ${CLICKHOUSE_USER:-orakel}
-      EDGE_LOCAL_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-orakel-local}
     volumes:
       - edge-local-data:/data
     networks: [publish, edge]
-    depends_on:
-      clickhouse:
-        condition: service_healthy
     healthcheck:
       test:
         [
@@ -107,30 +103,6 @@ services:
           '-e',
           "fetch('http://127.0.0.1:8081/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
         ]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-
-  # Analytics Engine local (ADR 0014 da raiz): tabela events no layout do AE.
-  clickhouse:
-    image: clickhouse/clickhouse-server:25.8.33.6@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
-    environment:
-      CLICKHOUSE_DB: analytics
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-orakel}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-orakel-local}
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '0'
-    volumes:
-      - ../local/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-      - clickhouse-data:/var/lib/clickhouse
-    ports:
-      - '127.0.0.1:8123:8123'
-    ulimits:
-      nofile: { soft: 262144, hard: 262144 }
-    # Também na internal (#547): o backoffice-worker consolida a audiência por SQL sem entrar
-    # na rede edge, onde alcançaria o edge-local.
-    networks: [edge, internal]
-    healthcheck:
-      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8123/ping || exit 1']
       interval: 5s
       timeout: 5s
       retries: 12
@@ -163,21 +135,16 @@ services:
     environment:
       S3_ENDPOINT: http://s3:8333
       BUILD_WINDOW_SECONDS: ${BUILD_WINDOW_SECONDS:-30}
-      # Consolidação da audiência (#547) pelo ClickHouse local, na rede internal.
-      AE_SQL_TRANSPORT: clickhouse
-      AE_SQL_URL: http://${CLICKHOUSE_USER:-orakel}:${CLICKHOUSE_PASSWORD:-orakel-local}@clickhouse:8123
       # Geração: o E2E nunca chama o provedor (ver backoffice-migrate).
       LLM_MODEL: ${LOCAL_LLM_MODEL:-fixture}
       # Conferência da infra (#718): no local não há zona, o worker pergunta ao /healthz do
-      # edge-local, que só escuta o :8081 na rede publish (não na edge, a do ClickHouse).
+      # edge-local, que só escuta o :8081 na rede publish (não na edge).
       DEPLOY_TARGET: local
       EDGE_LOCAL_URL: http://edge-local:8081
     networks: [internal, publish]
     depends_on:
       s3-init:
         condition: service_completed_successfully
-      clickhouse:
-        condition: service_healthy
 
   build-runner:
     environment:
@@ -248,4 +215,3 @@ volumes:
   edge-local-data:
   s3-data:
   caddy-data:
-  clickhouse-data:
