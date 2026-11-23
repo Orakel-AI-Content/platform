@@ -1,7 +1,8 @@
 # Backoffice na VPS Hostinger
 
 Consulte para instalar ou reinstalar o Backoffice de produção na VPS da Hostinger, atrás do
-Cloudflare Tunnel e do Access. A VPS é configurada pelo **Easypanel**, o painel instalado nela. O
+Cloudflare Tunnel e do Access. Para publicar uma versão nova numa VPS já instalada, vá
+direto à seção 13. A VPS é configurada pelo **Easypanel**, o painel instalado nela. O
 guia cobre a criação de cada recurso: a VPS, o Easypanel, a zona, o Tunnel, o Access, o R2 e os
 tokens. Tudo é criado à mão, na ordem abaixo. Divergiu do que está aqui?
 Corrija este guia por PR.
@@ -11,7 +12,8 @@ Sobem `postgres`, `backoffice-migrate`, `backoffice-web`, `backoffice-worker` e 
 reservada no fim. Exposição e credenciais seguem o `05-infra-e-operacao.md` do workspace (§9.1
 e §9.2):
 
-- nenhuma porta de entrada além do SSH;
+- nenhuma porta de entrada além do SSH (e de 80 e 443, se a VPS também hospedar outros sites
+  pelo Easypanel);
 - todo hostname atrás do Access;
 - todo token restrito ao IP da VPS e com expiração.
 
@@ -34,20 +36,21 @@ caminho não bater, procure pelo nome em negrito.
 
 ## 0. Mapa dos recursos
 
-| Recurso                             | Onde                                 | Para quê                                 | Passo   |
-| ----------------------------------- | ------------------------------------ | ---------------------------------------- | ------- |
-| VPS (Ubuntu 24.04 + Easypanel)      | Hostinger (hPanel)                   | Roda o compose                           | 2       |
-| Chave SSH e usuário `orakel`        | Sua máquina e VPS                    | Acesso administrativo, sem senha         | 2.4–2.5 |
-| Usuário admin do Easypanel          | Easypanel, pelo túnel SSH            | Configurar e acompanhar a VPS            | 2.8     |
-| Firewall da VPS                     | hPanel                               | Só o SSH entra                           | 2.9     |
-| Zona `<dominio>`                    | Cloudflare + Registro.br             | DNS de `admin.*` e `preview.*`           | 3       |
-| Tunnel `orakel-control-plane`       | Cloudflare                           | Liga a VPS à Cloudflare sem porta aberta | 4       |
-| Time do Zero Trust, login e MFA     | Cloudflare Zero Trust + GitHub       | Quem entra e como                        | 5       |
-| Aplicação do Access                 | Cloudflare Zero Trust                | Protege `admin.*` e `preview.*`          | 5.5     |
-| Bucket `media-originals` e token R2 | Cloudflare R2                        | Originais das imagens                    | 6       |
-| PAT `read:packages`                 | GitHub                               | Baixar a imagem do Backoffice            | 7       |
-| Chave da Anthropic                  | Console da Anthropic (workspace#126) | Geração com LLM                          | 8       |
-| `.env` de produção                  | VPS                                  | Junta tudo acima                         | 9       |
+| Recurso                             | Onde                                 | Para quê                                            | Passo   |
+| ----------------------------------- | ------------------------------------ | --------------------------------------------------- | ------- |
+| VPS (Ubuntu 24.04 + Easypanel)      | Hostinger (hPanel)                   | Roda o compose                                      | 2       |
+| Chave SSH e usuário `orakel`        | Sua máquina e VPS                    | Acesso administrativo, sem senha                    | 2.4–2.5 |
+| Usuário admin do Easypanel          | Easypanel, pelo túnel SSH            | Configurar e acompanhar a VPS                       | 2.8     |
+| Firewall da VPS                     | hPanel                               | Só entram o SSH e, se houver outros sites, 80 e 443 | 2.9     |
+| Zona `<dominio>`                    | Cloudflare + Registro.br             | DNS de `backoffice.*` e `preview.*`                 | 3       |
+| Token de leitura de zona            | Cloudflare                           | O worker confere a zona dos sites                   | 3       |
+| Tunnel `orakel-control-plane`       | Cloudflare                           | Liga a VPS à Cloudflare sem porta aberta            | 4       |
+| Time do Zero Trust, login e MFA     | Cloudflare Zero Trust + GitHub       | Quem entra e como                                   | 5       |
+| Aplicação do Access                 | Cloudflare Zero Trust                | Protege `backoffice.*` e `preview.*`                | 5.5     |
+| Bucket `media-originals` e token R2 | Cloudflare R2                        | Originais das imagens                               | 6       |
+| PAT `read:packages`                 | GitHub                               | Baixar a imagem do Backoffice                       | 7       |
+| Chave da Anthropic                  | Console da Anthropic (workspace#126) | Geração com LLM                                     | 8       |
+| `.env` de produção                  | VPS                                  | Junta tudo acima                                    | 9       |
 
 ## 1. Pré-requisitos
 
@@ -86,23 +89,34 @@ cloudflared --version
 
 ### 2.2 Snapshot antes de mexer
 
-hPanel → VPS → **Snapshots e backups** → **Criar snapshot**. A Hostinger guarda um snapshot por
-VPS, e ele serve para voltar ao estado anterior se algum passo der errado. Não substitui o
-backup do Postgres (#111).
+hPanel → VPS → **Gerenciar** → **Backups e Monitoramento** → **Snapshots e Backups** → **Criar
+Snapshot**. A Hostinger guarda um snapshot por vez, e criar outro substitui o anterior. Ele serve
+para voltar ao estado anterior se algum passo der errado, mas dura pouco:
+
+- a Hostinger o apaga sozinha (a documentação atual fala em 1 dia);
+- trocar ou reinstalar o sistema operacional também o apaga. Se for reinstalar no passo 2.3, tire
+  o snapshot depois dele.
+
+Não substitui o backup do Postgres (#111).
 
 ### 2.3 Sistema operacional
 
 Use o modelo **Ubuntu 24.04 with Easypanel**: Ubuntu 24.04 LTS com Docker e Easypanel já
 instalados.
 
-1. hPanel → VPS → **Sistema operacional e painel** (ou **SO e painel**). Confira o sistema
+1. hPanel → VPS → **Gerenciar** → **SO e painel** → **Sistema operacional**. Confira o sistema
    instalado.
-2. Se precisar trocar: **Alterar sistema operacional** → **Aplicativos** (ou **SO com painel**)
-   → **Easypanel**, sobre Ubuntu 24.04. Sem esse modelo, escolha **Ubuntu 24.04** puro: o
-   Easypanel entra no passo 2.7.
-3. **Reinstalar apaga a VPS inteira.** Confira antes que não há nada nela que precise ficar.
+2. Se precisar trocar: procure **Easypanel**, sobre Ubuntu 24.04, entre os modelos com painel de
+   controle ou de aplicativos, e clique em **Mudar SO**. Sem esse modelo, escolha **Ubuntu
+   24.04** puro: o Easypanel entra no passo 2.7.
+3. **Reinstalar apaga a VPS inteira, inclusive o snapshot.** Confira antes que não há nada nela
+   que precise ficar. Se ela já hospeda outros sites, não reinstale: siga a partir do passo 2.4.
 4. Na instalação, o hPanel pede a senha de root. Gere uma senha longa e guarde no gestor de
    senhas. Ela só é usada no terminal do navegador do hPanel, em emergência.
+
+**Com esse modelo, a VPS já sobe com o painel do Easypanel aberto para a internet** na porta 3000
+(e o Traefik dele nas portas 80 e 443), e quem fizer a primeira visita cria o administrador.
+Aplique o firewall do passo 2.9 logo depois do passo 2.5, antes de seguir para o 2.7.
 
 ### 2.4 Chave SSH
 
@@ -149,16 +163,31 @@ passwd orakel            # senha do sudo; guarde no gestor de senhas
 Funcionou? Feche o login por senha e o de root:
 
 ```sh
-sudo tee /etc/ssh/sshd_config.d/99-orakel.conf >/dev/null <<'EOF'
+sudo tee /etc/ssh/sshd_config.d/00-orakel.conf >/dev/null <<'EOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin no
 EOF
 sudo sshd -t && sudo systemctl restart ssh
+sudo sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+```
+
+As três linhas do último comando precisam sair com `no`. O sshd usa o **primeiro** valor que lê
+de cada opção e lê os arquivos em ordem alfabética, por isso o nome começa com `00-`: um
+`50-cloud-init.conf` com `PasswordAuthentication yes`, comum nas imagens de nuvem do Ubuntu,
+venceria um arquivo `99-`. Se alguma linha sair diferente de `no`, procure quem a define com
+`sudo grep -ri -E 'passwordauthentication|permitrootlogin' /etc/ssh/sshd_config.d/`.
+
+Confira também de fora, na sua máquina. A resposta precisa ser `Permission denied (publickey)`,
+sem `password` na lista:
+
+```sh
+ssh -o PreferredAuthentications=none -o IdentitiesOnly=yes orakel-vps true
 ```
 
 Mantenha a porta 22. No Ubuntu 24.04 o SSH é ativado por `ssh.socket`, e trocar a porta exige
-mudar o socket também. Teste de novo `ssh orakel-vps` antes de fechar a sessão antiga.
+também `sudo systemctl daemon-reload` e `sudo systemctl restart ssh.socket`. Teste de novo
+`ssh orakel-vps` antes de fechar a sessão antiga.
 
 ### 2.6 Atualizações automáticas de segurança
 
@@ -184,8 +213,9 @@ Docker Swarm e sobe o Easypanel (exige as portas 80 e 443 livres):
 curl -sSL https://get.easypanel.io | sudo sh
 ```
 
-O Easypanel roda o Docker em modo Swarm e publica no host as portas 80 e 443 (o Traefik dele) e
-3000 (o painel). O firewall do passo 2.9 as bloqueia de fora. O `compose.yaml` continua subindo
+O Easypanel roda o Docker em modo Swarm e publica no host as portas 80 e 443 (o Traefik dele),
+3000 (o painel) e as do Swarm (2377 e 7946). O firewall do passo 2.9 fecha de fora as que não
+precisam de entrada. O `compose.yaml` continua subindo
 com `docker compose`, que funciona normalmente num nó Swarm.
 
 Nos dois casos, dê ao `orakel` acesso ao Docker e entre de novo para valer:
@@ -212,32 +242,61 @@ SSH, a partir da sua máquina.
    administrador:
    - e-mail `<email-do-dono>`;
    - senha longa, guardada no gestor de senhas.
+
+   Se ele pedir login em vez do cadastro, já existe um administrador. Redefina a senha na VPS,
+   com o comando da documentação do Easypanel:
+
+   ```sh
+   sudo docker run --rm -it \
+     -v /etc/easypanel:/etc/easypanel \
+     -v /var/run/docker.sock:/var/run/docker.sock:ro \
+     easypanel/easypanel reset-password
+   ```
+
+   Depois de entrar, confira o e-mail do administrador em **Settings** → **Server** → **Users**.
+   Numa VPS que já hospeda outros sites, ele é de quem instalou o Easypanel. Numa VPS nova, se o
+   e-mail não for o seu, alguém chegou antes pela porta 3000: reinstale o sistema (passo 2.3) e
+   aplique o firewall antes de qualquer outro passo.
+
 3. No seu usuário do Easypanel, ligue a **autenticação em dois fatores** (2FA).
-4. Não configure domínio para o painel (**Settings** → **Panel domain** fica vazio). Com domínio,
-   ele passaria a responder pelo Traefik nas portas 80 e 443.
+4. Não configure domínio próprio para o painel (**Settings** → **General**). Com domínio, ele
+   passaria a responder pelo Traefik nas portas 80 e 443, que ficam abertas quando a VPS hospeda
+   outros sites.
 
 No Easypanel você acompanha a VPS (**Monitor**: CPU, memória e disco) e faz a manutenção do
-Docker (limpeza de imagens e atualização do próprio Easypanel). Os serviços do Backoffice sobem
-pelo `docker compose` do passo 10, fora dos projetos do Easypanel: não crie neles serviços que
-publiquem portas ou domínios.
+Docker: a limpeza de imagens (**Settings** → **Server** → **General** → **Docker Cleanup**) e a
+atualização do próprio Easypanel. Os serviços do Backoffice sobem pelo `docker compose` do passo
+10, fora dos projetos do Easypanel, e nunca ganham porta nem domínio nele. Outros sites da VPS
+continuam nos projetos do Easypanel, atrás do Traefik.
 
 ### 2.9 Firewall da VPS (hPanel)
 
 O firewall do hPanel fica fora da VPS e **descarta toda entrada que não tenha regra**. Ele é a
-camada principal, e o Easypanel não o substitui: é ele que esconde as portas 80, 443 e 3000 que o
-Easypanel publica no host.
+camada principal, e o Easypanel não o substitui: é ele que esconde o painel (porta 3000) e as
+portas do Docker Swarm (2377 e 7946) que o Easypanel publica no host.
 
-1. hPanel → VPS → **Segurança** → **Firewall** → **Criar configuração de firewall** → nome
-   `orakel`.
-2. Na configuração criada, **Editar** → **Adicionar regra**:
+**A VPS hospeda outros sites pelo Easypanel?** Eles entram pelo Traefik, nas portas 80 e 443. Sem
+regra para as duas, esses sites saem do ar assim que o firewall é ativado.
+
+1. hPanel → VPS → **Segurança** → **Firewall** → **Adicionar Firewall** → nome `orakel` →
+   **Criar**.
+2. Na configuração criada, **⋯** → **Editar** → em **Adicionar regra de firewall**:
    - Ação **Aceitar**;
    - Protocolo **TCP**;
    - Porta **22**;
-   - Origem: o seu IP, se ele for fixo, ou **Qualquer**.
-3. Não crie regra para 80, 443 nem 3000. O Backoffice só entra pelo Tunnel, que é conexão de
-   saída, e o Easypanel só pelo túnel SSH (passo 2.8).
-4. Ative a configuração na VPS (**Ativar** ou **Sincronizar**).
-5. Teste `ssh orakel-vps` e o túnel do Easypanel de novo.
+   - Fonte: personalizada com o seu IP, se ele for fixo, ou **Qualquer lugar**;
+   - **Adicionar regra**.
+3. Só se a VPS hospedar outros sites: mais duas regras iguais, com as portas **80** e **443** e a
+   fonte **Qualquer lugar**. Numa VPS só do Backoffice, não as crie.
+4. Nunca crie regra para 3000, 2377 nem 7946. O Backoffice só entra pelo Tunnel, que é conexão de
+   saída, e o painel do Easypanel só pelo túnel SSH (passo 2.8).
+5. Ative a configuração na VPS. A mudança leva até 2 minutos e só vale para conexões novas.
+6. Teste `ssh orakel-vps` e o túnel do Easypanel de novo, em terminais novos, e abra os outros
+   sites da VPS, se houver. De fora, o painel do Easypanel precisa parar de responder:
+
+   ```sh
+   nc -vz -w 5 <ipv4-da-vps> 3000    # timeout
+   ```
 
 Ficou trancado do lado de fora?
 
@@ -255,23 +314,40 @@ sudo ufw allow 22/tcp && sudo ufw default deny incoming && sudo ufw enable
 
 ## 3. Zona do control plane
 
-1. Cloudflare (https://dash.cloudflare.com) → **Add a domain** (ou **Onboard a domain**):
+1. Cloudflare (https://dash.cloudflare.com) → **Domains** → **Onboard a domain**:
    - informe `<dominio>`;
-   - escolha **Manually enter DNS records**;
+   - escolha inserir os registros DNS manualmente (**Manually enter DNS records**), e não a
+     varredura automática;
    - escolha o plano **Free**.
-2. Apague qualquer registro sugerido que aponte para a VPS. Nada aponta para o IP dela.
+2. Na revisão dos registros, apague qualquer um que aponte para a VPS. Nada aponta para o IP
+   dela.
 3. Anote os dois **nameservers** que a Cloudflare indicar (`*.ns.cloudflare.com`).
 4. Registro.br (https://registro.br) → login com 2FA → domínio `<dominio>` → **DNS** →
-   **Alterar servidores DNS** → os dois nameservers acima → **Salvar**.
-5. Espere a zona ficar **Active**. A Cloudflare manda e-mail, e pode levar algumas horas.
-   Confira com:
+   **Alterar servidores DNS** → os dois nameservers acima → salve.
+   - Se o domínio tiver DNSSEC ativo no Registro.br (registro DS), remova-o antes da troca.
+   - O Registro.br só aceita a troca se os nameservers já responderem pelo domínio, por isso a
+     zona é criada antes. Se ele recusar, espere alguns minutos e tente de novo.
+5. Espere a zona ficar **Active**. A Cloudflare manda e-mail. Costuma levar de minutos a poucas
+   horas, e pode chegar a 24 horas. Confira com:
 
    ```sh
    dig +short NS <dominio>
    ```
 
-6. Anote o **Account ID**, que fica na página da zona, na coluna da direita (**API** → **Account
-   ID**). Ele monta o endpoint do R2.
+6. Anote o **Account ID**: na **Overview** do domínio, seção **API**, perto do fim da página
+   (ou `Cmd/Ctrl+K` → "Copy account ID"). Ele monta o endpoint do R2 e é o
+   `CLOUDFLARE_ACCOUNT_ID` do passo 9.
+7. Crie o token de leitura de zona, o `CLOUDFLARE_ZONE_READ_TOKEN` do passo 9. O
+   `backoffice-worker` confere com ele se a zona de cada site existe e está ativa, e não sobe sem
+   ele. Ícone do perfil → **My Profile** → **API Tokens** → **Create Token** → **Create Custom
+   Token**:
+   - nome `orakel-zone-read`;
+   - **Permissions**: **Zone** → **Zone** → **Read**, e nenhuma outra;
+   - **Zone Resources**: **Include** → **All zones from an account** → a conta do projeto. As
+     zonas dos sites ainda não existem, então não dá para listar uma a uma;
+   - **Client IP Address Filtering**: **Is in** → `<ipv4-da-vps>` **e** `<ipv6-da-vps>`;
+   - **TTL** de 90 dias (rotação do §9.2);
+   - copie o token na hora, porque ele não aparece de novo.
 
 ## 4. Tunnel gerenciado localmente
 
@@ -283,7 +359,7 @@ O Tunnel é gerenciado localmente: o ingress fica versionado no `compose.yaml`
 cloudflared tunnel login                     # abre o navegador; autorize a zona <dominio>
 cloudflared tunnel create orakel-control-plane
 # imprime o ID (UUID) e grava ~/.cloudflared/<ID>.json, a credencial do Tunnel
-cloudflared tunnel route dns orakel-control-plane admin.<dominio>
+cloudflared tunnel route dns orakel-control-plane backoffice.<dominio>
 cloudflared tunnel route dns orakel-control-plane preview.<dominio>
 ```
 
@@ -292,29 +368,35 @@ cloudflared tunnel route dns orakel-control-plane preview.<dominio>
 
   ```sh
   scp ~/.cloudflared/<ID>.json orakel-vps:/tmp/cloudflared-credentials.json
-  ssh orakel-vps 'sudo install -D -o 65532 -g 65532 -m 400 /tmp/cloudflared-credentials.json \
-    /etc/orakel/cloudflared-credentials.json && rm /tmp/cloudflared-credentials.json'
+  ssh -t orakel-vps 'sudo install -D -o 65532 -g 65532 -m 400 /tmp/cloudflared-credentials.json \
+    /etc/orakel/cloudflared-credentials.json && rm -f /tmp/cloudflared-credentials.json'
   ```
+
+  O `-t` dá um terminal ao `sudo`, para ele pedir a senha. Se o `scp` responder
+  `Permission denied`, a cópia de uma tentativa anterior ficou em `/tmp`, somente leitura: rode só
+  o segundo comando.
 
 - `CLOUDFLARED_CREDENTIALS_FILE` é `/etc/orakel/cloudflared-credentials.json`.
 - Os dois `route dns` criam CNAMEs para `<ID>.cfargotunnel.com`. Confira em DNS → **Records**:
-  eles aparecem como **Proxied**.
+  eles aparecem como **Proxied**. Os hostnames não ficam expostos antes do Access (passo 5): o
+  `cloudflared` só sobe no passo 10, e até lá eles respondem erro do Tunnel.
 - Guarde o `~/.cloudflared/cert.pem` e o `<ID>.json` no gestor de senhas e apague-os da máquina
-  quando terminar. O `cert.pem` só volta a ser preciso para criar ou apagar Tunnels.
+  quando terminar. O `cert.pem` só volta a ser preciso para criar ou apagar Tunnels e para criar
+  novas rotas de DNS.
 
-## 5. Access para `admin.*` e `preview.*`
+## 5. Access para `backoffice.*` e `preview.*`
 
 ### 5.1 Time do Zero Trust
 
 1. No painel da Cloudflare, abra **Zero Trust**.
 2. No primeiro acesso:
    - escolha o **nome do time**, que vira `<time>`;
-   - escolha o plano **Free** (até 50 usuários). O painel pode pedir um meio de pagamento
-     mesmo no Free.
+   - escolha o plano **Free** (até 50 usuários). O painel pede um meio de pagamento mesmo no
+     Free, sem cobrança.
 3. Anote:
    - `ACCESS_TEAM_DOMAIN` = `<time>.cloudflareaccess.com`, sem `https://`. O Backoffice monta
-     o emissor do JWT como `https://<time>…`. Confira em **Settings** → **Custom pages** →
-     **Team domain**.
+     o emissor do JWT como `https://<time>…`. Confira em Zero Trust → **Settings** (team name
+     e team domain).
    - `ACCESS_JWKS_URL` = `https://<time>.cloudflareaccess.com/cdn-cgi/access/certs`.
 
 ### 5.2 Login pelo GitHub
@@ -322,29 +404,39 @@ cloudflared tunnel route dns orakel-control-plane preview.<dominio>
 1. GitHub → **Settings** → **Developer settings** → **OAuth Apps** → **New OAuth App**:
    - **Application name**: `Orakel Access`;
    - **Homepage URL**: `https://<time>.cloudflareaccess.com`;
-   - **Authorization callback URL**: `https://<time>.cloudflareaccess.com/cdn-cgi/access/callback`.
+   - **Authorization callback URL**: `https://<time>.cloudflareaccess.com/cdn-cgi/access/callback`;
+   - **Register application**.
 2. Gere um **Client secret** e copie o **Client ID** e o segredo.
-3. Zero Trust → **Settings** → **Authentication** → **Login methods** → **Add new** →
-   **GitHub** → cole o ID e o segredo → **Save**.
-4. Clique em **Test** ao lado do GitHub: o login precisa voltar com o seu e-mail.
+3. Zero Trust (o painel aparece também como **Cloudflare One**) → **Integrations** →
+   **Identity providers** → **Add new identity provider** → **GitHub** → cole o Client ID no
+   campo **App ID** e o segredo em **Client secret** → **Save** → **Finish setup** →
+   **Authorize** no GitHub.
+4. Na lista de Identity providers, clique em **Test** ao lado do GitHub: o login precisa voltar
+   com o seu e-mail ("Your connection works!"). Entre no GitHub antes de testar.
 5. Na sua conta do GitHub, deixe o 2FA ligado (Settings → **Password and authentication**).
-6. Em Login methods, **desative o One-time PIN**. Ele aceita qualquer e-mail que receba o
-   código.
+6. Na mesma lista, se houver **One-time PIN**, remova-o: ele aceita qualquer e-mail que receba o
+   código. Times novos trazem no lugar o provedor **Cloudflare** (login com a conta Cloudflare,
+   restrito aos membros da conta). Ele pode ficar, porque a aplicação do passo 5.5 aceita só o
+   GitHub.
 
 ### 5.3 MFA no próprio Access
 
 Não use a regra **Authentication method → mfa** na política. Ela depende de o provedor de login
-informar o método usado (claim `amr`), e não há confirmação de que o GitHub faça isso. Sem esse
-dado, a regra barra todo mundo, inclusive você.
+informar o método usado (claim `amr`), e a Cloudflare só a suporta com Okta, Microsoft Entra ID,
+OIDC genérico e SAML genérico. O GitHub não está na lista: com ele, a regra barra todo mundo,
+inclusive você.
 
 Use a MFA do próprio Access (**Independent MFA**):
 
-1. Zero Trust → **Settings** → **Authentication** → seção de **MFA** (Independent MFA).
-2. Ligue para todas as aplicações.
-3. Permita **Security key**. Use a mesma chave WebAuthn da conta Cloudflare (workspace#123) e
+1. Zero Trust → **Access controls** → **Access settings** → **Allow multi-factor authentication
+   (MFA)**.
+2. Marque **Security key**. Use a mesma chave WebAuthn da conta Cloudflare (workspace#123) e
    cadastre também a reserva.
-4. Mantenha a sessão curta (ex.: `24h`).
-5. Cadastre as suas chaves no **App Launcher** (`https://<time>.cloudflareaccess.com`).
+3. **Authentication duration**: `24h`. É o prazo da MFA, separado da sessão do passo 5.4.
+4. Deixe **Use identity provider MFA** desligado.
+5. Marque **Apply global MFA settings by default**, para valer em todas as aplicações → **Save**.
+6. Cadastre as suas chaves no **App Launcher**: `https://<time>.cloudflareaccess.com` →
+   **Account** → **MFA devices** → **Add an MFA device**.
 
 Se essa opção não aparecer no seu plano:
 
@@ -353,40 +445,70 @@ Se essa opção não aparecer no seu plano:
 
 ### 5.4 Duração da sessão
 
-Zero Trust → **Settings** → **Authentication** → **Global session timeout**: `24 hours`.
+O objetivo é que o login pelo GitHub valha por 24 horas: passado esse prazo, o Access pede o
+login de novo. É o padrão da Cloudflare, então este passo é uma conferência, e só muda algo se o
+valor estiver diferente.
+
+1. Abra Zero Trust → **Access controls** → **Access settings**. É a mesma tela do passo 5.3.
+2. Ache o bloco **Set your global session duration** e clique em **Edit**.
+3. Na lista, escolha **24 hours** → **Save**.
+
+O Access tem três prazos, e só o primeiro é ajustado aqui:
+
+| Prazo                                    | O que controla                                                     | Onde fica              | Valor                |
+| ---------------------------------------- | ------------------------------------------------------------------ | ---------------------- | -------------------- |
+| Sessão global (_global session_)         | De quanto em quanto tempo o Access exige o login no GitHub         | Este passo             | `24 hours`           |
+| Sessão da aplicação (_Session Duration_) | Validade do cookie em `backoffice.<dominio>` e `preview.<dominio>` | Aplicação do passo 5.5 | `24 hours`, o padrão |
+| MFA (_Authentication duration_)          | De quanto em quanto tempo o Access pede a chave de segurança       | Passo 5.3              | `24h`                |
+
+Quando a sessão da aplicação vence e a global ainda vale, o Access renova o acesso sozinho, sem
+tela de login. O login no GitHub só volta quando a sessão global vence. Por isso a global não
+deve ficar maior que 24 horas.
+
+Para derrubar as sessões abertas antes do prazo (por exemplo, se um computador for perdido):
+Zero Trust → **Access controls** → **Applications** → a aplicação → **Edit** → **Revoke
+existing tokens**.
 
 ### 5.5 Aplicação do Access
 
-1. Zero Trust → **Access** → **Applications** → **Add an application** → **Self-hosted**.
-2. **Application name**: `orakel-control-plane`.
-3. **Destinations**: `admin.<dominio>` e `preview.<dominio>`. É uma aplicação só, com um AUD.
-4. **Policy**:
-   - nome `dono`;
-   - ação **Allow**;
+1. Crie a política, que é reutilizável: Zero Trust → **Access controls** → **Policies** → **Add
+   a policy**:
+   - **Policy name** `owner`;
+   - **Action** **Allow**;
    - **Include** → **Emails** → `<email-do-dono>`;
-   - nenhuma outra regra.
-5. **Login methods**: só o GitHub (desmarque "Accept all available identity providers").
-6. Salve.
-7. `ACCESS_AUD` é a **Application Audience (AUD) Tag** que aparece no Overview da aplicação.
+   - nenhuma outra regra → **Save**.
+2. Zero Trust → **Access controls** → **Applications** → **Create new application** →
+   **Self-hosted and private**. Se o formulário pedir um nome, use `orakel-control-plane`.
+3. **Add public hostname**, duas vezes: `backoffice.<dominio>` e `preview.<dominio>`. É uma
+   aplicação só, com um AUD.
+4. Em **Access policies**, adicione a política `owner`.
+5. Nos provedores de login, deixe só o **GitHub** e ligue **Apply instant authentication**, que
+   pula a tela de escolha do provedor.
+6. Mantenha a MFA no padrão global (passo 5.3) e o **Session Duration** em `24 hours`, que é o
+   padrão (passo 5.4) → **Create**.
+7. `ACCESS_AUD` é a **Application Audience (AUD) Tag**: na lista de Applications → **Edit** →
+   **Additional settings**.
 
 ## 6. R2: bucket e token de mídia
 
-1. Cloudflare → **R2 Object Storage**. No primeiro uso, ative o R2:
-   - **Purchase R2** ou **Get started**;
-   - o plano gratuito cobre 10 GB, mas pede meio de pagamento.
+1. Cloudflare → **Storage & databases** → **R2** → **Overview**. No primeiro uso, conclua o
+   checkout que adiciona a assinatura do R2 à conta. Ele pede meio de pagamento, e a franquia
+   gratuita cobre 10 GB por mês na classe Standard.
 2. **Create bucket**:
    - nome `media-originals`;
-   - **Location** automática;
-   - classe **Standard**.
+   - **Location**: **Automatic**, sem jurisdição;
+   - **Default storage class**: **Standard**.
 3. No bucket → **Settings**:
-   - **Public Development URL (`r2.dev`)** desativado;
-   - nenhum **Custom domain**.
+   - **Public Development URL** (`r2.dev`) desativada;
+   - nenhum domínio em **Custom Domains**.
 
    O bucket é privado.
 
-4. R2 → **Manage API tokens** → **Create Account API token**:
+4. R2 → **Overview** → **Account Details** → **API Tokens** → **Manage** → **Create Account API
+   token**:
    - nome `orakel-media`;
-   - permissão **Object Read & Write**, aplicada **só** ao bucket `media-originals`;
+   - permissão **Object Read & Write**, com **Apply to specific buckets only** → só o bucket
+     `media-originals`;
    - **TTL** de 90 dias (rotação do §9.2). Anote a data no gestor de senhas;
    - **Client IP Address Filtering**: `<ipv4-da-vps>` **e** `<ipv6-da-vps>`. A VPS pode sair
      pelo IPv6, e sem ele o token falha de forma intermitente.
@@ -419,9 +541,12 @@ par no `.env`.
    compose pede a tag `local`, que só existe no ambiente local. Na sua máquina:
 
    ```sh
-   gh api /orgs/Orakel-AI-Content/packages/container/backoffice/versions \
-     --jq '.[0].metadata.container.tags[0]'    # imagem mais recente
+   # SHA do último run verde do workflow Images na main: é a tag da imagem mais recente
+   gh run list --repo Orakel-AI-Content/platform --workflow images.yml --branch main \
+     --status success --limit 1 --json headSha --jq '.[0].headSha'
    ```
+
+   Nem todo commit da `main` gera imagem: o workflow só roda quando o código do Backoffice muda.
 
    Confira na VPS:
 
@@ -444,13 +569,17 @@ sudo install -d -m 700 -o orakel -g orakel /opt/orakel
 install -m 600 /dev/null /opt/orakel/.env
 ```
 
-O repositório é privado, então copie o `compose.yaml` de um checkout no mesmo commit do
-`BACKOFFICE_TAG`, a partir da sua máquina:
+O repositório é privado, então copie o `compose.yaml` da sua máquina. `<pasta-do-platform>` é a
+pasta onde você clonou o repositório `platform` (por exemplo, `~/dev/platform`):
 
 ```sh
-git -C <checkout-do-platform> show <sha>:infra/vps/compose.yaml > /tmp/compose.yaml
-scp /tmp/compose.yaml orakel-vps:/opt/orakel/compose.yaml
+git -C <pasta-do-platform> pull --ff-only origin main
+scp <pasta-do-platform>/infra/vps/compose.yaml orakel-vps:/opt/orakel/compose.yaml
 ```
+
+Use o `compose.yaml` da `main`, e não o do commit do `BACKOFFICE_TAG`. As imagens só são
+reconstruídas quando o código muda, então o commit da imagem mais recente pode ser anterior a
+mudanças do `compose.yaml`, como a inclusão do `cloudflared`.
 
 Gere os segredos com caracteres seguros em URL. A senha do Postgres entra sem escape no
 `DATABASE_URL`, e cada token interno precisa de 32 caracteres ou mais:
@@ -460,7 +589,22 @@ openssl rand -hex 32    # um valor novo para cada: POSTGRES_PASSWORD, EXPORT_BUI
                         # EXPORT_PREVIEW_TOKEN e GENERATOR_TOKEN
 ```
 
-Edite com `nano /opt/orakel/.env`:
+Preencha o arquivo de um dos dois jeitos:
+
+- **Direto na VPS:** `nano /opt/orakel/.env`.
+- **Na sua máquina, e depois envie:** monte o arquivo como `.env.prod` na raiz do checkout do
+  `platform` (o Git ignora `.env.*`), no formato `NOME=valor`, sem aspas e sem espaços em volta
+  do `=`. Depois envie com o nome `.env` e confira a permissão:
+
+  ```sh
+  scp <pasta-do-platform>/.env.prod orakel-vps:/opt/orakel/.env
+  ssh orakel-vps 'chmod 600 /opt/orakel/.env && ls -l /opt/orakel/.env'
+  ```
+
+  O `ls` precisa mostrar `-rw-------` e o dono `orakel`. A cada mudança no `.env.prod`, repita
+  o envio e recrie os serviços (seção 10).
+
+As variáveis:
 
 | Variável                       | Valor ou origem                                                       |
 | ------------------------------ | --------------------------------------------------------------------- |
@@ -482,15 +626,16 @@ Edite com `nano /opt/orakel/.env`:
 | `CLOUDFLARED_CREDENTIALS_FILE` | Passo 4: `/etc/orakel/cloudflared-credentials.json`                   |
 | `BACKOFFICE_TAG`               | Passo 7.3: SHA do commit                                              |
 | `LLM_API_KEY`                  | Passo 8 (90 dias)                                                     |
+| `CLOUDFLARE_ACCOUNT_ID`        | Passo 3.6: Account ID, 32 caracteres hexadecimais                     |
+| `CLOUDFLARE_ZONE_READ_TOKEN`   | Passo 3.7 (90 dias)                                                   |
 
 - **Obrigatórias no compose:** as 16 primeiras são `:?` no `compose.yaml`. Sem uma delas, o
   Compose não sobe nada, porque interpola o arquivo inteiro, inclusive o `build-runner`.
 - **`BACKOFFICE_TAG` e `LLM_API_KEY`:** não são `:?`, mas o Backoffice não sobe sem elas. A
   primeira escolhe a imagem. Sem a segunda, o `env.ts` recusa o boot, a não ser com
   `LLM_MODEL=fixture`, que gera sem LLM, só para testar a instalação.
-- **`CLOUDFLARE_ZONE_READ_TOKEN` e `CLOUDFLARE_ACCOUNT_ID`:** ficam vazias por ora. Com
-  `DEPLOY_TARGET=cloudflare`, o `backoffice-worker` só as exige ao conferir a zona de um site, o
-  que começa com a infra dos sites (seção reservada).
+- **`CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_ZONE_READ_TOKEN`:** também não são `:?`, mas com
+  `DEPLOY_TARGET=cloudflare` o `backoffice-worker` as valida ao subir e não sobe sem elas.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10) e `LLM_MODEL`. `SENTRY_DSN` e
   `HEARTBEAT_BASE_URL` vazias desligam os erros e os heartbeats.
@@ -520,26 +665,64 @@ Esperado no `ps -a`:
 
 Falhou? Rode `docker compose logs <serviço>` na VPS. O `env.ts` lista as variáveis inválidas, sem os
 valores. No log do `cloudflared`, procure `Registered tunnel connection`. No painel, o Tunnel
-aparece como **Healthy** em Zero Trust → **Networks** → **Tunnels**.
+aparece como **Healthy** em **Networking** → **Tunnels** (antes, Zero Trust → Networks →
+Tunnels).
 
 Os containers voltam sozinhos depois de um reboot (`restart: unless-stopped`). Confira uma vez
 com `sudo reboot`, seguido de `docker compose ps` depois que a VPS voltar.
+
+### 10.1 Conta do dono no Backoffice
+
+O Backoffice só libera quem está na tabela `users` com um papel. Num banco novo não há ninguém:
+depois do login no Access, a tela mostra "Sem acesso. Sua identidade não tem acesso ao
+Backoffice". Isso é esperado na primeira subida.
+
+O comando próprio para criar a conta fica para a workspace#110. Até lá, crie-a direto no
+Postgres, na VPS. Troque `<email-do-dono>` pelo e-mail da política `owner` (passo 5.5), em
+minúsculas:
+
+```sh
+cd /opt/orakel
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+WITH u AS (
+  INSERT INTO users (email, name)
+  VALUES ('<email-do-dono>', 'Owner')
+  ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
+  RETURNING id
+)
+INSERT INTO user_roles (user_id, role)
+SELECT id, 'admin' FROM u
+ON CONFLICT DO NOTHING;
+
+SELECT u.email, r.role FROM users u JOIN user_roles r ON r.user_id = u.id;
+SQL
+```
+
+- **Saída esperada:** `INSERT 0 1` e uma linha com o e-mail e o papel `admin`. Depois, recarregue
+  `https://backoffice.<dominio>`.
+- **`-T`:** é obrigatório. Sem ele, o `exec` responde `cannot attach stdin to a TTY-enabled
+container`, e nada é gravado.
+- **Papel `admin`:** reúne todas as permissões (configurar sites, escrever, revisar, publicar e
+  operar). O comando pode ser repetido sem duplicar a conta.
+- **Continua "Sem acesso"?** O e-mail gravado não é o que o Access envia. O GitHub repassa o
+  e-mail primário da conta. Confira qual apareceu no seu login em Zero Trust → **Insights** →
+  **Logs** → **Access authentication logs** e repita o comando com ele.
 
 ## 11. Conferência
 
 Cada item corresponde a um critério de aceite da workspace#107.
 
 **Sem login, o navegador cai no Access** (critério 1). Numa janela anônima, abra
-`https://admin.<dominio>`: aparece a tela de login do Access. Pelo terminal:
+`https://backoffice.<dominio>`: aparece a tela de login do Access. Pelo terminal:
 
 ```sh
-curl -sI https://admin.<dominio>/ | grep -i '^location'
+curl -sI https://backoffice.<dominio>/ | grep -i '^location'
 # location: https://<time>.cloudflareaccess.com/cdn-cgi/access/login/...
 ```
 
 **Outro e-mail é negado** (critério 2). Numa janela anônima, entre com outra conta do GitHub. O
 Access mostra "That account does not have access", e o Backoffice não aparece. Em Zero Trust →
-**Logs** → **Access**, a tentativa aparece como bloqueada.
+**Insights** → **Logs** → **Access authentication logs**, a tentativa aparece como negada.
 
 **Nenhum endereço contorna a autenticação** (critério 3):
 
@@ -547,10 +730,10 @@ Access mostra "That account does not have access", e o Backoffice não aparece. 
    do ingress, e o `curl` só veria o redirecionamento acima. Por isso, autentique-se primeiro:
 
    ```sh
-   cloudflared access login https://admin.<dominio>     # login no navegador, com o dono
+   cloudflared access login https://backoffice.<dominio>     # login no navegador, com o dono
    for p in /api/internal/x /api/export/x /api/health; do
      printf '%s ' "$p"
-     cloudflared access curl "https://admin.<dominio>$p" -s -o /dev/null -w '%{http_code}\n'
+     cloudflared access curl "https://backoffice.<dominio>$p" -s -o /dev/null -w '%{http_code}\n'
    done
    # /api/internal/x 404 · /api/export/x 404 · /api/health 200
    ```
@@ -558,17 +741,26 @@ Access mostra "That account does not have access", e o Backoffice não aparece. 
 2. Nenhuma porta da VPS responde ao Backoffice. De fora da VPS, nos dois IPs:
 
    ```sh
-   nmap -Pn -p- <ipv4-da-vps>            # só a 22 aberta
+   nmap -Pn -p- <ipv4-da-vps>            # só a 22 aberta (e 80 e 443, com outros sites na VPS)
    nmap -6 -Pn -p- <ipv6-da-vps>         # idem (precisa de IPv6 na sua rede)
-   curl -m 5 -k https://<ipv4-da-vps>/   # sem resposta (timeout): Traefik do Easypanel bloqueado
-   curl -m 5 http://<ipv4-da-vps>:3000/  # idem: painel do Easypanel bloqueado
+   curl -m 5 http://<ipv4-da-vps>:3000/  # sem resposta (timeout): painel do Easypanel bloqueado
    ```
 
-   E na VPS, nenhum container do compose escutando no host. As portas 80, 443 e 3000 são do
-   Easypanel e só respondem por dentro, porque o firewall do passo 2.9 as bloqueia:
+   Com 80 e 443 abertas, confira que o Traefik não entrega o Backoffice nem a prévia pelo IP. A
+   resposta não pode ser o redirecionamento do Access nem uma página do Backoffice:
 
    ```sh
-   sudo ss -tlnp | grep -v sshd          # só 80, 443 e 3000 (Easypanel)
+   curl -m 5 -skI https://<ipv4-da-vps>/ -H 'Host: backoffice.<dominio>' | head -1    # 404
+   curl -m 5 -skI https://<ipv4-da-vps>/ -H 'Host: preview.<dominio>' | head -1       # 404
+   ```
+
+   Numa VPS só do Backoffice, o `curl -m 5 -k https://<ipv4-da-vps>/` nem responde (timeout).
+
+   E na VPS, nenhum container do compose escutando no host. As portas 80, 443, 3000, 2377 e 7946
+   são do Easypanel e do Swarm:
+
+   ```sh
+   sudo ss -tlnp | grep -v sshd          # só as portas do Easypanel e do Swarm
    docker compose ps --format '{{.Name}} {{.Ports}}'   # coluna de portas vazia
    ```
 
@@ -576,7 +768,7 @@ Access mostra "That account does not have access", e o Backoffice não aparece. 
    a seção reservada, depois do login ele responde erro do Tunnel, porque a prévia ainda não
    existe.
 
-Usar o Backoffice depois do login depende do usuário do dono, criado na #110.
+Usar o Backoffice depois do login depende da conta do dono, criada no passo 10.1.
 
 ## 12. Registro do que foi criado
 
@@ -590,9 +782,68 @@ Anote no gestor de senhas, com a data de criação e a de rotação (§9.2):
 | `cert.pem` e credencial do Tunnel          | em troca de máquina |
 | OAuth App do GitHub (Client secret)        | anual               |
 | Token R2 `orakel-media`                    | 90 dias             |
+| Token `orakel-zone-read`                   | 90 dias             |
 | PAT `orakel-vps-ghcr`                      | 12 meses            |
 | Chave da Anthropic                         | 90 dias             |
 | Tokens internos e senha do Postgres        | 12 meses            |
+
+## 13. Atualizar o Backoffice
+
+Use para publicar uma versão nova numa VPS já instalada. A rotina é manual: não há deploy
+automático. O `images.yml` publica as imagens a cada merge na `main` que mexe no código, e quem
+opera escolhe quando levá-las à VPS.
+
+1. **Na sua máquina**, pegue o SHA da imagem nova (passo 7.3) e atualize o checkout:
+
+   ```sh
+   gh run list --repo Orakel-AI-Content/platform --workflow images.yml --branch main \
+     --status success --limit 1 --json headSha --jq '.[0].headSha'
+   git -C <pasta-do-platform> pull --ff-only origin main
+   ```
+
+2. **Na VPS**, anote a tag em uso. É ela que desfaz a atualização:
+
+   ```sh
+   grep '^BACKOFFICE_TAG=' /opt/orakel/.env
+   ```
+
+3. **Na sua máquina**, envie o `compose.yaml` da `main`. Ele pode ter mudado mesmo sem imagem
+   nova (seção 9):
+
+   ```sh
+   scp <pasta-do-platform>/infra/vps/compose.yaml orakel-vps:/opt/orakel/compose.yaml
+   ```
+
+4. **Na VPS**, troque a tag e suba:
+
+   ```sh
+   cd /opt/orakel
+   sed -i 's/^BACKOFFICE_TAG=.*/BACKOFFICE_TAG=<sha>/' .env
+   docker compose --profile production config --quiet
+   docker compose --profile production pull postgres backoffice-migrate backoffice-web \
+     backoffice-worker cloudflared
+   docker compose --profile production up -d postgres backoffice-migrate backoffice-web \
+     backoffice-worker cloudflared
+   docker compose ps -a
+   ```
+
+   O `up` recria só o que mudou. O `backoffice-migrate` roda de novo e aplica as migrações
+   antes de o `backoffice-web` e o `backoffice-worker` subirem. O Backoffice fica fora do ar
+   enquanto os containers são recriados.
+
+5. Confira o `ps -a` como na seção 10 e abra `https://backoffice.<dominio>`. Rode o `ps -a` de
+   novo depois de um minuto: o tempo de `Up` do `backoffice-worker` precisa ter crescido. Se
+   ele reinicia em laço, falta uma variável nova no `.env`, e o log diz qual:
+   `docker compose logs backoffice-worker`.
+
+- **Variável nova:** se a versão pede uma variável que o `.env` não tem, o `config --quiet`
+  ou o log do serviço a nomeia. Compare com o `.env.example` e a seção 9. Se você mantém o
+  `.env.prod` na sua máquina, altere nele e reenvie (seção 9), para os dois não divergirem.
+- **Voltar à versão anterior:** repita o passo 4 com a tag anotada no passo 2. As migrações são
+  só aditivas, então a versão anterior funciona com o banco já migrado. O `compose.yaml`
+  anterior sai do Git: `git -C <pasta-do-platform> show <commit>:infra/vps/compose.yaml`.
+- **Imagens antigas:** ficam no disco da VPS. O **Docker Cleanup** do Easypanel (passo 2.8)
+  remove as que não estão em uso.
 
 ## build-runner e prévia (na #108)
 
