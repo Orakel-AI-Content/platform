@@ -180,7 +180,9 @@ services:
       # (nonroot, uid 65532).
       - ${CLOUDFLARED_CREDENTIALS_FILE:?defina CLOUDFLARED_CREDENTIALS_FILE}:/etc/cloudflared/credentials.json:ro
     networks: [internal]
-    read_only: true
+    # Sem read_only: o Compose grava o config de `content` dentro do container já criado e
+    # recusa serviço read-only ("`file` is the sole supported option"). A imagem é distroless e
+    # roda como nonroot, que não escreve na raiz.
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     depends_on:
@@ -189,18 +191,19 @@ services:
 
 # Ingress do Tunnel, versionado aqui e não num arquivo à parte: nem o cloudflared nem o
 # `configs.file` expandem variáveis, e só o `content` é interpolado pelo Compose. Reproduz o
-# admin e o preview do infra/local/Caddyfile. A API de exportação e a interna só existem na rede
-# dos containers (ADR 0004 do backoffice): 404 no hostname público. Qualquer outro host: 404.
+# admin e o preview do infra/local/Caddyfile; em produção o Backoffice responde em backoffice.*,
+# e no local em admin.orakel.localhost. A API de exportação e a interna só existem na rede dos
+# containers (ADR 0004 do backoffice): 404 no hostname público. Qualquer outro host: 404.
 configs:
   cloudflared:
     content: |
       tunnel: ${CLOUDFLARED_TUNNEL_ID:?defina CLOUDFLARED_TUNNEL_ID}
       credentials-file: /etc/cloudflared/credentials.json
       ingress:
-        - hostname: admin.${CONTROL_PLANE_DOMAIN:?defina CONTROL_PLANE_DOMAIN}
+        - hostname: backoffice.${CONTROL_PLANE_DOMAIN:?defina CONTROL_PLANE_DOMAIN}
           path: ^/api/(export|internal)(/|$$)
           service: http_status:404
-        - hostname: admin.${CONTROL_PLANE_DOMAIN}
+        - hostname: backoffice.${CONTROL_PLANE_DOMAIN}
           service: http://backoffice-web:3000
         # Prévia dos sites (apelido blog-preview, ADR 0024), criada pelo build-runner.
         - hostname: preview.${CONTROL_PLANE_DOMAIN}
