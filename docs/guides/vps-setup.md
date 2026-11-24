@@ -1256,17 +1256,21 @@ seguem como estavam, e a versão anterior continua no ar. A barrada acontece em 
   criar ou iniciar algum serviço do perfil `production` do commit. O motivo é a última linha
   `rehearse:`, e o resumo traz as últimas linhas do ensaio. O problema está no
   `infra/vps/compose.yaml` do commit, e não na VPS;
-- **Na VPS** (job `Implantar na VPS`, antes da troca): a versão pede algo que o `.env` gerado
-  do arquivo cifrado não tem, ou tem com valor inválido.
-  O motivo diz qual das duas conferências barrou:
+- **Na VPS** (job `Implantar na VPS`, antes da troca): o arquivo cifrado da versão não decifra,
+  ou a versão pede algo que o `.env` gerado dele não tem, ou tem com valor inválido. O deploy
+  monta esse `.env` num temporário e confere tudo contra ele, e o `.env` da VPS só muda depois.
+  O motivo diz qual passo barrou:
 
-  | Motivo                                                 | O que houve                                                                                                                                               |
-  | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `compose inválido com o .env atual ...`                | O `compose.yaml` da versão usa uma variável que o `.env` não define. O nome está na mensagem do Compose logo acima, no log                                |
-  | `o .env não atende ao ambiente de <serviços> em <sha>` | A conferência do ambiente de cada serviço achou variáveis ausentes ou inválidas. O log lista, por serviço, o nome e o problema de cada uma, nunca o valor |
+  | Motivo                                                           | O que houve                                                                                                                                                        |
+  | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `production.env ausente em <sha>`                                | A imagem do commit não traz o `infra/vps/production.env` (9.5 ou 9.6 não chegou à `main`)                                                                          |
+  | `/opt/orakel/age.key ausente`                                    | A chave da VPS não está no lugar (9.3)                                                                                                                             |
+  | `não consegui decifrar o production.env de <sha> ...`            | O `sops` não decifrou o arquivo: chave errada, arquivo não cifrado para a chave pública da VPS (9.4) ou imagem do `sops` que não baixou. A mensagem dele vem antes |
+  | `compose inválido com o production.env de <sha> ...`             | O `compose.yaml` da versão usa uma variável que o arquivo cifrado não define. O nome está na mensagem do Compose logo acima, no log                                |
+  | `o production.env de <sha> não atende ao ambiente de <serviços>` | A conferência do ambiente de cada serviço achou variáveis ausentes ou inválidas. O log lista, por serviço, o nome e o problema de cada uma, nunca o valor          |
 
 **Revertida.** A versão subiu, mas não ficou saudável dentro do prazo, e o `deploy.sh` voltou à
-anterior sem ação sua: devolveu o `BACKOFFICE_TAG` anterior ao `.env` e subiu os serviços com o
+anterior sem ação sua: devolveu o `.env` anterior inteiro (valores e `BACKOFFICE_TAG`) e subiu os serviços com o
 `/opt/orakel/compose.yaml`, que ainda é o da anterior. Os dados ficam: a volta só roda `up`, e as
 migrações que a versão nova aplicou são só aditivas, então a anterior funciona com o banco já
 migrado. Da troca até a anterior de volta são no máximo 5 minutos. O começo do motivo diz o que
@@ -1285,12 +1289,13 @@ no log do run. A versão revertida não é tentada de novo sozinha.
 **Tentar de novo.** O `deploy.yml` nunca repete sozinho. Há dois caminhos, o novo merge e o
 push do arquivo cifrado:
 
-| Caso                                                             | Como tentar de novo                                                                                           |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Barrada no ensaio                                                | Corrija o `infra/vps/compose.yaml` e faça um **novo merge**. O mesmo commit seria barrado de novo             |
-| Barrada na VPS por variável faltando ou inválida                 | Acrescente (ou corrija) no arquivo cifrado as variáveis listadas no log e faça **push** (9.7, `.env.example`) |
-| Revertida por um defeito no código ou no compose                 | Corrija e faça um **novo merge**                                                                              |
-| Revertida por um valor que passa na conferência mas não funciona | Corrija o valor no arquivo cifrado e faça **push** (9.7). Credencial recusada, por exemplo                    |
+| Caso                                                             | Como tentar de novo                                                                                                         |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Barrada no ensaio                                                | Corrija o `infra/vps/compose.yaml` e faça um **novo merge**. O mesmo commit seria barrado de novo                           |
+| Barrada na VPS por variável faltando ou inválida                 | Acrescente (ou corrija) no arquivo cifrado as variáveis listadas no log e faça **push** (9.7, `.env.example`)               |
+| Barrada na VPS porque o arquivo cifrado não decifra              | Chave da VPS ausente ou errada: corrija a 9.3 e use o **Re-run**. Arquivo sem a chave da VPS: corrija a 9.4 e faça **push** |
+| Revertida por um defeito no código ou no compose                 | Corrija e faça um **novo merge**                                                                                            |
+| Revertida por um valor que passa na conferência mas não funciona | Corrija o valor no arquivo cifrado e faça **push** (9.7). Credencial recusada, por exemplo                                  |
 
 O push do arquivo cifrado é um commit na `main` que muda `infra/vps/**`, então gera imagem e um
 deploy novo, sem novo merge de código. Esse deploy leva o código da versão barrada ou revertida
