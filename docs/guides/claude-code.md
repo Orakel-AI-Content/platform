@@ -10,8 +10,8 @@ Cada sessão de branch (ex.: `/execute`) trabalha na própria worktree, porque o
 trocar a branch do checkout principal entre dois comandos. Sempre pelo `pnpm worktree`
 (`docs/guides/local-setup.md`, "Worktrees"): `new` no começo, `rm` ao terminar, e o `gc` do
 `SessionStart` remove o que uma sessão interrompida deixou para trás.
-A tarefa está pronta com `lint`, `typecheck`, `test`, `test:browser` e, se tocar o domínio,
-`test:contract` (ADR 0017). Tela nova exige teste de contrato do domínio que ela usa; teste de
+A tarefa está pronta com `lint`, `typecheck`, `test` e, se tocar o domínio, `test:contract`
+(ADR 0017). Tela nova exige teste de contrato do domínio que ela usa; teste de
 componente só para comportamento não trivial, e nenhuma camada de teste nova (ADR 0029). O E2E
 do Backoffice é só de fluxos críticos (ADR 0019). O E2E local é opcional e só na camada de telas:
 `pnpm local:e2e:telas <área>` roda o spec da área contra o `next dev` do worktree, numa das

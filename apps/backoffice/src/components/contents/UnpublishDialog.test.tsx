@@ -15,7 +15,7 @@ import { UnpublishDialog, type UnpublishTarget } from './UnpublishDialog.tsx';
 
 // Despublicar do cabeçalho (#494): o aviso de 404 sem destino, o 301 com destino, o seletor só
 // com os outros conteúdos no ar e o retorno padrão (sucesso no toast, recusa no Alert do
-// escopo). Foco e axe no navegador, em `UnpublishDialog.browser.test.tsx`.
+// escopo).
 
 const TARGETS: UnpublishTarget[] = [
   { id: 1, title: 'Guia completo', slug: 'guia-completo' },

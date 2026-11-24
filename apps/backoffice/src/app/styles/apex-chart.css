@@ -2,8 +2,7 @@
    Adaptado (#599):
    - a cor do texto da dica é fixada, porque a que o ApexCharts escreve não chega a 4,5:1 (o
      título, cinza claro sobre o branco; tudo, no escuro, sobre o gray-600): gray-600 no título
-     claro e gray-100 no escuro (pares em globals-contrast.test.ts; o axe confere com a dica
-     aberta em Audience.browser.test.tsx);
+     claro e gray-100 no escuro (pares em globals-contrast.test.ts);
    - sem as regras de datalabel, menu e legenda, que o Backoffice não usa (o gráfico só de linha
      tem legenda em texto fora do SVG). */
 @layer components {

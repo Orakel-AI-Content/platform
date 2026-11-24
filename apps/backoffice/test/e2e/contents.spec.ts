@@ -14,7 +14,7 @@ import { chooseOption } from './select.ts';
 
 // Fluxos críticos do conteúdo (ADR 0019 da raiz): o editor cria um artigo com texto, imagem e
 // FAQ e o acha na lista; o revisor não grava nada; despublicar grava o 301. Aparência, teclado e
-// acessibilidade das telas ficam nos testes de componente (`*.browser.test.tsx`).
+// acessibilidade das telas ficam sem verificação automática (ADR 0032 da raiz).
 
 /** Região dos toasts (#212): o retorno das ações vai para ela, fora do main (#326). */
 const toastRegion = (page: Page) => page.locator('[data-toast-placement="top-end"]');
@@ -117,8 +117,8 @@ test(
 );
 
 // Despublicar no cabeçalho (#494): dois conteúdos no ar, gravados direto pelo domínio. Só com
-// content.publish e o conteúdo no ar; confirmar com destino tira do ar e grava o 301. O foco e
-// o seletor ficam em `UnpublishDialog.browser.test.tsx`.
+// content.publish e o conteúdo no ar; confirmar com destino tira do ar e grava o 301. O
+// seletor fica em `UnpublishDialog.test.tsx`.
 test.describe('despublicar no cabeçalho do conteúdo (#494)', () => {
   const stamp = Date.now();
   const live = { title: `No ar ${stamp}`, slug: `no-ar-${stamp}`, path: '' };

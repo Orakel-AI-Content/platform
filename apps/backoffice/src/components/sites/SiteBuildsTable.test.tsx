@@ -14,8 +14,7 @@ import { HISTORY_PAGE_SIZE, SiteBuildsTable } from './SiteBuildsTable.tsx';
 // Histórico da aba "Publicação" em linha do tempo (#651; era a tabela do #637): publicação,
 // reversão, cancelamento, troca de versão, pausa e retomada como itens, na ordem recebida, cada
 // um com título, status (nas execuções), quem, quando (no fuso do site) e versão; o item de uma
-// falha abre o painel de detalhe; sem itens, o estado vazio. Teclado e foco no navegador, em
-// `SiteBuildsTable.browser.test.tsx`.
+// falha abre o painel de detalhe; sem itens, o estado vazio.
 
 const execution = (
   over: Partial<ExecutionHistoryItem> & Pick<ExecutionHistoryItem, 'id' | 'at'>,

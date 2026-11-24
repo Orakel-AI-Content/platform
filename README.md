@@ -78,18 +78,15 @@ Todos rodam na raiz do repositório, salvo indicação.
 
 Rode os três primeiros antes de concluir qualquer mudança.
 
-| Quero…                                       | Comando                                                   |
-| -------------------------------------------- | --------------------------------------------------------- |
-| Rodar o lint                                 | `pnpm lint`                                               |
-| Checar os tipos                              | `pnpm typecheck`                                          |
-| Rodar os testes                              | `pnpm test`                                               |
-| Testar componentes do Backoffice no Chromium | `pnpm turbo run test:browser --filter=@orakel/backoffice` |
-| Formatar (ou só conferir a formatação)       | `pnpm format` · `pnpm format:check`                       |
-| Fazer o build de tudo                        | `pnpm build`                                              |
-| Rodar uma tarefa numa unidade só             | `pnpm turbo run <tarefa> --filter=@orakel/<nome>`         |
-| Rodar um arquivo de teste                    | `pnpm vitest run <caminho>` (na pasta da unidade)         |
-
-Tocou `apps/backoffice/src`? Rode também o `test:browser`.
+| Quero…                                 | Comando                                           |
+| -------------------------------------- | ------------------------------------------------- |
+| Rodar o lint                           | `pnpm lint`                                       |
+| Checar os tipos                        | `pnpm typecheck`                                  |
+| Rodar os testes                        | `pnpm test`                                       |
+| Formatar (ou só conferir a formatação) | `pnpm format` · `pnpm format:check`               |
+| Fazer o build de tudo                  | `pnpm build`                                      |
+| Rodar uma tarefa numa unidade só       | `pnpm turbo run <tarefa> --filter=@orakel/<nome>` |
+| Rodar um arquivo de teste              | `pnpm vitest run <caminho>` (na pasta da unidade) |
 
 ### Desenvolver
 

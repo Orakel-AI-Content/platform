@@ -10,8 +10,7 @@ import { APP_ELEMENT_ID } from '@/components/ui/utils/modalApp';
 import { type FailedExecution, SiteExecutionDrawer } from './SiteExecutionDrawer.tsx';
 
 // Detalhe da falha na aba "Histórico" (#637): quando, quem pediu, etapa, mensagem e fim do log;
-// "—" na etapa do rollback e aviso sem log. Teclado e foco no navegador, em
-// `SiteBuildsTable.browser.test.tsx`.
+// "—" na etapa do rollback e aviso sem log.
 
 const FAILED: FailedExecution = {
   type: 'execucao',

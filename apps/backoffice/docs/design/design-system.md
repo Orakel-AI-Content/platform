@@ -130,8 +130,8 @@ leading-normal`, antialiased, com o texto em `text-gray-600 dark:text-gray-400` 
 - **Foco:** uma regra global `:focus-visible` (`@layer base` do `globals.css`) desenha o
   contorno `ring` de 2px, afastado 2px, em todo elemento focável: links, botões, campos e o
   editor de rich text. Componentes não repetem classes de foco (`focus-visible:outline-*`);
-  uma tela só sobrescreve o contorno por motivo explícito. O teste de componente
-  `src/app/(admin)/layout.browser.test.tsx` confere o contorno navegando com `Tab`, nos dois temas.
+  uma tela só sobrescreve o contorno por motivo explícito. Nenhum teste automático confere o
+  contorno (ADR 0032 da raiz).
 
 ## Moldura
 
@@ -241,11 +241,10 @@ Não negociável, em toda tela e todo componente portado:
   Dropdown e Tooltip acessíveis por teclado (setas, Esc com o foco de volta).
 - **Auditoria:** a vitrine `/teste-de-componentes` (`src/app/(admin)/teste-de-componentes/`,
   só com `E2E_ERROR_ROUTE`, no compose local) é onde se audita cada componente: todo componente
-  de base (`ui/`, `shared/`, `template/`, `layouts/`) novo ou portado ganha uma seção ali e um
-  teste de componente em Chromium (`*.browser.test.tsx` ao lado dele, `test:browser`) que o
-  confere com axe (WCAG 2.2 AA) e teclado nos dois temas; composição de domínio não roda axe
-  (ADR 0020 da raiz). O E2E não audita a vitrine nem as telas (ADR 0019 da raiz). Corrija
-  no componente, não na tela.
+  de base (`ui/`, `shared/`, `template/`, `layouts/`) novo ou portado ganha uma seção ali, para
+  a revisão conferir axe (WCAG 2.2 AA) e teclado nos dois temas: nenhum teste automático faz
+  isso (ADR 0032 da raiz), e o E2E não audita a vitrine nem as telas (ADR 0019 da raiz).
+  Corrija no componente, não na tela.
 
 ## Padrões de tela
 
@@ -312,7 +311,7 @@ menus, sites, revisão, pendências, versões; a mídia é uma grade no mesmo ca
   o HTML é o mesmo em toda largura). Abaixo de `md`, as células têm `max-md:px-2` (a partir
   dele, o respiro da Table, inclusive o do `compact`) e a largura do `getSize()` só vale a partir de `md` (#589). Conteúdos: caixa, Título,
   Status e editar; sites: Site, Status e Mais ações; revisão, que não tem status: Título e
-  Enviado em. Não há teste de layout por largura (ADR 0020 da raiz): confira a 390 px na revisão. A partir
+  Enviado em. Não há teste de layout por largura (ADR 0032 da raiz): confira a 390 px na revisão. A partir
   de `md`, nada muda.
 - **Ações da linha:** a principal fica visível; editar é o botão de ícone do `CustomerListTable`
   (#441): `IconButton` como link (`asElement={Link}`, `href`) com `TbPencil` e o nome com o
@@ -655,7 +654,7 @@ O padrão do `AnalyticDashboard` do Ecme (#548), na audiência do site
   legenda, para não depender só da cor. O nome acessível resume o período e diz que os valores
   estão na tabela; o foco pelo teclado (setas, `Home`, `End`) e o hover mostram a dica do dia.
   As cores do eixo e da dica estão em `src/app/styles/apex-chart.css`, conferidas por
-  `globals-contrast.test.ts` e pelo axe com a dica aberta.
+  `globals-contrast.test.ts`.
 - **Tabela:** `DataTable` com `useListTable` no `AdaptiveCard`, sem toolbar (não há busca). É
   a alternativa em texto do gráfico e fica sempre na tela.
 - **Vazio:** sem dados no período, só o `EmptyState`, no lugar de cartões, gráfico e tabela.

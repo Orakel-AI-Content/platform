@@ -5,7 +5,6 @@ Complementa `docs/conventions/testing.md` da raiz só com o que é desta unidade
 | Tarefa          | Configuração                | Precisa                            |
 | --------------- | --------------------------- | ---------------------------------- |
 | `test`          | `vitest.config.ts`          | nada                               |
-| `test:browser`  | `vitest.browser.config.ts`  | Chromium do Playwright             |
 | `test:contract` | `vitest.contract.config.ts` | `DATABASE_URL` (Postgres limpo)    |
 | `test:e2e`      | `playwright.config.ts`      | `pnpm local:up && pnpm local:seed` |
 
@@ -13,8 +12,8 @@ E2E de telas (#474): `pnpm exec playwright test --project=telas`, nesta pasta, c
 na `DATABASE_URL` (ou `E2E_DATABASE_URL`). Precisa só do Chromium do Playwright. Numa sessão,
 `pnpm local:e2e:telas <área>` na raiz (#477) faz o mesmo com um banco só da sessão, sem build.
 
-Pronto, numa tarefa: `lint`, `typecheck`, `test`, `test:browser` e, se tocar o domínio,
-`test:contract` (ADR 0017 da raiz). O E2E local é opcional.
+Pronto, numa tarefa: `lint`, `typecheck`, `test` e, se tocar o domínio, `test:contract`
+(ADR 0017 da raiz). O E2E local é opcional.
 
 - **Unitários** ao lado do código; o domínio é testado sem banco quando a regra é pura
   (RBAC, mapeamentos) e pela suíte de contrato quando depende de transação.
@@ -25,30 +24,9 @@ Pronto, numa tarefa: `lint`, `typecheck`, `test`, `test:browser` e, se tocar o d
   pulados. Na máquina: `docker run -d --rm --name ch-teste -e CLICKHOUSE_USER=orakel -e
 CLICKHOUSE_PASSWORD=orakel-ci -p 127.0.0.1:58123:8123 clickhouse/clickhouse-server:25.8.33.6`
   e `BACKOFFICE_TEST_AE_SQL_URL='http://orakel:orakel-ci@127.0.0.1:58123/?database=default'`.
-- **Componente em Chromium** (`src/**/*.browser.test.tsx`, ao lado do componente; #457): teclado,
-  foco, axe, tema e movimento no navegador de verdade, com o CSS de `globals.css`, sem servidor
-  nem banco. É onde ficam os testes de acessibilidade do Backoffice: o E2E não roda axe (ADR 0019 da raiz).
-  O que entra (ADR 0020 da raiz): axe, foco de 2px, alvo de 24 px e tema só nos componentes de
-  base (`ui/`, `shared/`, `template/`, `layouts/` e a moldura), nos dois temas; componente de
-  domínio só ganha arquivo para comportamento que precisa do navegador (teclado, foco, estado
-  na URL, envio), sem axe e sem repetir por tema; nada de medida de layout (rolagem horizontal,
-  linhas por célula, posição ou tamanho em pixels por largura); arquivo entra por
-  `userEvent.upload`, nunca pelo seletor nativo.
-  Render com `renderUi` (`test/browser/render.tsx`, com o `MotionProvider` do layout) ou, para
-  Dialog, Drawer, ConfirmDialog e toast, `renderInApp` (o corpo do layout: `#app-root` com o
-  `appElement` do react-modal e o `ToastProvider` fora dele; #458), com `appRoot`,
-  `expectFocusTrapped` e `appElementWarnings` de `test/browser/dialog.ts`. O store do toast é do
-  módulo: quem usa toast chama `toast.removeAll()` no `afterEach`. Helpers em
-  `test/browser/a11y.ts`: `audit` (axe WCAG 2.2 AA; `auditWithout` desliga uma regra decidida caso
-  a caso), `setTheme` (classe `dark` e mídia emulada),
-  `setReducedMotion`, `tabTo`, `outline`, `focusRing` e `targetSize`. Tema e movimento pela mídia
-  emulada do Playwright (comandos em `test/browser/commands.ts`), nunca mock de `matchMedia`.
-  Largura de tela por `page.viewport` (o setup volta a 1280 × 720 depois de cada teste). Quem
-  usa o roteador do Next mocka `next/navigation` com o roteador em memória
-  (`vi.mock('next/navigation', () => import('<…>/test/browser/navigation.ts'))`; a URL fica em
-  `navigation`). O navegador fica no fuso de São Paulo; `commands.emulateTimezone('UTC')` troca
-  durante um teste (#459). Instale o Chromium uma vez:
-  `pnpm --filter @orakel/backoffice exec playwright install chromium`.
+- **Componente** (`src/**/*.test.tsx`, ao lado do componente, dentro do `test`): happy-dom,
+  declarado no arquivo (`// @vitest-environment happy-dom`). Não há camada em navegador real:
+  axe/WCAG, teclado, foco e tema não têm verificação automática (ADR 0032 da raiz).
 - **Contrato** (`test/contract/`): cada arquivo migra e limpa o banco (`helpers.ts`);
   rodam um arquivo por vez. Antes de migrar, a suíte recusa um banco com sites que ela não
   marcou (tabela `contract_suite`, fora das migrations): apontada para o banco do
@@ -82,9 +60,8 @@ CLICKHOUSE_PASSWORD=orakel-ci -p 127.0.0.1:58123:8123 clickhouse/clickhouse-serv
   lugar da `DATABASE_URL` nos specs, na limpeza e no `globalSetup`. Contra a pilha local:
   `pnpm local:e2e:area <arquivo sem .spec.ts>` (ou `smoke`), na raiz.
 - **Quando escrever E2E** (ADR 0019 da raiz): só para um fluxo crítico novo (gravação pela
-  tela, permissão por papel, publicação), nunca por tela nova ou alterada. Teclado, foco, menus,
-  Drawer, tema e axe ficam nos testes de componente (ADR 0020 da raiz); para um link navegar no
-  roteador em memória, `followLinks()` (`test/browser/navigation.ts`). No teste de fluxo não vai
+  tela, permissão por papel, publicação), nunca por tela nova ou alterada. Teclado, foco, tema e axe
+  não entram no E2E nem têm outra verificação automática (ADR 0032 da raiz). No teste de fluxo não vai
   asserção de aparência (classe, tamanho, posição, título da aba, ordem de colunas) nem axe. O
   tempo com volume é medido no contrato, não no navegador.
 - **Sites do E2E**: quem cadastra site (`e2e-<timestamp>`) registra o ID e o remove do banco

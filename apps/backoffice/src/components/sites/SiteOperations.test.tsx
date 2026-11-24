@@ -26,8 +26,7 @@ import { type PublicationSite, SitePublicationSteps } from './SitePublicationSte
 // "Cancelar" fica ao lado de "Publicar agora" com publicação na fila e no lugar dele em
 // andamento; "Desfazer última publicação" fica ao lado de "Escolher outra versão" (#649).
 // "Atualizar para a mais recente" (#690) e "Voltar à versão anterior (X)" (#691) ficam na Versão,
-// antes do "Escolher outra versão do motor". Foco no
-// navegador, em `SiteOperations.browser.test.tsx`.
+// antes do "Escolher outra versão do motor".
 
 beforeAll(() => {
   MotionGlobalConfig.skipAnimations = true;
