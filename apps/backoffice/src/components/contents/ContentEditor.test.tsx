@@ -286,6 +286,11 @@ describe('editor de conteúdo', () => {
   });
 });
 
+// O fim da transição do salvamento (o botão volta de "Salvando…" para "Salvar") passa de 1 s no CI
+// carregado, o prazo padrão do findBy; os testes que o esperam ganham prazo próprio.
+const AFTER_SAVE = { timeout: 5000 };
+const AFTER_SAVE_TEST_MS = 15_000;
+
 describe('barra de ações e continuar no editor (#109)', () => {
   it('a barra fixa (#332) reúne Voltar, Ver prévia, o envio no mesmo tamanho e o resumo de erros; o sucesso vai para o toast', () => {
     // A fixação no rodapé é visual: o E2E contents.spec.ts confere.
@@ -356,26 +361,30 @@ describe('barra de ações e continuar no editor (#109)', () => {
     );
   });
 
-  it('durante o salvamento, "Salvando…" e nenhum outro clique', async () => {
-    const user = userEvent.setup();
-    let finish: (result: ContentFormResult) => void = () => {};
-    const action = renderEditor({
-      respond: () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    });
+  it(
+    'durante o salvamento, "Salvando…" e nenhum outro clique',
+    async () => {
+      const user = userEvent.setup();
+      let finish: (result: ContentFormResult) => void = () => {};
+      const action = renderEditor({
+        respond: () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      });
 
-    await touch(user);
-    await save(user);
-    const button = await screen.findByRole('button', { name: 'Salvando…' });
-    expect(button).toHaveProperty('disabled', true);
-    await user.click(button);
-    expect(action).toHaveBeenCalledTimes(1);
+      await touch(user);
+      await save(user);
+      const button = await screen.findByRole('button', { name: 'Salvando…' });
+      expect(button).toHaveProperty('disabled', true);
+      await user.click(button);
+      expect(action).toHaveBeenCalledTimes(1);
 
-    act(() => finish({ ok: true, message: 'Versão 2 salva.', id: 7 }));
-    expect(await screen.findByRole('button', { name: 'Salvar' })).toBeTruthy();
-  });
+      act(() => finish({ ok: true, message: 'Versão 2 salva.', id: 7 }));
+      expect(await screen.findByRole('button', { name: 'Salvar' }, AFTER_SAVE)).toBeTruthy();
+    },
+    AFTER_SAVE_TEST_MS,
+  );
 
   it('criação (#332): "Criando…" durante o envio, e Descartar no lugar de Voltar', async () => {
     const user = userEvent.setup();
@@ -400,30 +409,34 @@ describe('barra de ações e continuar no editor (#109)', () => {
     );
   });
 
-  it('recomeça da versão salva: o bloco novo ganha o n do servidor e salvar de novo não duplica', async () => {
-    const user = userEvent.setup();
-    const saved = { ...meta, blocks: [toc(1, 'A'), toc(4, 'Novo')] };
-    const action = renderEditor({
-      defaultValues: { ...meta, blocks: [toc(1, 'A')] },
-      result: { ok: true, message: 'Versão 2 salva.', id: 7, saved: saved as never },
-    });
+  it(
+    'recomeça da versão salva: o bloco novo ganha o n do servidor e salvar de novo não duplica',
+    async () => {
+      const user = userEvent.setup();
+      const saved = { ...meta, blocks: [toc(1, 'A'), toc(4, 'Novo')] };
+      const action = renderEditor({
+        defaultValues: { ...meta, blocks: [toc(1, 'A')] },
+        result: { ok: true, message: 'Versão 2 salva.', id: 7, saved: saved as never },
+      });
 
-    await insertAtEnd(user, 'Sumário');
-    const titles = screen.getAllByLabelText(fieldLabel('Título do sumário'));
-    await user.type(titles[titles.length - 1] as HTMLElement, 'Novo');
-    await save(user);
-    expect(await screen.findByText('Versão 2 salva.')).toBeTruthy();
-    expect(action.mock.calls[0]?.[0].blocks.at(-1)).toMatchObject({ new: true, title: 'Novo' });
-    // A confirmação chega antes do fim da transição: espera o botão sair de "Salvando…".
-    const button = await screen.findByRole('button', { name: 'Salvar' });
-    expect(button).toHaveProperty('disabled', false);
+      await insertAtEnd(user, 'Sumário');
+      const titles = screen.getAllByLabelText(fieldLabel('Título do sumário'));
+      await user.type(titles[titles.length - 1] as HTMLElement, 'Novo');
+      await save(user);
+      expect(await screen.findByText('Versão 2 salva.')).toBeTruthy();
+      expect(action.mock.calls[0]?.[0].blocks.at(-1)).toMatchObject({ new: true, title: 'Novo' });
+      // A confirmação chega antes do fim da transição: espera o botão sair de "Salvando…".
+      const button = await screen.findByRole('button', { name: 'Salvar' }, AFTER_SAVE);
+      expect(button).toHaveProperty('disabled', false);
 
-    await touch(user);
-    await save(user);
+      await touch(user);
+      await save(user);
 
-    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
-    expect(action.mock.calls[1]?.[0].blocks).toEqual([toc(1, 'A'), toc(4, 'Novo')]);
-  });
+      await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+      expect(action.mock.calls[1]?.[0].blocks).toEqual([toc(1, 'A'), toc(4, 'Novo')]);
+    },
+    AFTER_SAVE_TEST_MS,
+  );
 
   it('acabou de criar: anuncia "Conteúdo criado." e tira a marca da URL', async () => {
     renderEditor({ created: true });
