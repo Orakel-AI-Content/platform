@@ -6,11 +6,22 @@
 # ambiente inválido) e FAKE_CHECK_RC (código deles, padrão 1); no `run` da sonda, FAKE_PROBE_RC.
 # O `inspect` da janela devolve um container por serviço de FAKE_SERVICES, rodando, sem reinício
 # e healthy (o backoffice-migrate saiu); da segunda chamada em diante, FAKE_AFTER ("<serviço>
-# <reinícios> <estado> <saúde>") troca a linha do serviço.
+# <reinícios> <estado> <saúde>") troca a linha do serviço. O `run` da imagem do `sops` imprime o
+# texto claro de FAKE_PLAIN, ou sai com FAKE_SOPS_RC (diferente de 0) e uma mensagem sem valores.
+# Cada chamada do compose guarda o ambiente que viu (veja abaixo), para o teste conferir o .env de
+# cada passo.
 set -eu
 echo "$*" >>"$FAKE_LOG"
 case "$1" in
   pull | create | rm) exit 0 ;;
+  run)
+    # docker run --rm -v <chave>:/age.key:ro ... -v <arquivo>:/production.env:ro <imagem> decrypt ...
+    if [ "${FAKE_SOPS_RC:-0}" != 0 ]; then
+      echo 'Failed to get the data key required to decrypt the SOPS file.' >&2
+      exit "$FAKE_SOPS_RC"
+    fi
+    cat "$FAKE_PLAIN"
+    ;;
   cp)
     # docker cp --quiet <ctr>:/repo/infra/vps <destino>
     src="${3#*:}"
@@ -31,6 +42,17 @@ case "$1" in
     done
     ;;
   compose)
+    # Ambiente de cada chamada, pela linha dela no FAKE_LOG: o --env-file (FAKE_LOG.env.<n>), o
+    # .env da raiz naquele momento (FAKE_LOG.root.<n>) e um BACKOFFICE_TAG vindo do ambiente do
+    # processo (FAKE_LOG.tagenv), que o deploy não deve usar.
+    n="$(wc -l <"$FAKE_LOG" | tr -d ' ')"
+    [ ! -f "$ORAKEL_DIR/.env" ] || cp "$ORAKEL_DIR/.env" "$FAKE_LOG.root.$n"
+    [ -z "${BACKOFFICE_TAG:-}" ] || echo "$n" >>"$FAKE_LOG.tagenv"
+    previous=""
+    for arg in "$@"; do
+      [ "$previous" != --env-file ] || cp "$arg" "$FAKE_LOG.env.$n"
+      previous="$arg"
+    done
     for arg in "$@"; do
       case "$arg" in
         config) exit "${FAKE_CONFIG_RC:-0}" ;;

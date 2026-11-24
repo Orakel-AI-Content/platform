@@ -1,6 +1,7 @@
 #!/bin/sh
-# Teste do deploy.sh com o docker falso: o .env só muda depois de o compose validar, as imagens
-# baixarem e o ambiente de cada serviço do backoffice passar no check-env, o `up` recebe só os
+# Teste do deploy.sh com o docker falso: o .env é gerado do production.env decifrado da versão e
+# só muda depois de o compose validar, as imagens baixarem e o ambiente de cada serviço do
+# backoffice passar no check-env contra ele, nenhum valor decifrado vai para a saída, o `up` recebe só os
 # serviços já instalados (o build-runner numa segunda fase), a sonda e a janela conferem a saúde
 # entre as fases, uma falha devolve a versão anterior pelo compose.yaml da raiz, e o compose.yaml
 # da raiz só muda depois de tudo passar. Roda no job `infra` do CI e localmente com
@@ -12,6 +13,10 @@ dir="$(cd "$(dirname "$0")" && pwd)"
 
 sha=0123456789abcdef0123456789abcdef01234567
 old=fedcba9876543210fedcba9876543210fedcba98
+# Valor do production.env falso que nunca pode aparecer na saída do deploy.sh.
+sentinel=sentinela-941-nao-pode-vazar
+sops_image='ghcr.io/getsops/sops:v3.13.3@sha256:857f5a151ac0b2bfc55c1e4e5581d66fb8e268e4d106b38e74191f3bac9d58ea'
+runs=0
 
 # Versão extraída (releases/<sha>/ com o deploy.sh real) e o .env/compose.yaml da instalação.
 install() {
@@ -20,6 +25,12 @@ install() {
   mkdir -p "$release/deploy"
   cp "$dir/../deploy.sh" "$release/deploy/deploy.sh"
   echo '# compose da versão nova' >"$release/compose.yaml"
+  echo 'ACCESS_AUD=ENC[AES256_GCM,data:cifrado]' >"$release/production.env"
+  echo 'AGE-SECRET-KEY-FALSA' >"$ORAKEL_DIR/age.key"
+  # O que o sops falso decifra (sem quebra de linha no fim, como pode sair do sops) e o .env
+  # esperado depois do deploy.
+  printf 'POSTGRES_USER=orakel\nPOSTGRES_PASSWORD=nova\nACCESS_AUD=%s' "$sentinel" >"$work/plain"
+  { cat "$work/plain" && printf '\nBACKOFFICE_TAG=%s\n' "$sha"; } >"$work/env.new"
   echo '# compose da versão antiga' >"$ORAKEL_DIR/compose.yaml"
   printf 'POSTGRES_USER=orakel\nBACKOFFICE_TAG=%s\nACCESS_AUD=valor-secreto\n' "$old" >"$ORAKEL_DIR/.env"
   chmod 600 "$ORAKEL_DIR/.env"
@@ -31,12 +42,26 @@ install() {
   FAKE_CHECK_RC=1
   FAKE_PROBE_RC=0
   FAKE_AFTER=""
-  export FAKE_SERVICES FAKE_CONFIG_RC FAKE_UP_FAIL FAKE_CHECK_FAIL FAKE_CHECK_RC FAKE_PROBE_RC FAKE_AFTER
+  FAKE_PLAIN="$work/plain"
+  FAKE_SOPS_RC=0
+  export FAKE_SERVICES FAKE_CONFIG_RC FAKE_UP_FAIL FAKE_CHECK_FAIL FAKE_CHECK_RC FAKE_PROBE_RC FAKE_AFTER \
+    FAKE_PLAIN FAKE_SOPS_RC
   cp "$ORAKEL_DIR/compose.yaml" "$work/compose.old"
 }
 
+# Toda execução confere que o sentinela não saiu em stdout nem stderr e que não sobrou temporário
+# no $ORAKEL_DIR, qualquer que seja o desfecho.
 run() {
-  sh "$release/deploy/deploy.sh" "$sha" >"$work/out" 2>"$work/err"
+  rc=0
+  sh "$release/deploy/deploy.sh" "$sha" >"$work/out" 2>"$work/err" || rc=$?
+  runs=$((runs + 1))
+  if grep -q "$sentinel" "$work/out" "$work/err"; then
+    fail "sentinela na saída (código $rc): $(cat "$work/out" "$work/err")"
+  fi
+  if [ -n "$(find "$ORAKEL_DIR" -maxdepth 1 -name '*.tmp.*')" ]; then
+    fail "temporário em $ORAKEL_DIR depois do deploy (código $rc): $(ls -a "$ORAKEL_DIR")"
+  fi
+  return "$rc"
 }
 
 code=0
@@ -56,15 +81,38 @@ env_untouched() {
 
 probe=' run --rm --no-deps --no-TTY backoffice-worker node src/bin/probe.ts'
 
-# Revertida (4): o .env de volta à tag anterior, as outras linhas iguais, o compose.yaml da raiz
+# Linha do FAKE_LOG da primeira chamada que casa com o padrão ($1).
+line_of() {
+  grep -n -- "$1" "$FAKE_LOG" | head -n 1 | cut -d: -f1
+}
+
+# O config e cada check-env usaram o candidato (o .env esperado da versão), com o .env da raiz
+# ainda o anterior, e nenhuma chamada do compose recebeu BACKOFFICE_TAG pelo ambiente. Ecoa o
+# problema, ou nada.
+checked_candidate() {
+  grep -n -e ' config --quiet' -e 'check-env' "$FAKE_LOG" | cut -d: -f1 >"$work/checked"
+  [ -s "$work/checked" ] || echo "sem config nem check-env"
+  while read -r n; do
+    if ! sed -n "${n}p" "$FAKE_LOG" | grep -q -- "--env-file $ORAKEL_DIR/.env.tmp."; then
+      echo "linha $n sem o --env-file do candidato: $(sed -n "${n}p" "$FAKE_LOG")"
+    elif ! cmp -s "$FAKE_LOG.env.$n" "$work/env.new"; then
+      echo "linha $n com outro .env: $(cat "$FAKE_LOG.env.$n" 2>/dev/null)"
+    elif ! cmp -s "$FAKE_LOG.root.$n" "$work/env.old"; then
+      echo "linha $n com o .env da raiz já trocado"
+    fi
+  done <"$work/checked"
+  [ ! -f "$FAKE_LOG.tagenv" ] || echo "BACKOFFICE_TAG no ambiente do compose"
+}
+
+# Revertida (4): o .env de volta ao anterior inteiro (valores e tag), o compose.yaml da raiz
 # ainda o antigo, a volta pelo compose.yaml da raiz, a mensagem com as duas versões e o motivo
 # ($1), a versão nova sem nova tentativa e nada de down, volume ou comando no Postgres. Ecoa o
 # problema, ou nada.
 reverted() {
   if [ "$code" != 4 ]; then
     echo "código $code, esperado 4: $(cat "$work/err")"
-  elif ! env_untouched; then
-    echo "o .env não voltou ao anterior: $(cat "$ORAKEL_DIR/.env")"
+  elif ! env_untouched || [ -z "$(find "$ORAKEL_DIR/.env" -perm 600)" ]; then
+    echo "o .env não voltou ao anterior, com o modo 600: $(cat "$ORAKEL_DIR/.env")"
   elif ! cmp -s "$ORAKEL_DIR/compose.yaml" "$work/compose.old"; then
     echo "trocou o compose.yaml da raiz"
   elif ! grep -q -- "--file $ORAKEL_DIR/compose.yaml --profile production up --detach --wait --wait-timeout " "$FAKE_LOG"; then
@@ -80,22 +128,31 @@ reverted() {
   fi
 }
 
-# Nada de down, rm de volume, exec ou run no Postgres.
+# Nada de down, rm de volume, exec ou run no Postgres (o `-v` da decifragem é bind mount, não
+# volume).
 safe() {
-  ! grep -E -e ' (down|exec|volume)( |$)' -e '--volumes' -e ' -v( |$)' -e ' run .* postgres( |$)' -e 'psql|pg_' "$FAKE_LOG"
+  ! grep -v "^run --rm .* $sops_image decrypt " "$FAKE_LOG" |
+    grep -E -e ' (down|exec|volume)( |$)' -e '--volumes' -e ' -v( |$)' -e ' run .* postgres( |$)' -e 'psql|pg_'
 }
 
 # Sucesso.
 install
 if ! run; then
   fail "sucesso: falhou: $(cat "$work/err")"
-elif [ "$(grep '^BACKOFFICE_TAG=' "$ORAKEL_DIR/.env")" != "BACKOFFICE_TAG=$sha" ]; then
-  fail "sucesso: BACKOFFICE_TAG não foi gravado"
-elif [ "$(grep -vc '^BACKOFFICE_TAG=' "$ORAKEL_DIR/.env")" != 2 ]; then
-  fail "sucesso: as outras linhas do .env mudaram"
+elif ! cmp -s "$ORAKEL_DIR/.env" "$work/env.new"; then
+  fail "sucesso: o .env não é o production.env decifrado com BACKOFFICE_TAG=$sha: $(cat "$ORAKEL_DIR/.env")"
 elif [ -z "$(find "$ORAKEL_DIR/.env" -perm 600)" ]; then
-  fail "sucesso: o .env perdeu o modo 600"
-elif ! grep -q -- "--project-name orakel --project-directory $ORAKEL_DIR --file $release/compose.yaml --profile production up --detach --wait --wait-timeout 80 backoffice-migrate backoffice-web backoffice-worker cloudflared postgres$" "$FAKE_LOG"; then
+  fail "sucesso: o .env não tem o modo 600"
+elif ! grep -qx -- "run --rm -v $ORAKEL_DIR/age.key:/age.key:ro -e SOPS_AGE_KEY_FILE=/age.key -v $release/production.env:/production.env:ro $sops_image decrypt --input-type dotenv --output-type dotenv /production.env" "$FAKE_LOG"; then
+  fail "sucesso: sem a decifragem com a imagem presa e a chave só para leitura: $(cat "$FAKE_LOG")"
+elif [ "$(line_of '^run ')" -gt "$(line_of ' config ')" ]; then
+  fail "sucesso: o compose validou antes da decifragem: $(cat "$FAKE_LOG")"
+elif problem="$(checked_candidate)" && [ -n "$problem" ]; then
+  fail "sucesso: conferência fora do candidato: $problem"
+elif [ "$(line_of ' up ')" -lt "$(grep -n 'check-env' "$FAKE_LOG" | tail -n 1 | cut -d: -f1)" ] ||
+  ! cmp -s "$FAKE_LOG.root.$(line_of ' up ')" "$work/env.new"; then
+  fail "sucesso: o up não veio depois da troca do .env"
+elif ! grep -q -- "--project-name orakel --project-directory $ORAKEL_DIR --env-file $ORAKEL_DIR/.env --file $release/compose.yaml --profile production up --detach --wait --wait-timeout 80 backoffice-migrate backoffice-web backoffice-worker cloudflared postgres$" "$FAKE_LOG"; then
   fail "sucesso: up sem os serviços instalados: $(cat "$FAKE_LOG")"
 elif [ "$(grep -c ' up ' "$FAKE_LOG")" != 1 ]; then
   fail "sucesso: sem build-runner, mais de um up: $(cat "$FAKE_LOG")"
@@ -111,7 +168,7 @@ elif [ "$(cat "$ORAKEL_DIR/compose.yaml")" != '# compose da versão nova' ]; the
 elif [ -n "$(find "$ORAKEL_DIR" -maxdepth 1 -name '*.tmp.*')" ]; then
   fail "sucesso: sobraram arquivos temporários"
 else
-  ok "sucesso: tag gravada, up dos serviços instalados e compose da raiz atualizado"
+  ok "sucesso: .env gerado do production.env, up dos serviços instalados e compose da raiz atualizado"
 fi
 teardown
 
@@ -165,7 +222,7 @@ elif ! untouched; then
   fail "variável ausente: trocou o .env, o compose.yaml da raiz ou subiu serviços"
 elif ! grep -q -- '- NOVA_BACKOFFICE_WEB: obrigatória' "$work/err" || ! grep -q 'barrada: .*backoffice-web' "$work/err"; then
   fail "variável ausente: sem o nome da variável ou do serviço: $(cat "$work/err")"
-elif grep -q -e valor-secreto -e "$old" "$work/err" "$work/out"; then
+elif grep -q -e valor-secreto -e nova -e "$old" "$work/err" "$work/out"; then
   fail "variável ausente: a saída mostra valores do .env"
 elif [ "$(grep -c ' run ' "$FAKE_LOG")" != 3 ]; then
   fail "variável ausente: conferências repetidas ou faltando: $(cat "$FAKE_LOG")"
@@ -203,6 +260,32 @@ else
 fi
 teardown
 
+# Sem production.env na versão, sem a chave ou com a decifragem falhando: barrada (3), sem compose
+# e nada trocado.
+for case in arquivo chave sops; do
+  install
+  case "$case" in
+    arquivo) rm "$release/production.env" ;;
+    chave) rm "$ORAKEL_DIR/age.key" ;;
+    sops) FAKE_SOPS_RC=128 ;;
+  esac
+  run_code
+  if [ "$code" != 3 ]; then
+    fail "decifragem ($case): código $code, esperado 3: $(cat "$work/err")"
+  elif ! untouched; then
+    fail "decifragem ($case): trocou o .env, o compose.yaml da raiz ou subiu serviços"
+  elif grep -q '^compose ' "$FAKE_LOG"; then
+    fail "decifragem ($case): chamou o compose: $(cat "$FAKE_LOG")"
+  elif ! grep -q 'barrada: .*production.env\|barrada: .*age.key' "$work/err"; then
+    fail "decifragem ($case): sem a mensagem: $(cat "$work/err")"
+  elif [ "$case" != sops ] && grep -q '^run ' "$FAKE_LOG"; then
+    fail "decifragem ($case): rodou o sops sem o arquivo ou a chave"
+  else
+    ok "decifragem ($case): barrada sem tocar em nada"
+  fi
+  teardown
+done
+
 # Compose inválido: barrada (3), nada muda e nada sobe.
 install
 FAKE_CONFIG_RC=1
@@ -230,7 +313,7 @@ else
 fi
 teardown
 
-# Sonda que falha: revertida, pela tag e pelo compose.yaml da raiz anteriores, sem janela.
+# Sonda que falha: revertida, pelo .env e pelo compose.yaml da raiz anteriores, sem janela.
 install
 FAKE_PROBE_RC=1
 run_code
@@ -338,5 +421,9 @@ teardown
 install
 if sh "$release/deploy/deploy.sh" "nao-e-sha" >/dev/null 2>&1; then fail "SHA inválido: aceito"; else ok "SHA inválido: recusado"; fi
 teardown
+
+if [ "$failures" = 0 ]; then
+  ok "sentinela e temporários: $runs execuções (no ar, barrada, revertida e falha) sem o valor na saída e sem temporário"
+fi
 
 finish

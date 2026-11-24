@@ -3,13 +3,17 @@
 # releases/<sha>/ extraída da imagem backoffice:<sha>: este script e o compose.yaml ao lado dele
 # são sempre do mesmo commit da imagem.
 #
-# 1. Valida o compose, baixa as imagens e confere o ambiente com BACKOFFICE_TAG=<sha> só no
-#    ambiente: uma falha aqui deixa o .env, o compose.yaml da raiz e os serviços como estavam. A
-#    conferência roda o entrypoint check-env da imagem nova (`compose run --rm --no-deps`) para
-#    cada serviço instalado que usa a imagem backoffice, com o .env real, e lista só os nomes das
+# 1. Gera o .env candidato (ADR 0031): decifra o production.env da versão com a imagem oficial do
+#    sops, presa por digest, e a chave $ORAKEL_DIR/age.key montada só para leitura, num temporário
+#    600 ao lado do .env, e acrescenta BACKOFFICE_TAG=<sha>. Nenhum valor decifrado vai para a
+#    saída.
+# 2. Com o candidato (`--env-file`), valida o compose, baixa as imagens e confere o ambiente: uma
+#    falha aqui, ou na decifragem, deixa o .env, o compose.yaml da raiz e os serviços como
+#    estavam. A conferência roda o entrypoint check-env da imagem nova (`compose run --rm
+#    --no-deps`) para cada serviço instalado que usa a imagem backoffice e lista só os nomes das
 #    variáveis que faltam, nunca os valores.
-# 2. Grava BACKOFFICE_TAG=<sha> no .env e sobe os serviços já instalados com `up -d --wait`, em
-#    duas fases, para o Backoffice não esperar o build de site em andamento:
+# 3. Guarda o .env atual e põe o candidato no lugar. Sobe os serviços já instalados com
+#    `up -d --wait`, em duas fases, para o Backoffice não esperar o build de site em andamento:
 #    a. tudo menos o build-runner e o docker-socket-proxy, com prazo (WAIT_TIMEOUT_S): o
 #       build-runner antigo segue no build (as migrações são só aditivas, e ele convive com o banco
 #       já migrado);
@@ -21,11 +25,11 @@
 #      processamento em segundo plano funciona, em até PROBE_TIMEOUT_S;
 #    - por WINDOW_S, nenhum container do projeto reinicia ou sai (o backoffice-migrate é one-shot
 #      e sai por desenho) e quem tem healthcheck, como o backoffice-web, segue healthy.
-# 3. Com sucesso, o compose.yaml da versão vira o da raiz, para os comandos manuais do runbook.
+# 4. Com sucesso, o compose.yaml da versão vira o da raiz, para os comandos manuais do runbook.
 #
-# Volta automática: uma falha na fase a, na sonda, na janela ou na fase b devolve o BACKOFFICE_TAG
-# anterior ao .env e sobe as duas fases de novo com o compose.yaml da raiz, que até aqui é o da
-# versão anterior. A volta só roda `up`: nunca `down`, volume ou comando no banco, porque as
+# Volta automática: uma falha na fase a, na sonda, na janela ou na fase b devolve o .env anterior
+# inteiro (valores e BACKOFFICE_TAG) e sobe as duas fases de novo com o compose.yaml da raiz, que
+# até aqui é o da versão anterior. A volta só roda `up`: nunca `down`, volume ou comando no banco, porque as
 # migrações são só aditivas e os dados ficam. A versão revertida não é tentada de novo.
 #
 # Sobem só os serviços que já têm container no projeto `orakel`: o que a instalação (seção 10 do
@@ -35,7 +39,8 @@
 # Códigos de saída (lidos pelo deploy.yml):
 #   0  a versão está no ar
 #   1  outra falha (chamada errada, imagem que não baixa, volta que também falha...)
-#   3  barrada: o compose ou o ambiente da versão não fecham com o .env; nada foi trocado
+#   3  barrada: o production.env da versão não decifra (arquivo, chave ou sops), ou o compose ou o
+#      ambiente da versão não fecham com ele; nada foi trocado
 #   4  revertida: a versão subiu, não ficou saudável e a anterior voltou
 # Sempre com a mensagem na saída de erro.
 set -eu
@@ -48,6 +53,9 @@ WAIT_TIMEOUT_S=80
 # O probe.ts para sozinho em 55 s (PROBE_TIMEOUT_MS), com folga para a partida do container.
 PROBE_TIMEOUT_S=60
 WINDOW_S=60
+
+# Imagem oficial do sops (runbook, 9.8), presa por tag de minor + digest.
+SOPS_IMAGE=ghcr.io/getsops/sops:v3.13.3@sha256:857f5a151ac0b2bfc55c1e4e5581d66fb8e268e4d106b38e74191f3bac9d58ea
 
 EXIT_FAILED=1
 EXIT_BARRED=3
@@ -76,22 +84,50 @@ env_file="$ORAKEL_DIR/.env"
 [ -f "$env_file" ] || die "$env_file ausente (seção 9 do runbook)"
 grep -q '^BACKOFFICE_TAG=' "$env_file" || die "BACKOFFICE_TAG ausente em $env_file (seção 9 do runbook)"
 
+encrypted="$release/production.env"
+age_key="$ORAKEL_DIR/age.key"
+previous="$(sed -n 's/^BACKOFFICE_TAG=//p' "$env_file" | head -n 1)"
+root_compose="$ORAKEL_DIR/compose.yaml"
+# Temporários ao lado do .env (o mv é atômico no mesmo sistema de arquivos), apagados em qualquer
+# saída: o candidato e o .env anterior guardado têm valores em claro.
+candidate="$env_file.tmp.$$"
+saved_env="$env_file.prev.tmp.$$"
+tmp_compose="$root_compose.tmp.$$"
+trap 'rm -f "$candidate" "$saved_env" "$tmp_compose"' EXIT
+trap 'exit "$EXIT_FAILED"' HUP INT TERM
+
+# O .env que o compose usa: o candidato até a troca, depois o da raiz.
+active_env="$candidate"
+
 # compose_in <arquivo> <args>: o compose do projeto com o arquivo de uma versão; compose usa o da
 # versão nova.
 compose_in() {
   file="$1"
   shift
   docker compose --project-name orakel --project-directory "$ORAKEL_DIR" \
-    --file "$file" --profile production "$@"
+    --env-file "$active_env" --file "$file" --profile production "$@"
 }
 
 compose() {
   compose_in "$compose_file" "$@"
 }
 
+[ -f "$encrypted" ] || bar "production.env ausente em $sha (seção 9 do runbook)"
+[ -f "$age_key" ] || bar "$age_key ausente (seção 9.3 do runbook)"
+echo "deploy: decifrando o production.env de $sha"
+# Só a saída de erro do sops chega ao log; os valores vão direto para o candidato.
+(umask 077 && docker run --rm \
+  -v "$age_key:/age.key:ro" -e SOPS_AGE_KEY_FILE=/age.key \
+  -v "$encrypted:/production.env:ro" \
+  "$SOPS_IMAGE" decrypt --input-type dotenv --output-type dotenv /production.env >"$candidate") ||
+  bar "não consegui decifrar o production.env de $sha com $age_key (veja a mensagem acima)"
+# A última linha decifrada pode vir sem quebra de linha.
+[ -z "$(tail -c 1 "$candidate")" ] || echo >>"$candidate"
+echo "BACKOFFICE_TAG=$sha" >>"$candidate"
+
 echo "deploy: validando o compose de $sha"
-BACKOFFICE_TAG="$sha" compose config --quiet ||
-  bar "compose inválido com o .env atual (variável nova faltando? veja a mensagem acima)"
+compose config --quiet ||
+  bar "compose inválido com o production.env de $sha (variável nova faltando? veja a mensagem acima)"
 
 services="$(compose ps --all --format '{{.Service}}' | LC_ALL=C sort -u)"
 [ -n "$services" ] || die "projeto orakel sem serviços instalados; faça a subida da seção 10 do runbook"
@@ -99,7 +135,7 @@ echo "deploy: serviços: $(echo "$services" | tr '\n' ' ')"
 
 echo "deploy: baixando as imagens"
 # shellcheck disable=SC2086 # um serviço por palavra, nomes do compose sem espaço
-BACKOFFICE_TAG="$sha" compose pull --quiet $services || die "não consegui baixar as imagens de $sha"
+compose pull --quiet $services || die "não consegui baixar as imagens de $sha"
 
 # Conferência do ambiente: todos os serviços antes de barrar, para um deploy mostrar tudo o que
 # falta. O check-env sai 1 com o ambiente inválido (a lista vai direto para a saída de erro);
@@ -109,7 +145,7 @@ invalid=""
 for service in $checks; do
   echo "deploy: conferindo o ambiente de $service"
   rc=0
-  BACKOFFICE_TAG="$sha" compose run --rm --no-deps --no-TTY "$service" \
+  compose run --rm --no-deps --no-TTY "$service" \
     node src/bin/check-env.ts "$service" || rc=$?
   case "$rc" in
     0) ;;
@@ -118,21 +154,12 @@ for service in $checks; do
   esac
 done
 [ -z "$invalid" ] ||
-  bar "o .env não atende ao ambiente de$invalid em $sha (variáveis listadas acima); acrescente-as e faça um novo deploy"
+  bar "o production.env de $sha não atende ao ambiente de$invalid (variáveis listadas acima); acrescente-as e faça um novo deploy"
 
-previous="$(sed -n 's/^BACKOFFICE_TAG=//p' "$env_file" | head -n 1)"
-root_compose="$ORAKEL_DIR/compose.yaml"
-tmp_env="$env_file.tmp.$$"
-tmp_compose="$root_compose.tmp.$$"
-trap 'rm -f "$tmp_env" "$tmp_compose"' EXIT
-
-write_tag() {
-  (umask 077 && sed "s/^BACKOFFICE_TAG=.*/BACKOFFICE_TAG=$1/" "$env_file" >"$tmp_env")
-  mv "$tmp_env" "$env_file"
-  echo "deploy: BACKOFFICE_TAG=$1 gravado em $env_file"
-}
-
-write_tag "$sha"
+(umask 077 && cp "$env_file" "$saved_env")
+mv "$candidate" "$env_file"
+active_env="$env_file"
+echo "deploy: $env_file gerado para $sha"
 
 # Fase b: os serviços que esperam o build; fase a: o resto.
 builds="$(echo "$services" | grep -x -e build-runner -e docker-socket-proxy || true)"
@@ -158,7 +185,8 @@ revert() {
   [ -f "$root_compose" ] ||
     die "$sha não ficou saudável ($reason) e $root_compose da versão anterior está ausente; siga o runbook"
   echo "deploy: voltando a $previous com $root_compose"
-  write_tag "$previous"
+  mv "$saved_env" "$env_file"
+  echo "deploy: $env_file anterior restaurado"
   if ! up "$root_compose" "$backoffice" "--wait-timeout $WAIT_TIMEOUT_S" ||
     ! up "$root_compose" "$builds" "--wait-timeout $WAIT_TIMEOUT_S"; then
     die "$sha não ficou saudável ($reason) e a volta a $previous também falhou; veja docker compose ps -a e siga o runbook"
