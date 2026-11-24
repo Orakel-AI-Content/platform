@@ -112,8 +112,10 @@ describe('checkEnv: ambiente de cada serviço com os schemas do boot', () => {
 describe('check-env.ts como entrypoint', () => {
   const script = fileURLToPath(new URL('./check-env.ts', import.meta.url));
   const run = (args: string[], env: Record<string, string | undefined>) => {
+    // Só o PATH do ambiente do Vitest: o resto vem da fixture.
+    const childEnv: Record<string, string | undefined> = { PATH: process.env.PATH, ...env };
     const result = spawnSync(process.execPath, [script, ...args], {
-      env: { PATH: process.env.PATH, ...env },
+      env: childEnv as NodeJS.ProcessEnv,
       encoding: 'utf8',
     });
     return { status: result.status, output: result.stdout + result.stderr };
