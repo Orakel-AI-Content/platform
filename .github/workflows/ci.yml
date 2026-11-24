@@ -165,14 +165,15 @@ jobs:
         working-directory: apps/backoffice
         run: |
           nproc
+          pnpm turbo run build --filter=@orakel/backoffice^...
           cp ../../.github/measure-956/vitest.exp.config.ts .
-          for v in "padrao::" "forks-2:forks:2" "threads-2:threads:2" "forks-3:forks:3" "threads-3:threads:3" "threads-4:threads:4"; do
+          for v in "padrao::" "forks-2:forks:2" "threads-2:threads:2" "threads-3:threads:3" "threads-4:threads:4"; do
             IFS=: read -r name pool workers <<< "$v"
             echo "::group::$name"
             X_POOL="$pool" X_WORKERS="$workers" pnpm vitest run --config vitest.exp.config.ts \
-              --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/$name.json" 2>&1 | tail -8 | tee "$RUNNER_TEMP/$name.txt" || true
+              --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/$name.json" 2>&1 | tail -15 | tee "$RUNNER_TEMP/$name.txt" || true
             echo "::endgroup::"
-            { echo "## $name"; echo '```'; grep -E 'Duration|Test Files|Tests ' "$RUNNER_TEMP/$name.txt"; echo '```'; node ../../.github/measure-956/report.mjs "$RUNNER_TEMP/$name.json" "$name"; } >> "$GITHUB_STEP_SUMMARY"
+            { echo "## $name"; echo '```'; grep -E 'Duration|Test Files|Tests ' "$RUNNER_TEMP/$name.txt"; echo '```'; node ../../.github/measure-956/report.mjs "$RUNNER_TEMP/$name.json" "$name"; } | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
   contract:
