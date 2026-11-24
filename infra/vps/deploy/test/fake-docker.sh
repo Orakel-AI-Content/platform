@@ -1,7 +1,8 @@
 #!/bin/sh
 # `docker` falso dos testes do deploy: grava cada chamada em FAKE_LOG e simula só o que o
 # bootstrap.sh e o deploy.sh usam. `cp` copia de FAKE_IMAGE (o conteúdo da imagem); `compose`
-# lê FAKE_SERVICES (saída do ps), FAKE_CONFIG_RC e FAKE_UP_RC.
+# lê FAKE_SERVICES (saída do ps), FAKE_CONFIG_RC, FAKE_UP_RC e, no `run` do check-env,
+# FAKE_CHECK_FAIL (serviços com o ambiente inválido) e FAKE_CHECK_RC (código deles, padrão 1).
 set -eu
 echo "$*" >>"$FAKE_LOG"
 case "$1" in
@@ -24,6 +25,18 @@ case "$1" in
           exit 0
           ;;
         pull) exit 0 ;;
+        run)
+          # compose ... run --rm --no-deps --no-TTY <serviço> node src/bin/check-env.ts <serviço>
+          for service in "$@"; do :; done
+          case " ${FAKE_CHECK_FAIL:-} " in
+            *" $service "*)
+              printf 'Variáveis de %s inválidas ou ausentes:\n- NOVA_%s: obrigatória\n' \
+                "$service" "$(echo "$service" | tr 'a-z-' 'A-Z_')" >&2
+              exit "${FAKE_CHECK_RC:-1}"
+              ;;
+          esac
+          exit 0
+          ;;
         up) exit "${FAKE_UP_RC:-0}" ;;
       esac
     done
