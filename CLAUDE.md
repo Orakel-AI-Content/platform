@@ -60,6 +60,37 @@ Previstas (gere com `/scaffold` no caminho da unidade):
   (ADR 0029).
 - Até o go-live, nenhuma funcionalidade nova entra no ambiente local (ADR 0029).
 
+## Produção e deploy
+
+Todo merge na `main` que muda o Backoffice ou `infra/vps/**` vai sozinho para produção
+(`docs/guides/deploy.md`). O Claude Code faz o que não exige segredo, painel ou a VPS.
+
+Pode fazer sem pedir:
+
+- acompanhar runs do `Images` e do `Deploy` (`gh run list|view|watch`) e ler o log de uma falha;
+- dizer por que uma versão foi barrada ou revertida e propor a correção;
+- criar uma variável de ambiente no código: `apps/backoffice/src/env.ts`, `infra/vps/compose.yaml`,
+  `.env.example`, `infra/vps/deploy/rehearse.env` (se for `:?`) e a tabela 9.6 do `vps-setup.md`;
+- listar os nomes das variáveis do `infra/vps/production.env` e apontar as vazias, sem decifrar;
+- abrir PR, inclusive o que reverte um commit.
+
+Só quando o dono pedir, nesta conversa: `gh pr merge` na `main`, `gh run rerun` de um deploy e
+`gh workflow disable|enable deploy.yml`.
+
+Nunca faz, é sempre do dono:
+
+- escrever, trocar ou decifrar valor do `infra/vps/production.env` (`sops`), ou ler o `.env` da VPS;
+- criar ou rotacionar token, chave ou senha em painel (Cloudflare, GitHub, Anthropic, Hostinger);
+- rodar comando na VPS (`ssh orakel-vps`, `sudo`, rollback de emergência);
+- mexer nos secrets do GitHub ou em chave privada (deploy, age, SSH);
+- pedir, repetir ou gravar um valor secreto no chat, em issue, PR ou commit. Se um aparecer, avise
+  que ele deve ser trocado.
+
+Quando o passo é do dono, pare e entregue quatro coisas: o que fazer, onde (máquina dele, VPS ou
+qual painel), o comando ou o caminho de menu pronto, e como conferir que deu certo. Não siga
+adiante supondo que o passo foi feito: confira pelo que é visível (run, nomes das variáveis,
+`gh secret list`) ou pergunte.
+
 ## Workflow orakel
 
 Repositório de planejamento: `Orakel-AI-Content/workspace`
@@ -77,8 +108,8 @@ relevantes e leia-os primeiro.
 - `docs/design/accessibility.md` – meta WCAG 2.2 AA
 - `docs/domain/glossary.md` – termos do domínio
 - `docs/guides/local-setup.md` – ambiente local
-- `docs/guides/vps-setup.md` – instalação do Backoffice de produção na VPS Hostinger, configurada pelo Easypanel, com a criação de cada recurso (VPS, Easypanel, Tunnel, Access, R2 e tokens)
-- `docs/guides/deploy.md` – deploy do Backoffice no dia a dia: publicar, mudar um valor de produção, versão barrada ou revertida, voltar a uma versão anterior
+- `docs/guides/deploy.md` – operação do deploy do Backoffice: quem faz o quê, publicar, mudar ou criar variável de ambiente, versão barrada ou revertida, rollback e recuperação
+- `docs/guides/vps-setup.md` – instalação do Backoffice na VPS Hostinger, feita uma vez pelo dono: VPS, Easypanel, Tunnel, Access, R2, tokens, valores cifrados e deploy automático
 - `docs/guides/claude-code.md` – como o repositório usa o Claude Code
 - `docs/decisions/` – por que as escolhas foram feitas
 - `docs/project-spec.yaml` – todas as decisões e as unidades previstas

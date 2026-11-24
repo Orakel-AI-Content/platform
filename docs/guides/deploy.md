@@ -1,148 +1,272 @@
-# Deploy do Backoffice no dia a dia
+# Deploy do Backoffice: operação
 
-Consulte para publicar uma versão, mudar um valor de produção, entender um deploy que falhou ou
-voltar a uma versão anterior. A instalação da VPS e do deploy automático (chave de deploy,
-bootstrap, secrets e chaves age) é feita uma vez e está no [`vps-setup.md`](vps-setup.md),
-seções 9 e 13. As decisões estão nos ADRs 0030 (deploy por push) e 0031 (valores cifrados).
+Consulte para publicar uma versão, mudar ou criar uma variável de ambiente de produção, entender
+um deploy que falhou e voltar a uma versão anterior. A instalação da VPS e do deploy automático
+é feita uma vez e está no [`vps-setup.md`](vps-setup.md). As decisões estão nos ADRs 0030
+(deploy por push) e 0031 (valores cifrados).
 
 Nos comandos, `<platform>` é a pasta do checkout deste repositório e `<sha>` é o SHA completo de
-um commit (40 caracteres).
+um commit (40 caracteres). Todos rodam **na sua máquina**, salvo quando o texto diz **na VPS**.
+
+## Quem faz o quê
+
+O Claude Code faz tudo o que não exige um segredo, um painel ou a VPS. O resto é do dono.
+
+| Tarefa                                                            | Quem        |
+| ----------------------------------------------------------------- | ----------- |
+| Abrir PR, corrigir código, compose e documentação                 | Claude Code |
+| Acompanhar um run e ler o log de um deploy que falhou             | Claude Code |
+| Dizer por que uma versão foi barrada ou revertida                 | Claude Code |
+| Criar uma variável nova no código (`env.ts`, compose, exemplos)   | Claude Code |
+| Listar os nomes das variáveis do arquivo cifrado e achar a vazia  | Claude Code |
+| Abrir o PR que reverte um commit                                  | Claude Code |
+| Re-run de um deploy e pausa do workflow, quando o dono pedir      | Claude Code |
+| **Merge na `main`** (é o que dispara o deploy e define o aviso)   | **Dono**    |
+| **Escrever ou trocar um valor** no `infra/vps/production.env`     | **Dono**    |
+| **Criar ou rotacionar** token, chave ou senha em qualquer painel  | **Dono**    |
+| **Qualquer comando na VPS** (SSH, `sudo`, rollback de emergência) | **Dono**    |
+| **Secrets do GitHub** e chaves privadas (deploy, age, SSH)        | **Dono**    |
+
+Regras para as duas partes:
+
+- **Nenhum valor secreto passa por chat, issue, PR ou commit.** Um valor que apareceu num desses
+  lugares é tratado como vazado: o dono o troca no painel de origem.
+- **O Claude Code não decifra o arquivo cifrado** nem lê o `.env` da VPS. Ele trabalha com os
+  nomes das variáveis, que ficam em claro.
+- **Quando um passo é do dono, o Claude Code para e entrega** o que fazer, onde, o comando
+  pronto e como conferir o resultado. Ele não segue adiante supondo que o passo foi feito.
 
 ## Como funciona
 
 1. Um merge na `main` que altera o Backoffice ou `infra/vps/**` dispara o workflow `Images`, que
-   publica as imagens com a tag do commit.
+   publica as imagens com a tag do commit (cerca de 4 minutos).
 2. Quando o `Images` termina com sucesso, o workflow `Deploy` roda sozinho:
    - o job `Ensaiar o perfil production` sobe o compose do commit no runner, com valores falsos;
    - o job `Implantar na VPS` entra por SSH com a chave de deploy e envia só o SHA.
 3. Na VPS, o `orakel-deploy` baixa a imagem do SHA e extrai dela o `compose.yaml`, o
-   `deploy.sh` e o `production.env` cifrado. O `deploy.sh` decifra os valores, confere o
-   ambiente, troca a versão, confere a saúde e, se algo falhar depois da troca, volta sozinho à
-   versão anterior.
+   `deploy.sh` e o `production.env` cifrado. O `deploy.sh`:
+   - decifra os valores e confere o ambiente de cada serviço, antes de trocar qualquer coisa;
+   - troca a versão e roda as migrações;
+   - confere a saúde (sonda do processamento em segundo plano e 60 s de observação);
+   - volta sozinho à versão anterior se algo falhar depois da troca.
 
-Merge só de documentação não gera imagem, então não gera deploy nem aviso.
+Só gera deploy o merge que muda o que vai para a imagem: `apps/backoffice/**`, `packages/**`,
+`tooling/**`, `docker/**`, `infra/vps/**`, `infra/site/**`, `infra/modules/**` ou as dependências
+(`pnpm-lock.yaml`, `pnpm-workspace.yaml`). Merge só de documentação ou de workflow do CI não gera
+imagem, deploy nem aviso.
 
 ## Publicar uma versão
 
-Faça o merge do PR na `main`. Não há mais nenhum passo. O aviso do GitHub chega quando o run do
-`Deploy` termina (`vps-setup.md`, 13.5).
+1. Faça o merge do PR na `main`. Não há mais nenhum passo.
+2. O aviso do GitHub chega quando o run do `Deploy` termina.
 
-Para acompanhar pelo terminal:
+Sem build de site em andamento, a versão está no ar em até 15 minutos depois do merge. Para
+acompanhar pelo terminal:
 
 ```sh
-gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --limit 3 \
-  --json headSha,status,conclusion,url
+gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --limit 3
 gh run watch <id-do-run> --repo Orakel-AI-Content/platform
 ```
 
-O `Deploy` começa cerca de 4 minutos depois do merge, quando o `Images` termina. Sem build de
-site em andamento, a versão está no ar em até 15 minutos.
-
 ## Ler o resultado
 
-O resumo do run (bloco **Deploy do Backoffice**, na página do run) traz a versão e um destes
-resultados:
+O resumo do run (bloco **Deploy do Backoffice**, na página do run) traz a versão implantada e
+um destes resultados:
 
-| Resultado                           | Run      | Produção                                | O que fazer                     |
-| ----------------------------------- | -------- | --------------------------------------- | ------------------------------- |
-| `no ar`                             | verde    | Versão nova no ar                       | Nada                            |
-| `barrada no ensaio ...`             | vermelho | Versão anterior no ar, nada foi trocado | [Barrada](#versão-barrada)      |
-| `barrada: nada foi trocado na VPS`  | vermelho | Versão anterior no ar, nada foi trocado | [Barrada](#versão-barrada)      |
-| `revertida: ... a anterior voltou`  | vermelho | Versão anterior de volta, sem ação sua  | [Revertida](#versão-revertida)  |
-| `falhou (...)`, `não executado ...` | vermelho | Depende da mensagem                     | [Outras falhas](#outras-falhas) |
+| Resultado                           | Run      | Produção                                | O que fazer                           |
+| ----------------------------------- | -------- | --------------------------------------- | ------------------------------------- |
+| `no ar`                             | verde    | Versão nova no ar                       | Nada                                  |
+| `barrada no ensaio ...`             | vermelho | Versão anterior no ar, nada foi trocado | [Versão barrada](#versão-barrada)     |
+| `barrada: nada foi trocado na VPS`  | vermelho | Versão anterior no ar, nada foi trocado | [Versão barrada](#versão-barrada)     |
+| `revertida: ... a anterior voltou`  | vermelho | Versão anterior de volta, sem ação sua  | [Versão revertida](#versão-revertida) |
+| `falhou (...)`, `não executado ...` | vermelho | Depende da mensagem                     | [Outras falhas](#outras-falhas)       |
 
-O log completo do run que falhou:
+A versão implantada é a do resumo e a das linhas `deploy:` do log. O `headSha` que o
+`gh run list` mostra é o topo da `main` quando o run começou, e pode ser um commit mais novo.
+
+O log do run que falhou:
 
 ```sh
 gh run view <id-do-run> --repo Orakel-AI-Content/platform --log-failed
 ```
 
-Para saber qual versão está no ar:
+A versão que está no ar e o estado dos serviços:
 
 ```sh
-ssh orakel-vps "grep '^BACKOFFICE_TAG=' /opt/orakel/.env && docker compose -f /opt/orakel/compose.yaml --profile production ps -a"
+ssh orakel-vps "grep '^BACKOFFICE_TAG=' /opt/orakel/.env"
+ssh orakel-vps 'cd /opt/orakel && docker compose --profile production ps -a'
 ```
 
-## Mudar um valor de produção
+## Variáveis de ambiente
 
-Acrescentar, alterar ou remover uma variável ou um segredo não usa SSH. É um commit do arquivo
-cifrado na `main`, que vira um deploy comum. A chave age do dono precisa estar em
-`SOPS_AGE_KEY_FILE` (`vps-setup.md`, 9.2).
+Os valores de produção moram só no `infra/vps/production.env`, cifrado. O `/opt/orakel/.env` da
+VPS é gerado a cada deploy e nunca é editado.
+
+Três regras valem para toda edição do arquivo:
+
+- **Abra sempre pelo `sops`**, da raiz do checkout. Dentro do editor os valores aparecem em
+  claro, e o `sops` cifra ao salvar. Editado por outro editor, o arquivo fica com o valor em
+  claro e deixa de decifrar no deploy.
+- **Confira antes do commit** que a linha ficou cifrada (comando abaixo).
+- **Na mensagem do commit, cite só o nome** da variável, nunca o valor.
+
+Para conferir o arquivo sem decifrar nada:
 
 ```sh
-cd <platform>
-git switch main && git pull --ff-only origin main
-EDITOR=nano sops infra/vps/production.env    # edite, salve e feche
-git diff --stat infra/vps/production.env
-git commit -m 'chore(infra): <o que mudou, sem o valor>' infra/vps/production.env
-git push origin main
+# nomes de todas as variáveis
+cut -d= -f1 infra/vps/production.env | grep -v -e '^#' -e '^sops_'
+
+# variáveis vazias ou em claro (não pode haver nenhuma em claro)
+grep -v -e '^#' -e '^sops_' -e 'ENC\[' infra/vps/production.env | cut -d= -f1
 ```
 
-- O diff mostra quais variáveis mudaram, nunca os valores. Na mensagem do commit, cite só o nome.
-- Nunca edite o `/opt/orakel/.env` da VPS: o próximo deploy o refaz a partir do arquivo cifrado.
-- Um valor que deixa o Backoffice doente é desfeito pela volta automática. Corrija com outro
-  commit do arquivo.
+### Mudar um valor que já existe
 
-Para listar as variáveis sem mostrar os valores:
+Quem faz: o dono. Não usa SSH.
 
-```sh
-sops decrypt infra/vps/production.env | cut -d= -f1
-```
+1. Se o valor vem de um painel (Cloudflare, R2, Anthropic), crie ou rotacione-o lá primeiro.
+2. Abra o arquivo, troque o valor, salve e feche:
+
+   ```sh
+   cd <platform>
+   git switch main && git pull --ff-only origin main
+   EDITOR=nano sops infra/vps/production.env
+   ```
+
+3. Confira que a linha ficou cifrada. Precisa mostrar `=ENC[AES256_GCM,data:`:
+
+   ```sh
+   grep '^<NOME_DA_VARIAVEL>=' infra/vps/production.env | cut -c1-60
+   ```
+
+4. Faça o commit e o push:
+
+   ```sh
+   git diff --stat infra/vps/production.env
+   git commit -m 'chore(infra): troca o <NOME_DA_VARIAVEL>' infra/vps/production.env
+   git push origin main
+   ```
+
+O push vira um deploy comum. Um valor que deixa o Backoffice doente é desfeito pela volta
+automática: corrija com outro commit do arquivo.
+
+### Criar uma variável nova
+
+São duas partes: o código que passa a ler a variável (Claude Code, por PR) e o valor de
+produção (dono, pelo arquivo cifrado).
+
+**1. No código, num PR** (Claude Code):
+
+| Arquivo                                | O que entra                                                         |
+| -------------------------------------- | ------------------------------------------------------------------- |
+| `apps/backoffice/src/env.ts`           | A variável no schema Zod do serviço que a usa, com a validação      |
+| `infra/vps/compose.yaml`               | A linha em `environment` do serviço. Use `:?` só se for obrigatória |
+| `.env.example`                         | A variável, com comentário e um valor de exemplo, nunca o real      |
+| `infra/vps/deploy/rehearse.env`        | Um valor falso, só se a variável for `:?` no compose                |
+| `docs/guides/vps-setup.md`, tabela 9.6 | A linha da variável, com a origem do valor e a rotação              |
+| `apps/backoffice/src/bin/check-env.ts` | Só se um serviço passar a aplicar um schema novo                    |
+
+Nunca leia `process.env` fora do `env.ts` (`docs/conventions/coding.md`). O PR diz, na
+descrição, o nome da variável, de onde vem o valor e se ela é obrigatória.
+
+**2. O valor de produção** (dono), **antes do merge do PR**:
+
+1. Acrescente a linha `NOME=valor` no arquivo cifrado, pelo passo a passo de
+   [Mudar um valor que já existe](#mudar-um-valor-que-já-existe).
+2. Espere o deploy desse push terminar verde. Ele sobe o código atual, que ainda ignora a
+   variável nova.
+
+**3. O merge do PR** (dono). O deploy dele já encontra o valor.
+
+**E se o PR entrar antes do valor?** Nada quebra. Se a variável for obrigatória, a versão é
+barrada, a anterior segue no ar e o log nomeia a variável. Acrescente o valor e faça o push: o
+deploy desse push leva o código novo com o valor.
+
+### Remover uma variável
+
+1. Num PR, tire a variável do `env.ts`, do `compose.yaml`, do `.env.example`, do `rehearse.env`
+   e da tabela 9.6 do `vps-setup.md`. Faça o merge e espere o deploy verde.
+2. Só então apague a linha do arquivo cifrado, pelo `sops`, e faça o push.
+
+Na ordem inversa, a versão que ainda exige a variável seria barrada.
+
+### Rotacionar um segredo
+
+1. Gere o valor novo no painel de origem, com a mesma restrição de IP e o mesmo prazo
+   (`vps-setup.md`, seção 12).
+2. Troque o valor pelo passo a passo de
+   [Mudar um valor que já existe](#mudar-um-valor-que-já-existe).
+3. Depois do deploy verde, revogue o valor antigo no painel.
+4. Anote a data nova no gestor de senhas.
+
+Os quatro segredos internos (`POSTGRES_PASSWORD`, `EXPORT_BUILD_TOKEN`, `EXPORT_PREVIEW_TOKEN` e
+`GENERATOR_TOKEN`) são gerados com `openssl rand -hex 32`. Trocar o `POSTGRES_PASSWORD` exige
+também trocar a senha dentro do Postgres, na VPS, antes do push.
 
 ## Versão barrada
 
 A versão não chegou a subir. O `.env`, o `compose.yaml` e os serviços da VPS seguem como
 estavam. O motivo está no resumo do run.
 
-| Onde barrou                              | Causa                                                  | Como resolver                                                      |
-| ---------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
-| No ensaio (`rehearse:`)                  | O `infra/vps/compose.yaml` do commit não sobe          | Corrija o compose e faça um novo merge                             |
-| Na VPS, variável ausente ou inválida     | A versão pede algo que o arquivo cifrado não tem       | Acrescente ou corrija no arquivo cifrado e faça push               |
-| Na VPS, `production.env ausente`         | O commit é anterior ao arquivo cifrado                 | Implante um commit mais novo                                       |
-| Na VPS, `age.key ausente` ou não decifra | Chave da VPS fora do lugar ou arquivo sem a chave dela | Corrija a chave (`vps-setup.md`, 9.3 e 9.4) e use o Re-run ou push |
+| Onde barrou                              | Causa                                                  | Como resolver                                              | Quem               |
+| ---------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------- | ------------------ |
+| No ensaio (`rehearse:`)                  | O `infra/vps/compose.yaml` do commit não sobe          | Corrigir o compose e fazer um novo merge                   | Claude Code + dono |
+| Na VPS, variável ausente ou inválida     | A versão pede algo que o arquivo cifrado não tem       | Acrescentar ou corrigir o valor e fazer push               | Dono               |
+| Na VPS, `compose inválido ...`           | O compose usa uma variável que o arquivo não define    | Acrescentar o valor e fazer push                           | Dono               |
+| Na VPS, `production.env ausente`         | O commit é anterior ao arquivo cifrado                 | Implantar um commit mais novo                              | Dono               |
+| Na VPS, `age.key ausente` ou não decifra | Chave da VPS fora do lugar ou arquivo sem a chave dela | Corrigir a chave (`vps-setup.md`, 9.3 e 9.4) e usar Re-run | Dono               |
 
-O log lista o nome de cada variável com problema, nunca o valor. O push do arquivo cifrado gera
-uma versão nova, que leva o código barrado com o valor novo: não é preciso novo merge de código.
+O log lista o nome de cada variável com problema, nunca o valor. Uma variável vazia conta como
+ausente.
+
+O push do arquivo cifrado gera uma versão nova, que leva o código barrado com o valor novo. Não
+é preciso novo merge de código, e o Re-run não serve aqui: ele repetiria o mesmo commit.
 
 ## Versão revertida
 
 A versão subiu, não ficou saudável dentro do prazo, e a anterior voltou sozinha em até 5
 minutos. A volta devolve o `.env` anterior inteiro e sobe os serviços com o compose anterior. Os
-dados ficam, porque as migrações são só aditivas. O começo do motivo diz o que falhou:
+dados ficam, porque as migrações são só aditivas.
 
-| Motivo começa com | O que falhou                                                             |
-| ----------------- | ------------------------------------------------------------------------ |
-| `up:`             | Os serviços não ficaram prontos no prazo                                 |
-| `sonda:`          | O `backoffice-worker` não processou a tarefa de teste                    |
-| `reinício:`       | Um container reiniciou, saiu ou deixou de estar `healthy` na janela 60 s |
+O começo do motivo diz o que falhou:
+
+| Motivo começa com | O que falhou                                                                |
+| ----------------- | --------------------------------------------------------------------------- |
+| `up:`             | Os serviços não ficaram prontos no prazo                                    |
+| `sonda:`          | O `backoffice-worker` não processou a tarefa de teste                       |
+| `reinício:`       | Um container reiniciou, saiu ou deixou de estar `healthy` na janela de 60 s |
 
 A saída da versão que falhou está no log do run. O `docker compose logs` da VPS já mostra a
 anterior. Para resolver:
 
-- defeito no código ou no compose: corrija e faça um novo merge;
-- valor que passa na conferência mas não funciona (credencial recusada, por exemplo): corrija no
-  arquivo cifrado e faça push.
+- **defeito no código ou no compose:** corrija num PR e faça um novo merge;
+- **valor que passa na conferência mas não funciona** (credencial recusada, por exemplo):
+  corrija no arquivo cifrado e faça push.
 
 ## Tentar de novo
 
 O `Deploy` nunca repete sozinho. Uma versão barrada ou revertida só volta a ser tentada com um
 novo merge ou com o push do arquivo cifrado.
 
-O **Re-run** implanta de novo o mesmo SHA, com o arquivo cifrado daquele commit. Use só quando a
-causa estava fora do commit (login do GHCR vencido, chave age ausente, falha de rede) e só no
+O **Re-run** implanta de novo o mesmo SHA, com o arquivo cifrado daquele commit. Use só quando
+a causa estava fora do commit (login do GHCR vencido, chave age ausente, falha de rede) e só no
 run da versão mais recente:
 
 ```sh
 gh run rerun <id-do-run> --repo Orakel-AI-Content/platform --failed
 ```
 
-## Voltar a uma versão anterior
+Num run antigo, o Re-run implantaria uma versão que já foi substituída.
+
+## Rollback
 
 A volta automática cobre a versão que acabou de subir doente. Para desfazer uma versão que
 subiu saudável e só depois se mostrou errada, há dois caminhos.
 
-**Reverter o commit (caminho normal).** A versão corrigida passa pelo ensaio, pela conferência
-e pela volta automática, como qualquer outra:
+### Reverter o commit (caminho normal)
+
+A versão revertida passa pelo ensaio, pela conferência e pela volta automática, como qualquer
+outra. O Claude Code abre o PR, e o dono faz o merge:
 
 ```sh
 cd <platform>
@@ -153,17 +277,28 @@ git push -u origin revert-<assunto>
 gh pr create --fill
 ```
 
-Depois do merge do PR, o deploy é o de sempre.
+Depois do merge, o deploy é o de sempre.
 
-**Implantar um SHA antigo direto (emergência).** Quando não dá para esperar o PR, rode o
-bootstrap na VPS com o SHA da versão desejada. É o mesmo caminho do deploy, com as mesmas
-conferências:
+### Implantar um SHA antigo direto (emergência)
 
-```sh
-gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --status success \
-  --limit 5 --json headSha,createdAt
-ssh orakel-vps 'SSH_ORIGINAL_COMMAND=<sha> /usr/local/bin/orakel-deploy'
-```
+Quem faz: o dono, na VPS. Use quando não dá para esperar o PR. É o mesmo caminho do deploy, com
+as mesmas conferências.
+
+1. Escolha o SHA entre as versões que já subiram bem. Ele aparece no resumo de cada run verde:
+
+   ```sh
+   gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --status success --limit 5
+   gh run view <id-do-run> --repo Orakel-AI-Content/platform
+   ```
+
+2. Rode o bootstrap na VPS com esse SHA:
+
+   ```sh
+   ssh orakel-vps 'SSH_ORIGINAL_COMMAND=<sha> /usr/local/bin/orakel-deploy'
+   ```
+
+3. Reverta o commit ruim em seguida, pelo caminho normal. A `main` continua com ele, e o
+   próximo merge o implantaria de novo.
 
 Limites deste caminho:
 
@@ -171,20 +306,62 @@ Limites deste caminho:
   `infra/vps/production.env`. Um mais antigo é barrado com `production.env ausente`;
 - os valores voltam junto: a versão antiga sobe com o arquivo cifrado do próprio commit;
 - o banco não volta. O código antigo roda com o schema atual, o que as migrações só aditivas
-  garantem;
-- a `main` continua com o commit ruim. O próximo merge o implanta de novo, então reverta o
-  commit em seguida.
+  garantem.
 
 ## Outras falhas
 
-| Mensagem                                 | O que houve                                                | O que fazer                                         |
-| ---------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------- |
-| Falha no `ssh`, sem linha `deploy:`      | Secret errado, porta 22 fechada ou `known_hosts` diferente | `vps-setup.md`, 2.9 e 13.4                          |
-| `não consegui baixar ...`                | Login do GHCR vencido ou imagem inexistente                | Refaça o login (`vps-setup.md`, 7.2) e use o Re-run |
-| `... a volta a <sha> também falhou ...`  | A versão nova e a anterior não subiram                     | Recuperação manual (`vps-setup.md`, fim da 13.7)    |
-| `... não há versão anterior para voltar` | Não havia versão anterior registrada                       | Recuperação manual (`vps-setup.md`, fim da 13.7)    |
+O resumo diz `falhou (...)` ou `não executado (...)`. As mensagens do bootstrap e do
+`deploy.sh` começam com `deploy:`.
 
-A recuperação manual é o único caso em que a produção pode ficar fora do ar à espera de ação.
+| Mensagem                                 | O que houve                                                | O que fazer                                                 |
+| ---------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| Falha no `ssh`, sem linha `deploy:`      | Secret errado, porta 22 fechada ou `known_hosts` diferente | `vps-setup.md`, 2.9 e 13.4                                  |
+| `não consegui baixar ...`                | Login do GHCR vencido ou imagem inexistente                | Refazer o login (`vps-setup.md`, 7.2) e usar o Re-run       |
+| `... a volta a <sha> também falhou ...`  | A versão nova e a anterior não subiram                     | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
+| `... não há versão anterior para voltar` | Não havia versão anterior registrada                       | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
+| `... da versão anterior está ausente`    | Falta o `/opt/orakel/compose.yaml` da anterior             | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
+
+## Recuperação: quando a volta automática falha
+
+É o único caso em que a produção pode ficar fora do ar à espera de ação. Quem faz: o dono, na
+VPS.
+
+1. Descubra o SHA do último deploy que deu certo. É também o `<sha>` da mensagem
+   `a volta a <sha> também falhou`:
+
+   ```sh
+   gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --status success --limit 1
+   gh run view <id-do-run> --repo Orakel-AI-Content/platform
+   ```
+
+2. Rode o bootstrap com esse SHA:
+
+   ```sh
+   ssh orakel-vps 'SSH_ORIGINAL_COMMAND=<sha> /usr/local/bin/orakel-deploy'
+   ```
+
+3. Se o bootstrap não servir (ele próprio quebrado, ou a mensagem `anterior ao deploy
+automático`), troque a versão direto, **na VPS**. O `/opt/orakel/compose.yaml` continua o do
+   último deploy que deu certo, porque o `deploy.sh` só o troca no fim:
+
+   ```sh
+   cd /opt/orakel
+   sed -i 's/^BACKOFFICE_TAG=.*/BACKOFFICE_TAG=<sha>/' .env
+   docker compose --profile production config --quiet
+   docker compose --profile production up -d --wait \
+     postgres backoffice-migrate backoffice-web backoffice-worker cloudflared
+   docker compose ps -a
+   ```
+
+4. Se o `compose.yaml` também precisar voltar, envie o daquela versão:
+
+   ```sh
+   git -C <platform> show <sha>:infra/vps/compose.yaml > /tmp/compose.yaml
+   scp /tmp/compose.yaml orakel-vps:/opt/orakel/compose.yaml
+   ```
+
+Depois de recuperar, abra uma issue de Bug com o log do run: a volta automática não deveria
+falhar.
 
 ## Pausar o deploy automático
 
@@ -196,13 +373,14 @@ gh workflow enable deploy.yml --repo Orakel-AI-Content/platform
 ```
 
 Com o workflow desligado, as imagens seguem sendo publicadas. Ao religar, nada é implantado
-sozinho: a próxima versão entra no merge seguinte, ou com o bootstrap na VPS e o SHA da `main`.
+sozinho: a próxima versão entra no merge seguinte.
 
 ## Manutenção
 
-| Quando                                    | O que fazer                                                             |
-| ----------------------------------------- | ----------------------------------------------------------------------- |
-| O `infra/vps/deploy/bootstrap.sh` mudou   | Reinstale o bootstrap na VPS (`vps-setup.md`, 13.2)                     |
-| Rotação ou suspeita de vazamento da chave | Gere um par novo e troque o `authorized_keys` e o secret (13.1 a 13.4)  |
-| A VPS foi reinstalada                     | Refaça o `known_hosts` (13.4) e restaure a chave age da VPS (9.3)       |
-| Disco enchendo                            | Apague pastas antigas de `/opt/orakel/releases/` e use o Docker Cleanup |
+| Quando                                    | O que fazer                                                              | Quem |
+| ----------------------------------------- | ------------------------------------------------------------------------ | ---- |
+| O `infra/vps/deploy/bootstrap.sh` mudou   | Reinstalar o bootstrap na VPS (`vps-setup.md`, 13.2)                     | Dono |
+| Rotação ou suspeita de vazamento da chave | Gerar um par novo e trocar o `authorized_keys` e o secret (13.1 a 13.4)  | Dono |
+| O PAT do GHCR venceu                      | Refazer o login na VPS (`vps-setup.md`, 7.2)                             | Dono |
+| A VPS foi reinstalada                     | Refazer o `known_hosts` (13.4) e restaurar a chave age da VPS (9.3)      | Dono |
+| Disco enchendo                            | Apagar pastas antigas de `/opt/orakel/releases/` e usar o Docker Cleanup | Dono |
