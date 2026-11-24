@@ -50,7 +50,7 @@ caminho não bater, procure pelo nome em negrito.
 | Bucket `media-originals` e token R2        | Cloudflare R2                        | Originais das imagens                               | 6       |
 | PAT `read:packages`                        | GitHub                               | Baixar a imagem do Backoffice                       | 7       |
 | Chave da Anthropic                         | Console da Anthropic (workspace#126) | Geração com LLM                                     | 8       |
-| `.env` de produção                         | VPS                                  | Junta tudo acima                                    | 9       |
+| Valores de produção cifrados e chaves age  | Repositório e VPS                    | Juntam tudo acima, sem cópia à mão                  | 9       |
 | Chave de deploy e Environment `production` | VPS e GitHub                         | Deploy automático a cada merge                      | 13      |
 
 ## 1. Pré-requisitos
@@ -526,7 +526,7 @@ existing tokens**.
 
 Os buckets `media-<site>` nascem com a infra de cada site (`infra/modules/site/media.tf`).
 Quando o primeiro existir, inclua-o neste token, ou crie outro com os dois buckets e troque o
-par no `.env`.
+par no arquivo cifrado (9.7).
 
 ## 7. Leitura do GHCR
 
@@ -988,13 +988,16 @@ Usar o Backoffice depois do login depende da conta do dono, criada no passo 10.1
 
 ## 12. Registro do que foi criado
 
-Anote no gestor de senhas, com a data de criação e a de rotação (§9.2):
+Anote no gestor de senhas a data de criação e a de rotação de cada item (§9.2). Os valores do
+R2, da Cloudflare, da Anthropic, dos tokens internos e do Postgres ficam só no arquivo cifrado
+(seção 9): deles, o gestor guarda só as datas. As chaves age são a única cópia offline.
 
 | Item                                       | Rotação             |
 | ------------------------------------------ | ------------------- |
 | Senha de root (hPanel) e senha do `orakel` | anual               |
 | Admin do Easypanel (senha e 2FA)           | anual               |
 | Chave SSH `orakel_vps`                     | em troca de máquina |
+| Chaves age da VPS e do dono (9.2)          | em troca de máquina |
 | Chave de deploy `orakel_deploy` (13.4)     | anual               |
 | `cert.pem` e credencial do Tunnel          | em troca de máquina |
 | OAuth App do GitHub (Client secret)        | anual               |
@@ -1162,7 +1165,7 @@ resultados:
 | ------------------------------------------------------------------- | -------- | -------------------------------------------------- |
 | `no ar`                                                             | verde    | A versão nova está no ar                           |
 | `barrada no ensaio do perfil production; nada foi trocado na VPS`   | vermelho | O compose da versão não sobe nem no runner (13.7)  |
-| `barrada: nada foi trocado na VPS`                                  | vermelho | A versão não fecha com o `.env` da VPS (13.7)      |
+| `barrada: nada foi trocado na VPS`                                  | vermelho | A versão não fecha com os valores cifrados (13.7)  |
 | `revertida: a versão subiu, não ficou saudável e a anterior voltou` | vermelho | A anterior está no ar de novo, sem ação sua (13.7) |
 | `falhou (...)`                                                      | vermelho | Outra falha, inclusive a da própria volta (13.7)   |
 | `não executado (falha antes da conexão)`                            | vermelho | O job não chegou a entrar na VPS                   |
