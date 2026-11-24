@@ -1256,7 +1256,8 @@ seguem como estavam, e a versão anterior continua no ar. A barrada acontece em 
   criar ou iniciar algum serviço do perfil `production` do commit. O motivo é a última linha
   `rehearse:`, e o resumo traz as últimas linhas do ensaio. O problema está no
   `infra/vps/compose.yaml` do commit, e não na VPS;
-- **Na VPS** (job `Implantar na VPS`, antes da troca): a versão pede algo que o `.env` não tem, ou tem com valor inválido.
+- **Na VPS** (job `Implantar na VPS`, antes da troca): a versão pede algo que o `.env` gerado
+  do arquivo cifrado não tem, ou tem com valor inválido.
   O motivo diz qual das duas conferências barrou:
 
   | Motivo                                                 | O que houve                                                                                                                                               |
@@ -1281,17 +1282,25 @@ Os containers da versão nova já foram trocados pelos da anterior, então o `do
 da VPS mostra a anterior. A saída da versão nova (o `up`, a sonda, o retrato dos containers) está
 no log do run. A versão revertida não é tentada de novo sozinha.
 
-**Tentar de novo.** O `deploy.yml` nunca repete sozinho. Há dois caminhos:
+**Tentar de novo.** O `deploy.yml` nunca repete sozinho. Há dois caminhos, o novo merge e o
+push do arquivo cifrado:
 
-| Caso                                                                                                          | Como tentar de novo                                                                                                                      |
-| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Barrada no ensaio                                                                                             | Corrija o `infra/vps/compose.yaml` e faça um **novo merge**. O mesmo commit seria barrado de novo                                        |
-| Barrada na VPS                                                                                                | Acrescente (ou corrija) no `.env` da VPS as variáveis listadas no log (seção 9, `.env.example`) e use o **Re-run** do mesmo run (abaixo) |
-| Revertida por um defeito no código ou no compose                                                              | Corrija e faça um **novo merge**                                                                                                         |
-| Revertida por um valor do `.env` que passa na conferência mas não funciona (credencial recusada, por exemplo) | Corrija o valor no `.env` e use o **Re-run** do mesmo run                                                                                |
+| Caso                                                             | Como tentar de novo                                                                                           |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Barrada no ensaio                                                | Corrija o `infra/vps/compose.yaml` e faça um **novo merge**. O mesmo commit seria barrado de novo             |
+| Barrada na VPS por variável faltando ou inválida                 | Acrescente (ou corrija) no arquivo cifrado as variáveis listadas no log e faça **push** (9.7, `.env.example`) |
+| Revertida por um defeito no código ou no compose                 | Corrija e faça um **novo merge**                                                                              |
+| Revertida por um valor que passa na conferência mas não funciona | Corrija o valor no arquivo cifrado e faça **push** (9.7). Credencial recusada, por exemplo                    |
 
-O **Re-run** implanta de novo o mesmo SHA, sem novo merge: na página do run, **Re-run jobs** →
-**Re-run failed jobs**, ou pelo terminal:
+O push do arquivo cifrado é um commit na `main` que muda `infra/vps/**`, então gera imagem e um
+deploy novo, sem novo merge de código. Esse deploy leva o código da versão barrada ou revertida
+(que já está na `main`) com o valor novo, e é ele que entra no ar. Não use o **Re-run** para
+isso: ele implanta de novo o mesmo SHA, com o arquivo cifrado daquele commit, e falharia do
+mesmo jeito. Não
+edite o `.env` da VPS: o próximo deploy o refaz a partir do arquivo cifrado.
+
+Nas outras falhas (abaixo), o **Re-run** implanta de novo o mesmo SHA, sem novo merge: na
+página do run, **Re-run jobs** → **Re-run failed jobs**, ou pelo terminal:
 
 ```sh
 gh run rerun <id-do-run> --repo Orakel-AI-Content/platform --failed
