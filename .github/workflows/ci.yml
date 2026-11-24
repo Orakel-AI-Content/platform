@@ -316,6 +316,10 @@ jobs:
         run: |
           infra/vps/deploy/test/bootstrap.sh
           infra/vps/deploy/test/deploy.sh
+      # Cria e inicia o perfil production com valores falsos: pega o que o `config` e o `create`
+      # aceitam e só o `start` recusa (#928). O runner é descartável, sem as redes orakel-*.
+      - name: Ensaio do perfil production
+        run: infra/vps/deploy/rehearse.sh
 
   # OpenTofu da infraestrutura de cada site (ADR 0027): formato e validação sem credenciais. O
   # `init -backend=false` não toca no tofu-state nem pede a senha do estado.
