@@ -160,14 +160,6 @@ jobs:
           key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
       - run: pnpm turbo run test --affected --filter=@orakel/backoffice
-      # Temporário (#956): medição das variantes no mesmo runner. Sai antes do merge.
-      - name: Medição do tempo por variante (#956)
-        working-directory: apps/backoffice
-        run: |
-          nproc
-          pnpm turbo run build --filter=@orakel/backoffice^...
-          pnpm vitest run --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/depois.json" 2>&1 | tail -15
-          node ../../.github/measure-956/report.mjs "$RUNNER_TEMP/depois.json" depois | tee -a "$GITHUB_STEP_SUMMARY"
 
   contract:
     name: Contrato da API de exportação
