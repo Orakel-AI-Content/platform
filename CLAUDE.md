@@ -78,6 +78,7 @@ relevantes e leia-os primeiro.
 - `docs/domain/glossary.md` – termos do domínio
 - `docs/guides/local-setup.md` – ambiente local
 - `docs/guides/vps-setup.md` – instalação do Backoffice de produção na VPS Hostinger, configurada pelo Easypanel, com a criação de cada recurso (VPS, Easypanel, Tunnel, Access, R2 e tokens)
+- `docs/guides/deploy.md` – deploy do Backoffice no dia a dia: publicar, mudar um valor de produção, versão barrada ou revertida, voltar a uma versão anterior
 - `docs/guides/claude-code.md` – como o repositório usa o Claude Code
 - `docs/decisions/` – por que as escolhas foram feitas
 - `docs/project-spec.yaml` – todas as decisões e as unidades previstas
