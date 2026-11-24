@@ -5,9 +5,13 @@
 #
 # 1. Valida o compose e baixa as imagens com BACKOFFICE_TAG=<sha> só no ambiente: uma falha aqui
 #    deixa o .env e os serviços como estavam.
-# 2. Grava BACKOFFICE_TAG=<sha> no .env e sobe os serviços já instalados com `up -d --wait`.
-#    O `build-runner` espera o build em andamento pelo stop_grace_period do compose; aqui não há
-#    espera própria.
+# 2. Grava BACKOFFICE_TAG=<sha> no .env e sobe os serviços já instalados com `up -d --wait`, em
+#    duas fases, para o Backoffice não esperar o build de site em andamento:
+#    a. tudo menos o build-runner e o docker-socket-proxy: o build-runner antigo segue no build
+#       (as migrações são só aditivas, e ele convive com o banco já migrado);
+#    b. o build-runner e o docker-socket-proxy: o stop_grace_period do build-runner faz a espera
+#       pelo build; aqui não há espera própria. O proxy fica nesta fase porque recriá-lo antes
+#       cortaria o Docker do build em andamento.
 # 3. Com sucesso, o compose.yaml da versão vira o da raiz, para os comandos manuais do runbook.
 #
 # Sobem só os serviços que já têm container no projeto `orakel`: o que a instalação (seção 10 do
@@ -58,10 +62,24 @@ trap 'rm -f "$tmp_env"' EXIT
 mv "$tmp_env" "$env_file"
 echo "deploy: BACKOFFICE_TAG=$sha gravado em $env_file"
 
-echo "deploy: subindo $sha (espera o build em andamento terminar)"
-# shellcheck disable=SC2086 # um serviço por palavra, nomes do compose sem espaço
-compose up --detach --wait $services ||
-  die "os serviços não ficaram prontos em $sha; veja docker compose ps -a e docker compose logs <serviço>"
+# Fase b: os serviços que esperam o build; fase a: o resto.
+builds="$(echo "$services" | grep -x -e build-runner -e docker-socket-proxy || true)"
+backoffice="$(echo "$services" | grep -v -x -e build-runner -e docker-socket-proxy || true)"
+
+up() {
+  # shellcheck disable=SC2086 # um serviço por palavra, nomes do compose sem espaço
+  compose up --detach --wait $1 ||
+    die "os serviços não ficaram prontos em $sha; veja docker compose ps -a e docker compose logs <serviço>"
+}
+
+if [ -n "$backoffice" ]; then
+  echo "deploy: subindo o Backoffice em $sha"
+  up "$backoffice"
+fi
+if [ -n "$builds" ]; then
+  echo "deploy: subindo o build-runner em $sha (espera o build em andamento terminar)"
+  up "$builds"
+fi
 
 tmp_compose="$ORAKEL_DIR/compose.yaml.tmp.$$"
 trap 'rm -f "$tmp_compose"' EXIT

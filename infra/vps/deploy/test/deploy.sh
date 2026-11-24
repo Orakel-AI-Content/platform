@@ -1,7 +1,8 @@
 #!/bin/sh
 # Teste do deploy.sh com o docker falso: o .env só muda depois de o compose validar e as imagens
-# baixarem, o `up` recebe só os serviços já instalados, e o compose.yaml da raiz só muda depois
-# do `up`. Roda no job `infra` do CI e localmente com `infra/vps/deploy/test/deploy.sh`.
+# baixarem, o `up` recebe só os serviços já instalados (o build-runner numa segunda fase), e o
+# compose.yaml da raiz só muda depois do `up`. Roda no job `infra` do CI e localmente com
+# `infra/vps/deploy/test/deploy.sh`.
 set -eu
 dir="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
@@ -47,6 +48,8 @@ elif [ -z "$(find "$ORAKEL_DIR/.env" -perm 600)" ]; then
   fail "sucesso: o .env perdeu o modo 600"
 elif ! grep -q -- "--project-name orakel --project-directory $ORAKEL_DIR --file $release/compose.yaml --profile production up --detach --wait backoffice-migrate backoffice-web backoffice-worker cloudflared postgres$" "$FAKE_LOG"; then
   fail "sucesso: up sem os serviços instalados: $(cat "$FAKE_LOG")"
+elif [ "$(grep -c ' up ' "$FAKE_LOG")" != 1 ]; then
+  fail "sucesso: sem build-runner, mais de um up: $(cat "$FAKE_LOG")"
 elif [ "$(cat "$ORAKEL_DIR/compose.yaml")" != '# compose da versão nova' ]; then
   fail "sucesso: o compose.yaml da raiz não é o da versão"
 elif [ -n "$(find "$ORAKEL_DIR" -maxdepth 1 -name '*.tmp.*')" ]; then
@@ -56,13 +59,20 @@ else
 fi
 teardown
 
-# Sem build-runner instalado, ele não entra no up; instalado, entra.
+# Com o build-runner instalado: duas fases, o Backoffice primeiro e o build-runner (com o proxy)
+# por último, para o Backoffice não esperar o build em andamento.
 install
 FAKE_SERVICES="postgres backoffice-web build-runner docker-socket-proxy"
-if run && grep -q -- "up --detach --wait backoffice-web build-runner docker-socket-proxy postgres$" "$FAKE_LOG"; then
-  ok "build-runner instalado: entra no up"
+ups="$work/ups"
+if ! run; then
+  fail "build-runner instalado: falhou: $(cat "$work/err")"
+elif ! grep -o 'up --detach --wait .*' "$FAKE_LOG" >"$ups" ||
+  [ "$(sed -n 1p "$ups")" != "up --detach --wait backoffice-web postgres" ] ||
+  [ "$(sed -n 2p "$ups")" != "up --detach --wait build-runner docker-socket-proxy" ] ||
+  [ "$(wc -l <"$ups" | tr -d ' ')" != 2 ]; then
+  fail "build-runner instalado: fases erradas: $(cat "$FAKE_LOG")"
 else
-  fail "build-runner instalado: fora do up: $(cat "$FAKE_LOG")"
+  ok "build-runner instalado: Backoffice primeiro, build-runner e proxy depois"
 fi
 teardown
 
