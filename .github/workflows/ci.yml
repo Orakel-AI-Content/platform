@@ -160,6 +160,20 @@ jobs:
           key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
       - run: pnpm turbo run test --affected --filter=@orakel/backoffice
+      # Temporário (#956): medição das variantes no mesmo runner. Sai antes do merge.
+      - name: Medição do tempo por variante (#956)
+        working-directory: apps/backoffice
+        run: |
+          nproc
+          cp ../../.github/measure-956/vitest.exp.config.ts .
+          for v in "padrao::" "forks-2:forks:2" "threads-2:threads:2" "forks-3:forks:3" "threads-3:threads:3" "threads-4:threads:4"; do
+            IFS=: read -r name pool workers <<< "$v"
+            echo "::group::$name"
+            X_POOL="$pool" X_WORKERS="$workers" pnpm vitest run --config vitest.exp.config.ts \
+              --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/$name.json" 2>&1 | tail -8 | tee "$RUNNER_TEMP/$name.txt" || true
+            echo "::endgroup::"
+            { echo "## $name"; echo '```'; grep -E 'Duration|Test Files|Tests ' "$RUNNER_TEMP/$name.txt"; echo '```'; node ../../.github/measure-956/report.mjs "$RUNNER_TEMP/$name.json" "$name"; } >> "$GITHUB_STEP_SUMMARY"
+          done
 
   contract:
     name: Contrato da API de exportação
