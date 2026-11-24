@@ -1,7 +1,8 @@
 # Deploy do Backoffice na VPS (ADR 0030): depois de cada run do Images concluído com sucesso na
 # main, entra na VPS por SSH com a chave de deploy restrita e envia só o SHA do commit. O forced
 # command da chave (infra/vps/deploy/bootstrap.sh) baixa a imagem backoffice:<sha>, extrai dela o
-# compose e os scripts de deploy e troca a versão; nada do repositório sai do runner.
+# compose e os scripts de deploy e troca a versão; nada do repositório sai do runner (o checkout
+# do job deploy só traz o script do resumo).
 #
 # Única exceção à regra "CI sem segredos" (.claude/rules/ci.md): os secrets DEPLOY_SSH_KEY,
 # DEPLOY_HOST e DEPLOY_KNOWN_HOSTS ficam no Environment production, visível só para este job.
@@ -80,6 +81,12 @@ jobs:
     # (1830 s); a folga cobre o pull das imagens e o `up --wait`. Travou, o run falha e avisa.
     timeout-minutes: 40
     steps:
+      # Só traz o summary.sh para o runner; o SSH continua enviando só o SHA.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
       - name: Chave e known_hosts
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -111,9 +118,8 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           exit "$code"
 
-      # Contrato de saída do infra/vps/deploy/deploy.sh: 0 no ar, 3 barrada, 4 revertida, outro
-      # código falhou. Só as linhas `deploy: …` do script entram no resumo, nunca a saída do
-      # próprio ssh, que traz o host.
+      # Contrato de saída do infra/vps/deploy/deploy.sh e linhas que entram no resumo: veja o
+      # infra/vps/deploy/summary.sh, testado no job infra do CI.
       - name: Resumo
         if: always()
         env:
@@ -121,41 +127,7 @@ jobs:
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.event.workflow_run.head_sha }}
           OUTCOME: ${{ steps.ssh.outcome }}
           CODE: ${{ steps.ssh.outputs.code }}
-        run: |
-          log="$RUNNER_TEMP/deploy.log"
-          [ -f "$log" ] || : > "$log"
-          last() { sed -n "s/^deploy: $1//p" "$log" | tail -n 1; }
-          previous=''
-          reason=''
-          if [ "$OUTCOME" = skipped ]; then
-            result='não executado (falha antes da conexão)'
-          else
-            case "$CODE" in
-              0) result='no ar' ;;
-              3)
-                result='barrada: nada foi trocado na VPS'
-                reason="$(last 'barrada: ')"
-                ;;
-              4)
-                result='revertida: a versão subiu, não ficou saudável e a anterior voltou'
-                line="$(last 'revertida: ')"
-                previous="$(echo "$line" | sed -n 's/^[^ ]* → \([^;]*\);.*/\1/p')"
-                reason="${line#*; motivo: }"
-                ;;
-              *)
-                result="falhou (código ${CODE:-ausente}, $OUTCOME)"
-                reason="$(last '')"
-                ;;
-            esac
-          fi
-          {
-            echo '## Deploy do Backoffice'
-            echo
-            echo "- Versão: [\`$SHA\`]($COMMIT_URL)"
-            echo "- Resultado: $result"
-            [ -z "$previous" ] || echo "- Versão que voltou: \`$previous\`"
-            [ -z "$reason" ] || echo "- Motivo: $reason"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: infra/vps/deploy/summary.sh "$OUTCOME" "$CODE" "$RUNNER_TEMP/deploy.log" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remover a chave
         if: always()
