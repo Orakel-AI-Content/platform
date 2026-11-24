@@ -1,0 +1,72 @@
+#!/bin/sh
+# Deploy do Backoffice numa versão (ADR 0030), executado pelo bootstrap.sh a partir da pasta
+# releases/<sha>/ extraída da imagem backoffice:<sha>: este script e o compose.yaml ao lado dele
+# são sempre do mesmo commit da imagem.
+#
+# 1. Valida o compose e baixa as imagens com BACKOFFICE_TAG=<sha> só no ambiente: uma falha aqui
+#    deixa o .env e os serviços como estavam.
+# 2. Grava BACKOFFICE_TAG=<sha> no .env e sobe os serviços já instalados com `up -d --wait`.
+#    O `build-runner` espera o build em andamento pelo stop_grace_period do compose; aqui não há
+#    espera própria.
+# 3. Com sucesso, o compose.yaml da versão vira o da raiz, para os comandos manuais do runbook.
+#
+# Sobem só os serviços que já têm container no projeto `orakel`: o que a instalação (seção 10 do
+# runbook) ainda não criou, como o build-runner antes da workspace#108, fica de fora. Nada fora do
+# projeto é tocado. Sai com código diferente de zero e mensagem em qualquer falha.
+set -eu
+
+ORAKEL_DIR="${ORAKEL_DIR:-/opt/orakel}"
+
+die() {
+  echo "deploy: $*" >&2
+  exit 1
+}
+
+sha="${1:-}"
+case "$sha" in
+  '' | *[!0-9a-f]*) die "SHA inválido: $sha" ;;
+esac
+[ "${#sha}" -eq 40 ] || die "SHA inválido: $sha"
+
+release="$(cd "$(dirname "$0")/.." && pwd)"
+compose_file="$release/compose.yaml"
+env_file="$ORAKEL_DIR/.env"
+[ -f "$compose_file" ] || die "compose.yaml ausente em $release"
+[ -f "$env_file" ] || die "$env_file ausente (seção 9 do runbook)"
+grep -q '^BACKOFFICE_TAG=' "$env_file" || die "BACKOFFICE_TAG ausente em $env_file (seção 9 do runbook)"
+
+compose() {
+  docker compose --project-name orakel --project-directory "$ORAKEL_DIR" \
+    --file "$compose_file" --profile production "$@"
+}
+
+echo "deploy: validando o compose de $sha"
+BACKOFFICE_TAG="$sha" compose config --quiet ||
+  die "compose inválido com o .env atual (variável nova faltando? veja a mensagem acima)"
+
+services="$(compose ps --all --format '{{.Service}}' | LC_ALL=C sort -u)"
+[ -n "$services" ] || die "projeto orakel sem serviços instalados; faça a subida da seção 10 do runbook"
+echo "deploy: serviços: $(echo "$services" | tr '\n' ' ')"
+
+echo "deploy: baixando as imagens"
+# shellcheck disable=SC2086 # um serviço por palavra, nomes do compose sem espaço
+BACKOFFICE_TAG="$sha" compose pull --quiet $services || die "não consegui baixar as imagens de $sha"
+
+tmp_env="$env_file.tmp.$$"
+trap 'rm -f "$tmp_env"' EXIT
+(umask 077 && sed "s/^BACKOFFICE_TAG=.*/BACKOFFICE_TAG=$sha/" "$env_file" >"$tmp_env")
+mv "$tmp_env" "$env_file"
+echo "deploy: BACKOFFICE_TAG=$sha gravado em $env_file"
+
+echo "deploy: subindo $sha (espera o build em andamento terminar)"
+# shellcheck disable=SC2086 # um serviço por palavra, nomes do compose sem espaço
+compose up --detach --wait $services ||
+  die "os serviços não ficaram prontos em $sha; veja docker compose ps -a e docker compose logs <serviço>"
+
+tmp_compose="$ORAKEL_DIR/compose.yaml.tmp.$$"
+trap 'rm -f "$tmp_compose"' EXIT
+cp "$compose_file" "$tmp_compose"
+mv "$tmp_compose" "$ORAKEL_DIR/compose.yaml"
+
+compose ps --all
+echo "deploy: $sha no ar"
