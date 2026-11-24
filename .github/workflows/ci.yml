@@ -17,6 +17,9 @@ concurrency:
 
 env:
   TURBO_TELEMETRY_DISABLED: '1'
+  # Base do `--affected`. Em PR, o checkout traz `origin/<base>`, mas não a branch local, e o
+  # Turbo não resolve o nome curto sozinho (roda tudo). No push, é a base que ele já deduz.
+  TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
 
 jobs:
   changes:
