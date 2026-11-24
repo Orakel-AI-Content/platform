@@ -13,7 +13,9 @@ Consulte ao criar ou revisar qualquer interface (sites, Backoffice, componentes)
 | `@orakel/tokens`        | Todo par de cor de texto/fundo passa pela fórmula de contraste da WCAG; abaixo de AA (4,5:1 texto normal, 3:1 texto grande e componentes), o build falha |
 | `@orakel/content-model` | Bloco de imagem exige texto alternativo ou marcação explícita de decorativa                                                                              |
 | CI (`test:a11y`)        | axe com Playwright nos dois sites de exemplo                                                                                                             |
-| CI (`test:browser`)     | Backoffice: axe, teclado e foco dos componentes de base em Chromium, nos dois temas (ADR 0020). O E2E e as telas de domínio não rodam axe (ADR 0019)     |
+
+No Backoffice, axe, teclado, foco e tema não têm verificação automática (ADR 0032): o E2E não
+roda axe (ADR 0019) e não há teste de componente em navegador real. Ficam com a revisão.
 
 ## Checklist por componente
 

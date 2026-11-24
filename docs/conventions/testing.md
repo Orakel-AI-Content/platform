@@ -63,21 +63,21 @@ export default mergeConfig(baseConfig, withCoverageThreshold(90)); // só nos pa
 
 - Exige teste de contrato do domínio que ela usa: unitário quando a regra é pura, a suíte
   `test:contract` quando depende de transação.
-- Teste de componente (`test:browser`) só para comportamento não trivial, nos termos da seção
-  abaixo.
+- Teste de componente (`*.test.tsx`, em happy-dom) só para comportamento não trivial, nos
+  termos da seção abaixo.
 - Nenhuma camada de teste nova é criada; as da tabela "Tipos" são as que existem.
 
-## Testes de componente do Backoffice (ADR 0020)
+## Testes de componente do Backoffice (ADR 0032)
 
-- Axe, foco de 2px, alvo de 24 px e tema ficam nos componentes de base (`ui/`, `shared/`,
-  `template/`, `layouts/` e a moldura), nos dois temas.
-- Componente de domínio só ganha `*.browser.test.tsx` para comportamento que precisa do
-  navegador (teclado, foco, estado na URL, envio), sem axe e sem repetir por tema.
+- Rodam em happy-dom (`*.test.tsx`, ao lado do componente, dentro do `test`): lógica,
+  renderização condicional e interação pelo `userEvent`.
+- Não há camada em navegador real: axe/WCAG, teclado, foco e tema do Backoffice não têm
+  verificação automática e ficam com a revisão.
 - Nada de medida de layout: rolagem horizontal, linhas por célula, posição ou tamanho em
   pixels por largura de janela.
 
 ## Definição de pronto
 
-Uma tarefa está pronta com `lint`, `typecheck`, `test`, `test:browser` e, se tocar o domínio,
-`test:contract` (ADR 0017). O E2E de telas local é opcional; o da pilha completa não roda na
+Uma tarefa está pronta com `lint`, `typecheck`, `test` e, se tocar o domínio, `test:contract`
+(ADR 0017, ADR 0032). O E2E de telas local é opcional; o da pilha completa não roda na
 sessão.

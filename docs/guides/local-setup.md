@@ -113,8 +113,8 @@ pnpm worktree list
 
 O `backoffice-web` e o Caddy do compose são um só para todas as sessões: recriá-los com a
 imagem de uma branch troca o Backoffice que as outras estão testando, e o `local:images`
-regrava a tag `local`. Uma tarefa fica pronta sem E2E (`lint`, `typecheck`, `test`,
-`test:browser` e, se tocar o domínio, `test:contract`; ADR 0017). O E2E local é opcional e só
+regrava a tag `local`. Uma tarefa fica pronta sem E2E (`lint`, `typecheck`, `test` e,
+se tocar o domínio, `test:contract`; ADR 0017). O E2E local é opcional e só
 na camada de telas, a partir do worktree:
 
 ```sh
