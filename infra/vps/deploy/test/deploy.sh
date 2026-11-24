@@ -1,7 +1,9 @@
 #!/bin/sh
 # Teste do deploy.sh com o docker falso: o .env só muda depois de o compose validar, as imagens
-# baixarem e o ambiente de cada serviço do backoffice passar no check-env, o `up` recebe só os serviços já instalados (o build-runner numa segunda fase), e o
-# compose.yaml da raiz só muda depois do `up`. Roda no job `infra` do CI e localmente com
+# baixarem e o ambiente de cada serviço do backoffice passar no check-env, o `up` recebe só os
+# serviços já instalados (o build-runner numa segunda fase), a sonda e a janela conferem a saúde
+# entre as fases, uma falha devolve a versão anterior pelo compose.yaml da raiz, e o compose.yaml
+# da raiz só muda depois de tudo passar. Roda no job `infra` do CI e localmente com
 # `infra/vps/deploy/test/deploy.sh`.
 set -eu
 dir="$(cd "$(dirname "$0")" && pwd)"
@@ -24,10 +26,12 @@ install() {
   cp "$ORAKEL_DIR/.env" "$work/env.old"
   FAKE_SERVICES="postgres backoffice-migrate backoffice-web backoffice-worker cloudflared"
   FAKE_CONFIG_RC=0
-  FAKE_UP_RC=0
+  FAKE_UP_FAIL=""
   FAKE_CHECK_FAIL=""
   FAKE_CHECK_RC=1
-  export FAKE_SERVICES FAKE_CONFIG_RC FAKE_UP_RC FAKE_CHECK_FAIL FAKE_CHECK_RC
+  FAKE_PROBE_RC=0
+  FAKE_AFTER=""
+  export FAKE_SERVICES FAKE_CONFIG_RC FAKE_UP_FAIL FAKE_CHECK_FAIL FAKE_CHECK_RC FAKE_PROBE_RC FAKE_AFTER
   cp "$ORAKEL_DIR/compose.yaml" "$work/compose.old"
 }
 
@@ -50,6 +54,37 @@ env_untouched() {
   cmp -s "$ORAKEL_DIR/.env" "$work/env.old"
 }
 
+probe=' run --rm --no-deps --no-TTY backoffice-worker node src/bin/probe.ts'
+
+# Revertida (4): o .env de volta à tag anterior, as outras linhas iguais, o compose.yaml da raiz
+# ainda o antigo, a volta pelo compose.yaml da raiz, a mensagem com as duas versões e o motivo
+# ($1), a versão nova sem nova tentativa e nada de down, volume ou comando no Postgres. Ecoa o
+# problema, ou nada.
+reverted() {
+  if [ "$code" != 4 ]; then
+    echo "código $code, esperado 4: $(cat "$work/err")"
+  elif ! env_untouched; then
+    echo "o .env não voltou ao anterior: $(cat "$ORAKEL_DIR/.env")"
+  elif ! cmp -s "$ORAKEL_DIR/compose.yaml" "$work/compose.old"; then
+    echo "trocou o compose.yaml da raiz"
+  elif ! grep -q -- "--file $ORAKEL_DIR/compose.yaml --profile production up --detach --wait --wait-timeout " "$FAKE_LOG"; then
+    echo "sem o up com o compose.yaml da raiz: $(cat "$FAKE_LOG")"
+  elif ! grep -q "revertida: $sha → $old; motivo: $1" "$work/err"; then
+    echo "mensagem sem as versões ou o motivo: $(cat "$work/err")"
+  elif [ "$(grep -F "$release/compose.yaml" "$FAKE_LOG" | grep -c ' up ')" -gt 2 ]; then
+    echo "a versão nova subiu mais vezes que as fases: $(cat "$FAKE_LOG")"
+  elif [ "$(grep -c -- "$probe" "$FAKE_LOG")" -gt 1 ]; then
+    echo "a sonda rodou mais de uma vez"
+  elif ! safe; then
+    echo "a volta rodou down, volume ou comando no Postgres: $(cat "$FAKE_LOG")"
+  fi
+}
+
+# Nada de down, rm de volume, exec ou run no Postgres.
+safe() {
+  ! grep -E -e ' (down|exec|volume)( |$)' -e '--volumes' -e ' -v( |$)' -e ' run .* postgres( |$)' -e 'psql|pg_' "$FAKE_LOG"
+}
+
 # Sucesso.
 install
 if ! run; then
@@ -60,10 +95,17 @@ elif [ "$(grep -vc '^BACKOFFICE_TAG=' "$ORAKEL_DIR/.env")" != 2 ]; then
   fail "sucesso: as outras linhas do .env mudaram"
 elif [ -z "$(find "$ORAKEL_DIR/.env" -perm 600)" ]; then
   fail "sucesso: o .env perdeu o modo 600"
-elif ! grep -q -- "--project-name orakel --project-directory $ORAKEL_DIR --file $release/compose.yaml --profile production up --detach --wait backoffice-migrate backoffice-web backoffice-worker cloudflared postgres$" "$FAKE_LOG"; then
+elif ! grep -q -- "--project-name orakel --project-directory $ORAKEL_DIR --file $release/compose.yaml --profile production up --detach --wait --wait-timeout 80 backoffice-migrate backoffice-web backoffice-worker cloudflared postgres$" "$FAKE_LOG"; then
   fail "sucesso: up sem os serviços instalados: $(cat "$FAKE_LOG")"
 elif [ "$(grep -c ' up ' "$FAKE_LOG")" != 1 ]; then
   fail "sucesso: sem build-runner, mais de um up: $(cat "$FAKE_LOG")"
+elif ! grep -q -- "file $release/compose.yaml --profile production$probe$" "$FAKE_LOG" ||
+  [ "$(grep -n -- "$probe" "$FAKE_LOG" | cut -d: -f1)" -lt "$(grep -n ' up ' "$FAKE_LOG" | cut -d: -f1)" ]; then
+  fail "sucesso: sem a sonda da versão nova depois do up: $(cat "$FAKE_LOG")"
+elif ! grep -qx 'sleep 60' "$FAKE_LOG" || [ "$(grep -c '^inspect ' "$FAKE_LOG")" != 2 ]; then
+  fail "sucesso: sem a janela de 60 s com os dois retratos: $(cat "$FAKE_LOG")"
+elif ! safe; then
+  fail "sucesso: rodou down, volume ou comando no Postgres"
 elif [ "$(cat "$ORAKEL_DIR/compose.yaml")" != '# compose da versão nova' ]; then
   fail "sucesso: o compose.yaml da raiz não é o da versão"
 elif [ -n "$(find "$ORAKEL_DIR" -maxdepth 1 -name '*.tmp.*')" ]; then
@@ -81,10 +123,14 @@ ups="$work/ups"
 if ! run; then
   fail "build-runner instalado: falhou: $(cat "$work/err")"
 elif ! grep -o 'up --detach --wait .*' "$FAKE_LOG" >"$ups" ||
-  [ "$(sed -n 1p "$ups")" != "up --detach --wait backoffice-web postgres" ] ||
+  [ "$(sed -n 1p "$ups")" != "up --detach --wait --wait-timeout 80 backoffice-web postgres" ] ||
   [ "$(sed -n 2p "$ups")" != "up --detach --wait build-runner docker-socket-proxy" ] ||
   [ "$(wc -l <"$ups" | tr -d ' ')" != 2 ]; then
   fail "build-runner instalado: fases erradas: $(cat "$FAKE_LOG")"
+elif grep -q -- "$probe" "$FAKE_LOG"; then
+  fail "build-runner instalado: sonda sem o backoffice-worker instalado"
+elif [ "$(grep -n 'sleep 60' "$FAKE_LOG" | cut -d: -f1)" -gt "$(grep -n ' up .*build-runner' "$FAKE_LOG" | cut -d: -f1)" ]; then
+  fail "build-runner instalado: a janela não ficou antes da fase b: $(cat "$FAKE_LOG")"
 else
   ok "build-runner instalado: Backoffice primeiro, build-runner e proxy depois"
 fi
@@ -97,10 +143,10 @@ FAKE_SERVICES="postgres backoffice-migrate backoffice-web backoffice-worker buil
 checks="$work/checks"
 if ! run; then
   fail "conferência: falhou: $(cat "$work/err")"
-elif ! grep -o "file $release/compose.yaml --profile production run --rm --no-deps --no-TTY .*" "$FAKE_LOG" >"$checks" ||
+elif ! grep -o "file $release/compose.yaml --profile production run --rm --no-deps --no-TTY .*check-env.*" "$FAKE_LOG" >"$checks" ||
   [ "$(sed 's/.* --no-TTY //' "$checks")" != "$(printf '%s node src/bin/check-env.ts %s\n' backoffice-migrate backoffice-migrate backoffice-web backoffice-web backoffice-worker backoffice-worker build-runner build-runner)" ]; then
   fail "conferência: serviços ou comando errados: $(cat "$FAKE_LOG")"
-elif [ "$(grep -n ' run ' "$FAKE_LOG" | tail -1 | cut -d: -f1)" -gt "$(grep -n ' up ' "$FAKE_LOG" | head -1 | cut -d: -f1)" ] ||
+elif [ "$(grep -n ' run .*check-env' "$FAKE_LOG" | tail -1 | cut -d: -f1)" -gt "$(grep -n ' up ' "$FAKE_LOG" | head -1 | cut -d: -f1)" ] ||
   [ "$(grep -n ' pull ' "$FAKE_LOG" | head -1 | cut -d: -f1)" -gt "$(grep -n ' run ' "$FAKE_LOG" | head -1 | cut -d: -f1)" ]; then
   fail "conferência: fora de ordem (pull, conferência, up): $(cat "$FAKE_LOG")"
 else
@@ -184,18 +230,103 @@ else
 fi
 teardown
 
-# up falhou: o .env fica na tag nova (é o que está nos containers), o compose.yaml da raiz não.
+# Sonda que falha: revertida, pela tag e pelo compose.yaml da raiz anteriores, sem janela.
 install
-FAKE_UP_RC=1
+FAKE_PROBE_RC=1
 run_code
-if [ "$code" != 1 ]; then
-  fail "up falhou: código $code, esperado 1"
-elif [ "$(cat "$ORAKEL_DIR/compose.yaml")" != '# compose da versão antiga' ]; then
-  fail "up falhou: trocou o compose.yaml da raiz"
+problem="$(reverted sonda)"
+if [ -n "$problem" ]; then
+  fail "sonda falhou: $problem"
+elif grep -qx 'sleep 60' "$FAKE_LOG"; then
+  fail "sonda falhou: abriu a janela depois da sonda que falhou"
 else
-  ok "up falhou: código diferente de zero e compose da raiz intacto"
+  ok "sonda falhou: revertida à anterior, sem nova tentativa"
 fi
 teardown
+
+# Janela: reinício, saída ou web unhealthy de qualquer container revertem, com o serviço no motivo.
+for case in 'backoffice-worker 3 running -' 'cloudflared 0 exited -' 'backoffice-web 0 running unhealthy'; do
+  install
+  FAKE_AFTER="$case"
+  service="${case%% *}"
+  run_code
+  problem="$(reverted "reinício: .*: $service")"
+  if [ -n "$problem" ]; then
+    fail "janela ($case): $problem"
+  else
+    ok "janela ($case): revertida com o serviço no motivo"
+  fi
+  teardown
+done
+
+# up da fase a que não fica pronto no prazo: revertida, sem sonda.
+install
+FAKE_UP_FAIL="*releases/$sha/compose.yaml*up --detach --wait --wait-timeout*"
+run_code
+problem="$(reverted up)"
+if [ -n "$problem" ]; then
+  fail "fase a falhou: $problem"
+elif grep -q -- "$probe" "$FAKE_LOG"; then
+  fail "fase a falhou: rodou a sonda"
+else
+  ok "fase a falhou: revertida à anterior"
+fi
+teardown
+
+# up da fase b (build-runner) que falha: revertida, com as duas fases da volta.
+install
+FAKE_SERVICES="postgres backoffice-web backoffice-worker build-runner docker-socket-proxy"
+FAKE_UP_FAIL="*releases/$sha/compose.yaml*up --detach --wait build-runner docker-socket-proxy"
+run_code
+problem="$(reverted "up: o build-runner")"
+if [ -n "$problem" ]; then
+  fail "fase b falhou: $problem"
+elif ! grep -q -- "--file $ORAKEL_DIR/compose.yaml --profile production up --detach --wait --wait-timeout 80 build-runner docker-socket-proxy$" "$FAKE_LOG"; then
+  fail "fase b falhou: a volta não subiu o build-runner anterior: $(cat "$FAKE_LOG")"
+else
+  ok "fase b falhou: revertida, com o build-runner anterior de volta"
+fi
+teardown
+
+# A volta também falha: outra falha (1), com as duas versões na mensagem.
+install
+FAKE_PROBE_RC=1
+FAKE_UP_FAIL="*--file $ORAKEL_DIR/compose.yaml *"
+run_code
+if [ "$code" != 1 ]; then
+  fail "volta falhou: código $code, esperado 1"
+elif ! grep -q "$sha.*$old.*também falhou" "$work/err"; then
+  fail "volta falhou: sem as duas versões: $(cat "$work/err")"
+elif ! safe; then
+  fail "volta falhou: rodou down, volume ou comando no Postgres"
+else
+  ok "volta falhou: outra falha com as duas versões"
+fi
+teardown
+
+# Re-run da versão que já estava no ar: sem anterior para voltar, outra falha (1).
+install
+printf 'POSTGRES_USER=orakel\nBACKOFFICE_TAG=%s\n' "$sha" >"$ORAKEL_DIR/.env"
+FAKE_PROBE_RC=1
+run_code
+if [ "$code" != 1 ] || ! grep -q 'não há versão anterior' "$work/err"; then
+  fail "sem anterior: código $code: $(cat "$work/err")"
+elif grep -q -- "--file $ORAKEL_DIR/compose.yaml " "$FAKE_LOG"; then
+  fail "sem anterior: tentou voltar"
+else
+  ok "sem anterior: outra falha, sem volta"
+fi
+teardown
+
+# Prazos: a fase a, a sonda, a janela e a volta somam menos de 5 min.
+total=0
+for name in WAIT_TIMEOUT_S PROBE_TIMEOUT_S WINDOW_S; do
+  value="$(sed -n "s/^$name=\([0-9][0-9]*\)$/\1/p" "$dir/../deploy.sh")"
+  [ -n "$value" ] || fail "prazos: $name ausente no topo do deploy.sh"
+  total=$((total + ${value:-0}))
+  [ "$name" != WAIT_TIMEOUT_S ] || total=$((total + ${value:-0}))
+done
+if [ "$total" -ge 300 ]; then fail "prazos: pior caso de $total s, esperado abaixo de 300"; else ok "prazos: pior caso de $total s"; fi
 
 # .env sem BACKOFFICE_TAG.
 install
