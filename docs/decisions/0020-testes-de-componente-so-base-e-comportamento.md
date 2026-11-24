@@ -1,7 +1,7 @@
 # 0020 – Testes de componente do Backoffice: axe só na base, sem medida de layout
 
-- Status: aceito (substitui em parte o 0017 e o 0019: o "layout por largura" e o axe por tela
-  nos testes de componente)
+- Status: substituído por 0032 (antes: aceito, substituindo em parte o 0017 e o 0019: o
+  "layout por largura" e o axe por tela nos testes de componente)
 - Data: 2026-11-11
 
 ## Contexto
