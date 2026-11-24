@@ -69,7 +69,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
       - name: Imagens (cache do buildx)
-        run: docker/bake.sh default $BAKE_ARGS --load
+        # Sem aspas de propósito: cada `--set` de BAKE_ARGS vira um argumento do bake.
+        run: |
+          # shellcheck disable=SC2086
+          docker/bake.sh default $BAKE_ARGS --load
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:

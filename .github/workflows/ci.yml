@@ -56,6 +56,8 @@ jobs:
             infra:
               - 'infra/**'
               - 'docker/**'
+              # O actionlint do job infra checa os workflows.
+              - '.github/workflows/**'
             # Raiz OpenTofu por site e módulos (ADR 0027).
             tofu:
               - 'infra/site/**'
@@ -302,6 +304,12 @@ jobs:
       # Deploy da VPS (ADR 0030), com Docker falso; o shellcheck já vem no ubuntu-latest.
       - name: Shellcheck do deploy da VPS
         run: shellcheck -x -P SCRIPTDIR infra/vps/deploy/*.sh infra/vps/deploy/test/*.sh
+      # Expressões, tipos e o shell dos `run:` (shellcheck da imagem) de todos os workflows.
+      - name: Actionlint dos workflows
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
       - name: Testes do deploy da VPS
         run: |
           infra/vps/deploy/test/bootstrap.sh
