@@ -1,0 +1,5 @@
+creation_rules:
+  - path_regex: infra/vps/production\.env$
+    age: >-
+      age1nn2jtw6h50lzar8lspeqq9h4zv5swqlzvhmv0qe57r3ef37w0a5skd9eg6,
+      age1h6wzm0xn36cks8ar4m2dvkz2jpnm935cgs6ydht35nrulhy6ua7stpwxqu
