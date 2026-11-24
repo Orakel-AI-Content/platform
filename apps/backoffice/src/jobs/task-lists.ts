@@ -28,6 +28,7 @@ import { createCheckContentLinksTask } from './tasks/check-content-links.ts';
 import { createCheckReleaseImageTask } from './tasks/check-release-image.ts';
 import { createCheckSiteInfraTask, type CheckSiteInfraTaskDeps } from './tasks/check-site-infra.ts';
 import { createCorrectArticleTask } from './tasks/correct-article.ts';
+import { DEPLOY_PROBE_TASK, deployProbe } from './tasks/deploy-probe.ts';
 import {
   createGenerateArticleTask,
   type GenerateArticleTaskDeps,
@@ -60,10 +61,14 @@ export type WorkerTaskDeps = MediaVariantsTaskDeps &
   Pick<CheckSiteInfraTaskDeps, 'zones'> &
   Partial<Omit<AggregateAudienceTaskDeps, 'db'>>;
 
-/** Jobs gerais do backoffice-worker. O agregador entra aqui, com o cron dele (ADR 0009 da raiz). */
+/**
+ * Jobs gerais do backoffice-worker. O agregador entra aqui, com o cron dele (ADR 0009 da raiz), e
+ * a sonda do deploy, que prova que este processo pega jobs da fila (workspace#132).
+ */
 export function workerTasks(deps: WorkerTaskDeps): TaskList {
   return {
     heartbeat,
+    [DEPLOY_PROBE_TASK]: deployProbe,
     [INGEST_TASK]: createIngestMediaTask(deps),
     [VARIANTS_TASK]: createMediaVariantsTask(deps),
     [REPROCESS_TASK]: createMediaReprocessTask(deps),
