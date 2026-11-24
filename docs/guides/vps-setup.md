@@ -50,7 +50,7 @@ caminho não bater, procure pelo nome em negrito.
 | Bucket `media-originals` e token R2        | Cloudflare R2                        | Originais das imagens                               | 6       |
 | PAT `read:packages`                        | GitHub                               | Baixar a imagem do Backoffice                       | 7       |
 | Chave da Anthropic                         | Console da Anthropic (workspace#126) | Geração com LLM                                     | 8       |
-| `.env` de produção                         | VPS                                  | Junta tudo acima                                    | 9       |
+| Valores de produção cifrados e chaves age  | Repositório e VPS                    | Juntam tudo acima, sem cópia à mão                  | 9       |
 | Chave de deploy e Environment `production` | VPS e GitHub                         | Deploy automático a cada merge                      | 13      |
 
 ## 1. Pré-requisitos
@@ -526,7 +526,7 @@ existing tokens**.
 
 Os buckets `media-<site>` nascem com a infra de cada site (`infra/modules/site/media.tf`).
 Quando o primeiro existir, inclua-o neste token, ou crie outro com os dois buckets e troque o
-par no `.env`.
+par no arquivo cifrado (9.7).
 
 ## 7. Leitura do GHCR
 
@@ -568,17 +568,96 @@ A chave da Anthropic vem da workspace#126: workspace `producao`, com limite de g
 no `LLM_API_KEY` do passo 9. Para testar a instalação sem gastar, suba primeiro com
 `LLM_MODEL=fixture` e troque depois.
 
-## 9. `.env` de produção
+## 9. Valores de produção cifrados
 
-Na VPS, numa pasta só para a instalação. O Compose lê o `.env` da pasta do `compose.yaml`.
+Os valores de produção do Backoffice (variáveis e segredos) moram num único lugar: o
+`infra/vps/production.env`, versionado e cifrado com SOPS + age (ADR 0031). Quem lê o repositório
+ou baixa a imagem só vê os nomes das variáveis, e os valores aparecem cifrados. Para abrir o
+arquivo é preciso uma das duas chaves privadas age:
+
+- **chave da VPS:** fica em `/opt/orakel/age.key`. O deploy a usa para gerar o `.env` da
+  instalação a cada versão. A cópia offline fica no gestor de senhas;
+- **chave do dono:** fica na sua máquina e serve para editar o arquivo. Ela também tem cópia no
+  gestor de senhas.
+
+As chaves públicas ficam no `.sops.yaml` da raiz do repositório e servem só para cifrar.
+
+O `/opt/orakel/.env` da VPS é gerado pelo deploy com os valores decifrados e o `BACKOFFICE_TAG`
+da versão. Ninguém o edita à mão, porque o que for editado ali some no próximo deploy. Três
+arquivos ficam fora do arquivo cifrado, porque o deploy precisa deles antes de decifrar
+qualquer coisa: a chave age da VPS (9.3), o login do GHCR (passo 7.2) e o JSON da credencial do
+Tunnel (passo 4).
+
+Numa instalação nova, faça de 9.1 a 9.5 e depois 9.8. Numa VPS que já roda com um `.env` escrito
+à mão, faça de 9.1 a 9.4 e depois 9.6. Para reinstalar a VPS com o arquivo cifrado já na `main`,
+restaure a chave da VPS do gestor de senhas (9.3) e faça a 9.8.
+
+### 9.1 `sops` e `age` na sua máquina
+
+Na sua máquina (não na VPS):
+
+```sh
+# macOS
+brew install sops age
+# Debian/Ubuntu: age pelo apt; sops pelo binário da release
+#   https://github.com/getsops/sops/releases
+sudo apt-get install -y age
+sops --version    # 3.9 ou mais nova
+age --version
+```
+
+Na VPS não se instala nada: lá, o `sops` roda pela imagem oficial (9.8 e o deploy).
+
+### 9.2 Chaves age
+
+Gere as duas chaves na sua máquina, no mesmo terminal da 9.3 (ela usa o `$tmp`). O `age-keygen` grava o arquivo com
+permissão `600` e mostra a chave pública (`age1...`):
+
+```sh
+mkdir -m 700 -p ~/.config/orakel
+age-keygen -o ~/.config/orakel/age-dono.key    # Public key: age1... (a do dono)
+tmp=$(mktemp -d)
+age-keygen -o "$tmp/age-vps.key"               # Public key: age1... (a da VPS)
+age-keygen -y ~/.config/orakel/age-dono.key    # repete a pública do dono
+age-keygen -y "$tmp/age-vps.key"               # repete a pública da VPS
+```
+
+Guarde as duas chaves privadas (o conteúdo de cada arquivo, inclusive a linha
+`AGE-SECRET-KEY-...`) no gestor de senhas, como dois itens: `orakel age VPS` e
+`orakel age dono`. Essa é a cópia offline. Sem a VPS e sem ela, o arquivo cifrado fica ilegível,
+e os valores precisam ser refeitos a partir das fontes (Cloudflare, R2, Postgres) com chaves
+novas.
+
+Para o `sops` achar a chave do dono, acrescente ao `~/.zshrc` (ou ao `~/.bashrc`) e abra um
+terminal novo:
+
+```sh
+export SOPS_AGE_KEY_FILE="$HOME/.config/orakel/age-dono.key"
+```
+
+### 9.3 Chave da VPS em `/opt/orakel/age.key`
+
+A pasta da instalação é a do `compose.yaml`, porque o Compose lê o `.env` de lá. Na VPS:
 
 ```sh
 sudo install -d -m 700 -o orakel -g orakel /opt/orakel
-install -m 600 /dev/null /opt/orakel/.env
 ```
 
-O repositório é privado, então copie o `compose.yaml` da sua máquina. `<pasta-do-platform>` é a
-pasta onde você clonou o repositório `platform` (por exemplo, `~/dev/platform`):
+Na sua máquina, envie a chave da VPS pelo SSH, sem passar por arquivo temporário na VPS, e apague
+a cópia local. No gestor de senhas ela já está guardada (9.2):
+
+```sh
+ssh orakel-vps 'umask 077 && cat > /opt/orakel/age.key' < "$tmp/age-vps.key"
+ssh orakel-vps 'chmod 600 /opt/orakel/age.key && ls -l /opt/orakel/age.key'
+rm -r "$tmp"
+```
+
+O `ls` precisa mostrar `-rw-------` e o dono `orakel`. Numa reinstalação, cole a chave do item
+`orakel age VPS` do gestor de senhas num arquivo temporário e use os mesmos comandos.
+
+Numa instalação nova, copie também o `compose.yaml` da sua máquina, porque o repositório é
+privado. `<pasta-do-platform>`
+é a pasta onde você clonou o repositório `platform` (por exemplo, `~/dev/platform`):
 
 ```sh
 git -C <pasta-do-platform> pull --ff-only origin main
@@ -589,30 +668,158 @@ Toda mudança em `infra/vps/**` gera imagem, então o `compose.yaml` da `main` �
 imagem mais recente (passo 7.3). Esta cópia só serve à instalação: depois da seção 13, cada
 deploy traz o `compose.yaml` da própria versão.
 
-Gere os segredos com caracteres seguros em URL. A senha do Postgres entra sem escape no
-`DATABASE_URL`, e cada token interno precisa de 32 caracteres ou mais:
+### 9.4 `.sops.yaml`
+
+O `.sops.yaml` na raiz do repositório diz ao `sops` com quais chaves públicas cifrar o
+`infra/vps/production.env`. Na raiz do checkout, troque os dois marcadores pelas chaves públicas
+da 9.2:
+
+```sh
+cd <pasta-do-platform>
+cat > .sops.yaml <<'EOF'
+creation_rules:
+  - path_regex: infra/vps/production\.env$
+    age: >-
+      <chave-publica-da-vps>,
+      <chave-publica-do-dono>
+EOF
+```
+
+Só as chaves públicas (`age1...`) entram aqui. Rode os comandos do `sops` sempre da raiz do
+checkout, porque é dali que ele acha o `.sops.yaml`.
+
+### 9.5 Criar o `infra/vps/production.env`
+
+Numa instalação nova, gere os segredos com caracteres seguros em URL. A senha do Postgres entra
+sem escape no `DATABASE_URL`, e cada token interno precisa de 32 caracteres ou mais:
 
 ```sh
 openssl rand -hex 32    # um valor novo para cada: POSTGRES_PASSWORD, EXPORT_BUILD_TOKEN,
                         # EXPORT_PREVIEW_TOKEN e GENERATOR_TOKEN
 ```
 
-Preencha o arquivo de um dos dois jeitos:
+Abra o arquivo novo no editor. O `sops` cifra ao salvar, e o valor em claro nunca chega ao
+disco:
 
-- **Direto na VPS:** `nano /opt/orakel/.env`.
-- **Na sua máquina, e depois envie:** monte o arquivo como `.env.prod` na raiz do checkout do
-  `platform` (o Git ignora `.env.*`), no formato `NOME=valor`, sem aspas e sem espaços em volta
-  do `=`. Depois envie com o nome `.env` e confira a permissão:
+```sh
+cd <pasta-do-platform>
+EDITOR=nano sops infra/vps/production.env
+```
 
-  ```sh
-  scp <pasta-do-platform>/.env.prod orakel-vps:/opt/orakel/.env
-  ssh orakel-vps 'chmod 600 /opt/orakel/.env && ls -l /opt/orakel/.env'
-  ```
+O editor abre com um exemplo. Apague-o e preencha as variáveis da tabela abaixo (9.9), no
+formato `NOME=valor`, sem aspas e sem espaços em volta do `=`. O `BACKOFFICE_TAG` não entra,
+porque o deploy o grava. Confira e faça o commit direto na `main`:
 
-  O `ls` precisa mostrar `-rw-------` e o dono `orakel`. A cada mudança no `.env.prod`, repita
-  o envio e recrie os serviços (seção 10).
+```sh
+grep -c 'ENC\[' infra/vps/production.env       # uma linha por variável
+sops decrypt infra/vps/production.env | cut -d= -f1    # só os nomes
+git switch main && git pull --ff-only origin main
+git add .sops.yaml infra/vps/production.env
+git commit -m 'chore(infra): cria os valores de produção cifrados'
+git push origin main
+```
 
-As variáveis:
+O push muda `infra/vps/**`, então gera imagem e deploy, como qualquer mudança de valor (9.7).
+Na primeira instalação, o deploy automático ainda não existe: siga para a 9.8.
+
+### 9.6 Migrar o `.env` atual
+
+Numa VPS que já roda com um `.env` escrito à mão, os valores passam dele para o arquivo cifrado.
+Na raiz do checkout, na sua máquina, leia o `.env` da VPS sem o `BACKOFFICE_TAG` e cifre direto
+do SSH. O valor em claro não é gravado na sua máquina:
+
+```sh
+cd <pasta-do-platform>
+git switch main && git pull --ff-only origin main
+ssh orakel-vps "grep -v '^BACKOFFICE_TAG=' /opt/orakel/.env" |
+  sops encrypt --filename-override infra/vps/production.env \
+    --input-type dotenv --output-type dotenv /dev/stdin > infra/vps/production.env
+```
+
+Confira que o arquivo cifrado tem os mesmos valores da VPS, sem mostrar nenhum deles, e que
+tem as variáveis da tabela (9.9):
+
+```sh
+cmp -s <(sops decrypt infra/vps/production.env) \
+  <(ssh orakel-vps "grep -v '^BACKOFFICE_TAG=' /opt/orakel/.env") && echo iguais
+sops decrypt infra/vps/production.env | cut -d= -f1    # só os nomes
+```
+
+A primeira linha precisa imprimir `iguais`. Se não imprimir, apague o arquivo e repita a
+migração. Depois faça o commit direto na `main`:
+
+```sh
+git add .sops.yaml infra/vps/production.env
+git commit -m 'chore(infra): migra os valores de produção para o arquivo cifrado'
+git push origin main
+```
+
+O `/opt/orakel/.env` da VPS fica onde está. A partir de agora o deploy o gera de novo a cada
+versão, então não o edite mais. Por fim, acabe com as cópias mantidas à mão:
+
+- apague o `.env.prod` da raiz do checkout, se existir: `rm -f <pasta-do-platform>/.env.prod`;
+- apague do gestor de senhas os itens com valores do `.env` (tokens internos, senha do
+  Postgres, chaves do R2, da Anthropic e da Cloudflare). O gestor fica só com as duas chaves age
+  (9.2) e as datas de rotação (seção 12).
+
+### 9.7 Mudar um valor
+
+Acrescentar, alterar ou remover um valor não usa SSH. É um commit do arquivo cifrado na `main`,
+que vira um deploy comum, com a conferência, a volta automática e o aviso de qualquer deploy
+(13.5 e 13.7). Na raiz do checkout:
+
+```sh
+cd <pasta-do-platform>
+git switch main && git pull --ff-only origin main
+EDITOR=nano sops infra/vps/production.env    # edite, salve e feche
+git diff --stat infra/vps/production.env
+git commit -m 'chore(infra): <o que mudou, sem o valor>' infra/vps/production.env
+git push origin main
+```
+
+O diff mostra quais variáveis mudaram, nunca os valores. Na mensagem do commit, cite só o nome da
+variável. Acompanhe o run do `Deploy`, que chega pelo aviso (13.5):
+
+```sh
+gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --limit 1 \
+  --json headSha,conclusion,url
+```
+
+O `headSha` precisa ser o do seu commit e a `conclusion`, `success`. Se o valor novo deixar o
+Backoffice doente, a versão é revertida sozinha e o aviso chega. Corrija com outro commit do
+arquivo (13.7).
+
+### 9.8 `.env` da instalação
+
+Só na primeira subida (seção 10), antes de existir o deploy automático, e numa reinstalação: o
+`.env` é gerado à mão, na VPS, do mesmo jeito que o deploy faz. Envie o arquivo cifrado. Ele não
+tem nenhum valor em claro:
+
+```sh
+scp <pasta-do-platform>/infra/vps/production.env orakel-vps:/opt/orakel/production.env
+```
+
+Na VPS, decifre com a imagem oficial do `sops` e acrescente o `BACKOFFICE_TAG` do passo 7.3:
+
+```sh
+cd /opt/orakel
+umask 077
+docker run --rm \
+  -v /opt/orakel/age.key:/age.key:ro -e SOPS_AGE_KEY_FILE=/age.key \
+  -v /opt/orakel/production.env:/production.env:ro \
+  ghcr.io/getsops/sops:v3.13.3@sha256:857f5a151ac0b2bfc55c1e4e5581d66fb8e268e4d106b38e74191f3bac9d58ea \
+  decrypt /production.env > .env
+echo 'BACKOFFICE_TAG=<sha>' >> .env
+rm production.env
+ls -l .env    # -rw------- orakel
+```
+
+Depois da seção 13, o deploy refaz o `.env` a cada versão, e este passo não se repete.
+
+### 9.9 Variáveis
+
+O arquivo cifrado precisa ter estas variáveis. A tabela é a referência do conteúdo, e os valores
+ficam só no arquivo:
 
 | Variável                       | Valor ou origem                                                       |
 | ------------------------------ | --------------------------------------------------------------------- |
@@ -632,23 +839,24 @@ As variáveis:
 | `CONTROL_PLANE_DOMAIN`         | `<dominio>`                                                           |
 | `CLOUDFLARED_TUNNEL_ID`        | Passo 4: UUID do `cloudflared tunnel create`                          |
 | `CLOUDFLARED_CREDENTIALS_FILE` | Passo 4: `/etc/orakel/cloudflared-credentials.json`                   |
-| `BACKOFFICE_TAG`               | Passo 7.3: SHA do commit                                              |
 | `LLM_API_KEY`                  | Passo 8 (90 dias)                                                     |
 | `CLOUDFLARE_ACCOUNT_ID`        | Passo 3.6: Account ID, 32 caracteres hexadecimais                     |
 | `CLOUDFLARE_ZONE_READ_TOKEN`   | Passo 3.7 (90 dias)                                                   |
 
 - **Obrigatórias no compose:** as 16 primeiras são `:?` no `compose.yaml`. Sem uma delas, o
   Compose não sobe nada, porque interpola o arquivo inteiro, inclusive o `build-runner`.
-- **`BACKOFFICE_TAG` e `LLM_API_KEY`:** não são `:?`, mas o Backoffice não sobe sem elas. A
-  primeira escolhe a imagem. Sem a segunda, o `env.ts` recusa o boot, a não ser com
+- **`BACKOFFICE_TAG`:** fica fora do arquivo. O deploy a grava no `.env` com o SHA da versão (e
+  a 9.8, à mão). Ela escolhe a imagem.
+- **`LLM_API_KEY`:** não é `:?`, mas sem ela o `env.ts` recusa o boot, a não ser com
   `LLM_MODEL=fixture`, que gera sem LLM, só para testar a instalação.
 - **`CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_ZONE_READ_TOKEN`:** também não são `:?`, mas com
   `DEPLOY_TARGET=cloudflare` o `backoffice-worker` as valida ao subir e não sobe sem elas.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10) e `LLM_MODEL`. `SENTRY_DSN` e
   `HEARTBEAT_BASE_URL` vazias desligam os erros e os heartbeats.
-- **Cópia dos segredos:** guarde uma cópia fora da VPS, no gestor de senhas de quem opera. O
-  gestor de segredos na VPS ainda não foi definido (§9.2).
+- **Sem cópia fora do arquivo:** nenhum desses valores é guardado em outro lugar, nem no gestor
+  de senhas. Perdeu um? Decifre o arquivo com a chave do dono (`sops decrypt`). Só as chaves age
+  têm cópia offline (9.2).
 
 ## 10. Subida
 
@@ -780,13 +988,16 @@ Usar o Backoffice depois do login depende da conta do dono, criada no passo 10.1
 
 ## 12. Registro do que foi criado
 
-Anote no gestor de senhas, com a data de criação e a de rotação (§9.2):
+Anote no gestor de senhas a data de criação e a de rotação de cada item (§9.2). Os valores do
+R2, da Cloudflare, da Anthropic, dos tokens internos e do Postgres ficam só no arquivo cifrado
+(seção 9): deles, o gestor guarda só as datas. As chaves age são a única cópia offline.
 
 | Item                                       | Rotação             |
 | ------------------------------------------ | ------------------- |
 | Senha de root (hPanel) e senha do `orakel` | anual               |
 | Admin do Easypanel (senha e 2FA)           | anual               |
 | Chave SSH `orakel_vps`                     | em troca de máquina |
+| Chaves age da VPS e do dono (9.2)          | em troca de máquina |
 | Chave de deploy `orakel_deploy` (13.4)     | anual               |
 | `cert.pem` e credencial do Tunnel          | em troca de máquina |
 | OAuth App do GitHub (Client secret)        | anual               |
@@ -954,7 +1165,7 @@ resultados:
 | ------------------------------------------------------------------- | -------- | -------------------------------------------------- |
 | `no ar`                                                             | verde    | A versão nova está no ar                           |
 | `barrada no ensaio do perfil production; nada foi trocado na VPS`   | vermelho | O compose da versão não sobe nem no runner (13.7)  |
-| `barrada: nada foi trocado na VPS`                                  | vermelho | A versão não fecha com o `.env` da VPS (13.7)      |
+| `barrada: nada foi trocado na VPS`                                  | vermelho | A versão não fecha com os valores cifrados (13.7)  |
 | `revertida: a versão subiu, não ficou saudável e a anterior voltou` | vermelho | A anterior está no ar de novo, sem ação sua (13.7) |
 | `falhou (...)`                                                      | vermelho | Outra falha, inclusive a da própria volta (13.7)   |
 | `não executado (falha antes da conexão)`                            | vermelho | O job não chegou a entrar na VPS                   |
@@ -1045,7 +1256,8 @@ seguem como estavam, e a versão anterior continua no ar. A barrada acontece em 
   criar ou iniciar algum serviço do perfil `production` do commit. O motivo é a última linha
   `rehearse:`, e o resumo traz as últimas linhas do ensaio. O problema está no
   `infra/vps/compose.yaml` do commit, e não na VPS;
-- **Na VPS** (job `Implantar na VPS`, antes da troca): a versão pede algo que o `.env` não tem, ou tem com valor inválido.
+- **Na VPS** (job `Implantar na VPS`, antes da troca): a versão pede algo que o `.env` gerado
+  do arquivo cifrado não tem, ou tem com valor inválido.
   O motivo diz qual das duas conferências barrou:
 
   | Motivo                                                 | O que houve                                                                                                                                               |
@@ -1070,17 +1282,25 @@ Os containers da versão nova já foram trocados pelos da anterior, então o `do
 da VPS mostra a anterior. A saída da versão nova (o `up`, a sonda, o retrato dos containers) está
 no log do run. A versão revertida não é tentada de novo sozinha.
 
-**Tentar de novo.** O `deploy.yml` nunca repete sozinho. Há dois caminhos:
+**Tentar de novo.** O `deploy.yml` nunca repete sozinho. Há dois caminhos, o novo merge e o
+push do arquivo cifrado:
 
-| Caso                                                                                                          | Como tentar de novo                                                                                                                      |
-| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Barrada no ensaio                                                                                             | Corrija o `infra/vps/compose.yaml` e faça um **novo merge**. O mesmo commit seria barrado de novo                                        |
-| Barrada na VPS                                                                                                | Acrescente (ou corrija) no `.env` da VPS as variáveis listadas no log (seção 9, `.env.example`) e use o **Re-run** do mesmo run (abaixo) |
-| Revertida por um defeito no código ou no compose                                                              | Corrija e faça um **novo merge**                                                                                                         |
-| Revertida por um valor do `.env` que passa na conferência mas não funciona (credencial recusada, por exemplo) | Corrija o valor no `.env` e use o **Re-run** do mesmo run                                                                                |
+| Caso                                                             | Como tentar de novo                                                                                           |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Barrada no ensaio                                                | Corrija o `infra/vps/compose.yaml` e faça um **novo merge**. O mesmo commit seria barrado de novo             |
+| Barrada na VPS por variável faltando ou inválida                 | Acrescente (ou corrija) no arquivo cifrado as variáveis listadas no log e faça **push** (9.7, `.env.example`) |
+| Revertida por um defeito no código ou no compose                 | Corrija e faça um **novo merge**                                                                              |
+| Revertida por um valor que passa na conferência mas não funciona | Corrija o valor no arquivo cifrado e faça **push** (9.7). Credencial recusada, por exemplo                    |
 
-O **Re-run** implanta de novo o mesmo SHA, sem novo merge: na página do run, **Re-run jobs** →
-**Re-run failed jobs**, ou pelo terminal:
+O push do arquivo cifrado é um commit na `main` que muda `infra/vps/**`, então gera imagem e um
+deploy novo, sem novo merge de código. Esse deploy leva o código da versão barrada ou revertida
+(que já está na `main`) com o valor novo, e é ele que entra no ar. Não use o **Re-run** para
+isso: ele implanta de novo o mesmo SHA, com o arquivo cifrado daquele commit, e falharia do
+mesmo jeito. Não
+edite o `.env` da VPS: o próximo deploy o refaz a partir do arquivo cifrado.
+
+Nas outras falhas (abaixo), o **Re-run** implanta de novo o mesmo SHA, sem novo merge: na
+página do run, **Re-run jobs** → **Re-run failed jobs**, ou pelo terminal:
 
 ```sh
 gh run rerun <id-do-run> --repo Orakel-AI-Content/platform --failed
