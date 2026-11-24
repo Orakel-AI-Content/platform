@@ -44,6 +44,10 @@ COPY --from=prune --chown=node:node /repo/out/full/ ./
 COPY --from=build --chown=node:node /repo/packages/tokens/dist ./packages/tokens/dist
 COPY --from=build --chown=node:node /repo/apps/backoffice/.next/standalone ./apps/backoffice/.next/standalone
 COPY --from=build --chown=node:node /repo/apps/backoffice/.next/static ./apps/backoffice/.next/standalone/apps/backoffice/.next/static
+# Compose e scripts de deploy do próprio commit, para o deploy extraí-los da imagem: imagem
+# e compose sempre da mesma versão. Fora do workspace, não saem no turbo prune; vêm do
+# contexto. Dono root: só leitura para o usuário node.
+COPY infra/vps/ ./infra/vps/
 WORKDIR /repo/apps/backoffice
 USER node
 EXPOSE 3000
