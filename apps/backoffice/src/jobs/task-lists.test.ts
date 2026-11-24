@@ -22,6 +22,7 @@ import { CHECK_RELEASE_IMAGE_TASK, RELEASE_RUN_TASK } from '../domain/releases/r
 import { LINK_CHECK_TASK } from '../domain/reviews/link-checks.ts';
 import { REVIEW_OPINION_TASK } from '../domain/reviews/opinions.ts';
 import type { WorkerRemover, ZoneChecker } from '../lib/cloudflare.ts';
+import { DEPLOY_PROBE_TASK } from './tasks/deploy-probe.ts';
 import {
   BUILD_RUNNER_CRONTAB,
   buildRunnerTasks,
@@ -118,6 +119,18 @@ describe('backoffice-worker', () => {
     expect(RESTORE_MEDIA_TASK).toBe('restore-site-media');
     expect(tasks[RESTORE_MEDIA_TASK]).toBeTypeOf('function');
   });
+
+  it('registra a sonda do deploy no worker, o processo que ela prova', () => {
+    const tasks = workerTasks({
+      db: {} as Db,
+      store: {} as ObjectStore,
+      generation: { model: resolveModel('fixture'), pricing: {} },
+      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
+      zones: {} as ZoneChecker,
+    });
+
+    expect(tasks[DEPLOY_PROBE_TASK]).toBeTypeOf('function');
+  });
 });
 
 describe('build-runner', () => {
@@ -162,6 +175,7 @@ describe('build-runner', () => {
     expect(Object.keys(runner)).not.toContain(LINK_CHECK_TASK);
     expect(Object.keys(runner)).not.toContain(EMPTY_SITE_MEDIA_TASK);
     expect(Object.keys(runner)).not.toContain(RESTORE_MEDIA_TASK);
+    expect(Object.keys(runner)).not.toContain(DEPLOY_PROBE_TASK);
   });
 
   it('o build-runner não tem cron: a conferência da infra não roda sozinha', () => {
