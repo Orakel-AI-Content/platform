@@ -284,8 +284,14 @@ regra para as duas, esses sites saem do ar assim que o firewall é ativado.
    - Ação **Aceitar**;
    - Protocolo **TCP**;
    - Porta **22**;
-   - Fonte: personalizada com o seu IP, se ele for fixo, ou **Qualquer lugar**;
+   - Fonte **Qualquer lugar**;
    - **Adicionar regra**.
+
+   O deploy automático (seção 13) entra por esta porta a partir dos runners do GitHub, que não
+   têm IP fixo, então a fonte não pode ser restrita ao seu IP (ADR 0030). A proteção fica no
+   SSH só por chave, sem senha e sem root (passo 2.5), e na chave de deploy restrita, que só
+   aceita um SHA de commit.
+
 3. Só se a VPS hospedar outros sites: mais duas regras iguais, com as portas **80** e **443** e a
    fonte **Qualquer lugar**. Numa VPS só do Backoffice, não as crie.
 4. Nunca crie regra para 3000, 2377 nem 7946. O Backoffice só entra pelo Tunnel, que é conexão de
