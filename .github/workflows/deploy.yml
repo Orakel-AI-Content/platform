@@ -1,0 +1,82 @@
+# Deploy do Backoffice na VPS (ADR 0030): depois de cada run do Images concluído com sucesso na
+# main, entra na VPS por SSH com a chave de deploy restrita e envia só o SHA do commit. O forced
+# command da chave (infra/vps/deploy/bootstrap.sh) baixa a imagem backoffice:<sha>, extrai dela o
+# compose e os scripts de deploy e troca a versão; nada do repositório sai do runner.
+#
+# Única exceção à regra "CI sem segredos" (.claude/rules/ci.md): os secrets DEPLOY_SSH_KEY,
+# DEPLOY_HOST e DEPLOY_KNOWN_HOSTS ficam no Environment production, visível só para este job.
+# O aviso ao dono é a notificação nativa do GitHub sobre o resultado do run.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [Images]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Dois merges seguidos implantam em ordem: o segundo espera. Cancelar o primeiro interromperia
+# uma troca de versão no meio.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Implantar na VPS
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    # A troca espera o build de site em andamento pelo stop_grace_period do build-runner
+    # (1830 s); a folga cobre o pull das imagens e o `up --wait`. Travou, o run falha e avisa.
+    timeout-minutes: 40
+    steps:
+      - name: Chave e known_hosts
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+
+      # O código de saída do ssh é o do bootstrap na VPS: qualquer falha lá falha o run.
+      - name: Trocar a versão
+        id: ssh
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          ssh -i "$RUNNER_TEMP/deploy_key" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            -o ConnectTimeout=30 \
+            -o ServerAliveInterval=60 \
+            "orakel@$DEPLOY_HOST" "$SHA"
+
+      - name: Resumo
+        if: always()
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.event.workflow_run.head_sha }}
+          OUTCOME: ${{ steps.ssh.outcome }}
+        run: |
+          case "$OUTCOME" in
+            success) result='no ar' ;;
+            skipped) result='não executado (falha antes da conexão)' ;;
+            *) result="falhou ($OUTCOME)" ;;
+          esac
+          {
+            echo '## Deploy do Backoffice'
+            echo
+            echo "- Versão: [\`$SHA\`]($COMMIT_URL)"
+            echo "- Resultado: $result"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remover a chave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
