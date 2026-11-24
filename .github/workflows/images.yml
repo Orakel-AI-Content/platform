@@ -15,6 +15,9 @@ on:
       # Raiz e módulo OpenTofu embutidos no infra-runner (ADR 0027).
       - 'infra/site/**'
       - 'infra/modules/**'
+      # Compose e scripts de deploy embutidos no backoffice: todo merge que afeta produção
+      # gera imagens com o próprio SHA.
+      - 'infra/vps/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/images.yml'
