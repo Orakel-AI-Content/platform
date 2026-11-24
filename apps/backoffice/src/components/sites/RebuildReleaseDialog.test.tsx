@@ -14,8 +14,7 @@ import { RebuildReleaseDialog, type RebuildRelease } from './RebuildReleaseDialo
 // "Escolher outra versão do motor" (o "Reconstruir na release" de #515): o Select das releases
 // disponíveis começando na atual (ou na mais recente) a cada abertura e o `onConfirm` com a tag
 // escolhida, sem aviso de imagem ausente (#691: a página só passa as `disponivel`). Sem gatilho
-// (#595): aqui, um botão de teste o abre; a action e o retorno ficam no `SiteOperations`. Foco e
-// axe no navegador, em `RebuildReleaseDialog.browser.test.tsx`.
+// (#595): aqui, um botão de teste o abre; a action e o retorno ficam no `SiteOperations`.
 
 const RELEASES: RebuildRelease[] = [{ tag: '1.3.0' }, { tag: '1.2.0' }, { tag: '1.1.0' }];
 const NAME = 'Reconstruir o site numa release?';

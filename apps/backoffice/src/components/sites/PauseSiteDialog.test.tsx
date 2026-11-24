@@ -12,8 +12,7 @@ import { PauseSiteDialog } from './PauseSiteDialog.tsx';
 
 // "Pausar" com motivo (#650): o motivo é obrigatório (vazio ou só espaços mostra o erro no campo
 // e não confirma), vai aparado ao `onConfirm` e o campo começa vazio a cada abertura. O diálogo
-// não tem gatilho: aqui, um botão de teste o abre. Foco no navegador, em
-// `PauseSiteDialog.browser.test.tsx`.
+// não tem gatilho: aqui, um botão de teste o abre.
 
 const NAME = 'Pausar exemplo-a?';
 let app: HTMLElement;

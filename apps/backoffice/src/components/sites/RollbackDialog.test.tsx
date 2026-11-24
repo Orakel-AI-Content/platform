@@ -15,7 +15,7 @@ import { RollbackDialog } from './RollbackDialog.tsx';
 // Reverter (#514): o Select das versões revertíveis (a página já entrega sem a ativa) começando
 // na mais recente a cada abertura e o `onConfirm` com a versão escolhida. O diálogo não tem
 // gatilho (#595): aqui, um botão de teste o abre; a action e o retorno ficam no
-// `SiteOperations`. Foco e axe no navegador, em `RollbackDialog.browser.test.tsx`.
+// `SiteOperations`.
 
 const VERSIONS: RollbackVersion[] = [
   {

@@ -13,8 +13,8 @@ nextEnv.loadEnvConfig(path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 // DATABASE_URL do env.ts do app. O config roda no processo principal e em cada worker.
 if (process.env.E2E_DATABASE_URL) process.env.DATABASE_URL = process.env.E2E_DATABASE_URL;
 
-// Só fluxos críticos (ADR 0019 da raiz): aparência, teclado e acessibilidade das telas ficam nos
-// testes de componente (`*.browser.test.tsx`). Duas camadas (#474). Padrão: `telas`, contra o Next (`next start` no CI, `next dev` fora
+// Só fluxos críticos (ADR 0019 da raiz): aparência, teclado e acessibilidade das telas ficam sem
+// verificação automática (ADR 0032 da raiz). Duas camadas (#474). Padrão: `telas`, contra o Next (`next start` no CI, `next dev` fora
 // dele), o Postgres da DATABASE_URL e um access-mock próprio, sem Caddy, S3, worker nem
 // build-runner; o globalSetup migra e semeia o banco. Os testes `@stack` precisam da pilha e
 // ficam de fora. Com E2E_STACK=1 (test:e2e, local:e2e:area e e2e.yml), contra o ambiente local
