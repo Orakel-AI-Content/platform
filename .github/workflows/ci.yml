@@ -309,6 +309,13 @@ jobs:
         run: docker/bake.sh default --print
       - name: Resumo do plano do infra-runner
         run: docker/infra-runner/test/summary.sh
+      # Deploy da VPS (ADR 0030), com Docker falso; o shellcheck já vem no ubuntu-latest.
+      - name: Shellcheck do deploy da VPS
+        run: shellcheck -x -P SCRIPTDIR infra/vps/deploy/*.sh infra/vps/deploy/test/*.sh
+      - name: Testes do deploy da VPS
+        run: |
+          infra/vps/deploy/test/bootstrap.sh
+          infra/vps/deploy/test/deploy.sh
 
   # OpenTofu da infraestrutura de cada site (ADR 0027): formato e validação sem credenciais. O
   # `init -backend=false` não toca no tofu-state nem pede a senha do estado.
