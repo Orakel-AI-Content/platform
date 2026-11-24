@@ -27,6 +27,11 @@ CLICKHOUSE_PASSWORD=orakel-ci -p 127.0.0.1:58123:8123 clickhouse/clickhouse-serv
 - **Componente** (`src/**/*.test.tsx`, ao lado do componente, dentro do `test`): happy-dom,
   declarado no arquivo (`// @vitest-environment happy-dom`). Não há camada em navegador real:
   axe/WCAG, teclado, foco e tema não têm verificação automática (ADR 0032 da raiz).
+- **Projetos do `test`** (#956): `unit` (`*.test.ts`, pool `forks`) e `component`
+  (`*.test.tsx`, pool `vmForks`, um contexto de VM por arquivo no mesmo processo), com no mínimo
+  dois workers. O ambiente continua vindo do comentário no arquivo, não do projeto. Num `.tsx`,
+  `instanceof` com objetos do Node (erros e respostas do `fetch`) falha entre contextos: teste
+  essa lógica num `.ts`. Um só projeto: `pnpm vitest run --project component`.
 - **Contrato** (`test/contract/`): cada arquivo migra e limpa o banco (`helpers.ts`);
   rodam um arquivo por vez. Antes de migrar, a suíte recusa um banco com sites que ela não
   marcou (tabela `contract_suite`, fora das migrations): apontada para o banco do
