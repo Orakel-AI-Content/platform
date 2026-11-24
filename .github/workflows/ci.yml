@@ -314,6 +314,7 @@ jobs:
         run: |
           infra/vps/deploy/test/bootstrap.sh
           infra/vps/deploy/test/deploy.sh
+          infra/vps/deploy/test/summary.sh
       # Cria e inicia o perfil production com valores falsos: pega o que o `config` e o `create`
       # aceitam e só o `start` recusa (#928). O runner é descartável, sem as redes orakel-*.
       - name: Ensaio do perfil production
