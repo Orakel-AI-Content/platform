@@ -83,8 +83,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.sites == 'true' || needs.changes.outputs.backoffice == 'true' || needs.changes.outputs.workspace == 'true'
     runs-on: ubuntu-latest
-    # Spike AE × ClickHouse do edge-local (ADR 0014 da raiz) e cliente SQL do backoffice: as
-    # consultas do agregador no ClickHouse, na mesma versão do ambiente local.
+    # Spike AE × ClickHouse do edge-local (ADR 0014 da raiz), na mesma versão do ambiente local.
+    # Os unitários do Backoffice rodam em `backoffice-test`, em paralelo (#943).
     services:
       clickhouse:
         image: clickhouse/clickhouse-server:25.8.33.6@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
@@ -100,6 +100,46 @@ jobs:
       EDGE_LOCAL_TEST_CLICKHOUSE_URL: http://localhost:8123
       EDGE_LOCAL_TEST_CLICKHOUSE_USER: orakel
       EDGE_LOCAL_TEST_CLICKHOUSE_PASSWORD: orakel-ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
+      - run: pnpm format:check
+      - run: pnpm turbo run lint typecheck //#lint:root --affected
+      # O --filter do Turbo escolhe pacotes, não tarefas: o `test` vai numa invocação à parte para
+      # o lint e o typecheck do Backoffice seguirem aqui. Com --affected, o filtro é interseção.
+      - run: pnpm turbo run test --affected --filter=!@orakel/backoffice
+
+  # Unitários do Backoffice, a cauda do `quality`, num job próprio (#943). Os de integração
+  # (`*.integration.test.ts`) leem o ClickHouse pelo BACKOFFICE_TEST_AE_SQL_URL; sem ela, pulam.
+  backoffice-test:
+    name: Testes do Backoffice
+    needs: changes
+    if: needs.changes.outputs.backoffice == 'true' || needs.changes.outputs.workspace == 'true'
+    runs-on: ubuntu-latest
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8.33.6@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
+        env:
+          CLICKHOUSE_USER: orakel
+          CLICKHOUSE_PASSWORD: orakel-ci
+        ports:
+          - 8123:8123
+        options: >-
+          --health-cmd "wget -q -O /dev/null http://127.0.0.1:8123/ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
       # Cliente SQL do Analytics Engine do backoffice (#545), no banco default do serviço.
       BACKOFFICE_TEST_AE_SQL_URL: http://orakel:orakel-ci@localhost:8123/?database=default
     steps:
@@ -117,8 +157,7 @@ jobs:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
-      - run: pnpm format:check
-      - run: pnpm turbo run lint typecheck test //#lint:root --affected
+      - run: pnpm turbo run test --affected --filter=@orakel/backoffice
 
   contract:
     name: Contrato da API de exportação
