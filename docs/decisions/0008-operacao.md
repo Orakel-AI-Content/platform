@@ -1,6 +1,7 @@
 # 0008 – Operação: ambiente local, CI, imagens, logs e erros
 
-- Status: aceito (o E2E foi parcialmente substituído pelo 0016: suíte completa no CI a cada PR)
+- Status: aceito (o E2E foi parcialmente substituído pelo 0016: suíte completa no CI a cada PR;
+  o deploy do Backoffice, pelo 0030)
 - Data: 2026-09-29
 
 ## Contexto
@@ -39,8 +40,9 @@ infraestrutura mínimo.
 - **Erros:** o domínio devolve erro esperado como valor (união discriminada, estilo
   `safeParse`); inesperado lança; as bordas traduzem para `application/problem+json`
   (RFC 9457) ou código de saída.
-- **Deploy:** sites e Worker na Cloudflare; backoffice na VPS com compose; OpenTofu e
-  Ansible entram no primeiro deploy.
+- **Deploy:** sites e Worker na Cloudflare; backoffice na VPS com compose, implantado por
+  push do GitHub Actions com chave SSH restrita (ADR 0030, que substitui o Ansible previsto
+  aqui); OpenTofu nos sites (ADR 0027).
 
 ## Alternativas consideradas
 
