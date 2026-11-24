@@ -4,6 +4,7 @@
 #   web      node .next/standalone/apps/backoffice/server.js   (padrão)
 #   worker   node src/bin/worker.ts
 #   build-runner, migrate, seed: node src/bin/<nome>.ts
+#   check-env <serviço>: node src/bin/check-env.ts <serviço>   (conferência do ambiente, deploy.sh)
 # Os processos Node rodam direto do .ts. O Node não remove tipos dentro de node_modules,
 # então a imagem mantém o layout do workspace: os pacotes internos (ex.: content-model)
 # são links para /repo/packages, não cópias em node_modules.
