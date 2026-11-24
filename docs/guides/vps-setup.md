@@ -793,63 +793,283 @@ Anote no gestor de senhas, com a data de criação e a de rotação (§9.2):
 | Chave da Anthropic                         | 90 dias             |
 | Tokens internos e senha do Postgres        | 12 meses            |
 
-## 13. Atualizar o Backoffice
+## 13. Deploy automático
 
-Use para publicar uma versão nova numa VPS já instalada. A rotina é manual: não há deploy
-automático. O `images.yml` publica as imagens a cada merge na `main` que mexe no código, e quem
-opera escolhe quando levá-las à VPS.
+Depois desta seção, toda versão nova chega sozinha à VPS (ADR 0030). Cada merge na `main` que
+altera o Backoffice ou a configuração de produção (`infra/vps/**`) gera imagens no `images.yml`.
+Quando ele termina com sucesso, o `deploy.yml` entra na VPS por SSH com a chave de deploy e
+envia só o SHA do commit. Na VPS, o `bootstrap.sh` baixa a imagem `backoffice:<sha>`, extrai
+dela o `compose.yaml` e o `deploy.sh` do mesmo commit e troca a versão. Merge só de
+documentação não gera imagem, então não gera deploy nem aviso.
 
-1. **Na sua máquina**, pegue o SHA da imagem nova (passo 7.3) e atualize o checkout:
+A troca roda em duas fases. Primeiro sobem o `backoffice-migrate`, que aplica as migrações, e o
+resto do Backoffice. Depois sobem o `build-runner` e o `docker-socket-proxy`, que esperam o
+build de site em andamento terminar. Só são tocados os serviços do projeto Compose `orakel` que
+já existem, então os sites do Easypanel não são afetados.
+
+A instalação é feita uma vez, depois da seção 11, com o Backoffice já no ar. Pré-requisitos:
+o firewall com a porta 22 aberta a **Qualquer lugar** (passo 2.9), o `orakel` no grupo `docker`
+(passo 2.7) e o login do GHCR feito com o usuário `orakel` (passo 7.2).
+
+### 13.1 Chave de deploy
+
+1. Na sua máquina, gere um par só para o deploy, sem senha (o runner não tem como digitá-la) e
+   diferente da chave administrativa do passo 2.4:
 
    ```sh
-   gh run list --repo Orakel-AI-Content/platform --workflow images.yml --branch main \
-     --status success --limit 1 --json headSha --jq '.[0].headSha'
+   ssh-keygen -t ed25519 -N '' -C orakel-deploy -f ~/.ssh/orakel_deploy
+   ```
+
+2. A chave privada vai para o GitHub no passo 13.4 e depois sai da sua máquina. Não a use para
+   mais nada.
+
+### 13.2 Bootstrap na VPS
+
+O `bootstrap.sh` é o único script do deploy instalado na VPS. O resto vem da imagem de cada
+versão. Fica fora do `/opt/orakel` e pertence ao root, para que nada que o deploy extrai possa
+alterá-lo.
+
+1. Na sua máquina, com o checkout da `main` atualizado, envie o script:
+
+   ```sh
    git -C <pasta-do-platform> pull --ff-only origin main
+   scp <pasta-do-platform>/infra/vps/deploy/bootstrap.sh orakel-vps:/tmp/orakel-deploy
    ```
 
-2. **Na VPS**, anote a tag em uso. É ela que desfaz a atualização:
+2. Na VPS, instale-o:
 
    ```sh
-   grep '^BACKOFFICE_TAG=' /opt/orakel/.env
+   sudo install -m 755 -o root -g root /tmp/orakel-deploy /usr/local/bin/orakel-deploy
+   rm /tmp/orakel-deploy
    ```
 
-3. **Na sua máquina**, envie o `compose.yaml` da `main`. Ele pode ter mudado mesmo sem imagem
-   nova (seção 9):
+Se o `infra/vps/deploy/bootstrap.sh` mudar no repositório, repita os dois comandos. O
+`deploy.sh` e o `compose.yaml` não precisam disso, porque vêm sempre da imagem.
+
+### 13.3 Chave restrita no `authorized_keys`
+
+1. Na sua máquina, acrescente a chave pública ao `authorized_keys` do `orakel`, presa ao
+   bootstrap:
 
    ```sh
-   scp <pasta-do-platform>/infra/vps/compose.yaml orakel-vps:/opt/orakel/compose.yaml
+   printf 'restrict,command="/usr/local/bin/orakel-deploy" %s\n' "$(cat ~/.ssh/orakel_deploy.pub)" |
+     ssh orakel-vps 'cat >> ~/.ssh/authorized_keys'
+   ssh orakel-vps 'tail -n 1 ~/.ssh/authorized_keys'
    ```
 
-4. **Na VPS**, troque a tag e suba:
+   A última linha precisa começar com `restrict,command="/usr/local/bin/orakel-deploy"`, seguida
+   da chave `ssh-ed25519`. O `restrict` corta shell, PTY e encaminhamento de porta, de agente e
+   de X11. O `command=` faz todo login com essa chave rodar o bootstrap, que só aceita um SHA de
+   40 caracteres hexadecimais.
+
+2. Confira que a chave não abre shell. Os dois comandos precisam falhar com
+   `deploy: pedido recusado: envie só o SHA do commit (40 caracteres de 0-9a-f)`:
 
    ```sh
-   cd /opt/orakel
-   sed -i 's/^BACKOFFICE_TAG=.*/BACKOFFICE_TAG=<sha>/' .env
-   docker compose --profile production config --quiet
-   docker compose --profile production pull postgres backoffice-migrate backoffice-web \
-     backoffice-worker cloudflared
-   docker compose --profile production up -d postgres backoffice-migrate backoffice-web \
-     backoffice-worker cloudflared
-   docker compose ps -a
+   ssh -i ~/.ssh/orakel_deploy -o IdentitiesOnly=yes orakel@<ipv4-da-vps>
+   ssh -i ~/.ssh/orakel_deploy -o IdentitiesOnly=yes orakel@<ipv4-da-vps> 'id'
    ```
 
-   O `up` recria só o que mudou. O `backoffice-migrate` roda de novo e aplica as migrações
-   antes de o `backoffice-web` e o `backoffice-worker` subirem. O Backoffice fica fora do ar
-   enquanto os containers são recriados.
+3. Teste a cadeia inteira com o SHA da imagem mais recente (passo 7.3). Isso já faz um deploy
+   de verdade, então use uma versão que você aceita no ar:
 
-5. Confira o `ps -a` como na seção 10 e abra `https://backoffice.<dominio>`. Rode o `ps -a` de
-   novo depois de um minuto: o tempo de `Up` do `backoffice-worker` precisa ter crescido. Se
-   ele reinicia em laço, falta uma variável nova no `.env`, e o log diz qual:
-   `docker compose logs backoffice-worker`.
+   ```sh
+   ssh -i ~/.ssh/orakel_deploy -o IdentitiesOnly=yes orakel@<ipv4-da-vps> '<sha>'
+   ```
 
-- **Variável nova:** se a versão pede uma variável que o `.env` não tem, o `config --quiet`
-  ou o log do serviço a nomeia. Compare com o `.env.example` e a seção 9. Se você mantém o
-  `.env.prod` na sua máquina, altere nele e reenvie (seção 9), para os dois não divergirem.
-- **Voltar à versão anterior:** repita o passo 4 com a tag anotada no passo 2. As migrações são
-  só aditivas, então a versão anterior funciona com o banco já migrado. O `compose.yaml`
-  anterior sai do Git: `git -C <pasta-do-platform> show <commit>:infra/vps/compose.yaml`.
-- **Imagens antigas:** ficam no disco da VPS. O **Docker Cleanup** do Easypanel (passo 2.8)
-  remove as que não estão em uso.
+   A saída termina com o `docker compose ps -a` e `deploy: <sha> no ar`. A imagem precisa ser
+   de um commit que já tem o `infra/vps/deploy/`. Uma imagem anterior falha com
+   `a imagem ... não tem o deploy/deploy.sh (anterior ao deploy automático)` e não muda nada.
+
+### 13.4 Environment `production` e secrets
+
+Os secrets ficam no Environment `production`, visível só para o job do `deploy.yml`. Nenhum
+outro workflow tem segredo (`.claude/rules/ci.md`).
+
+1. GitHub → repositório `platform` → **Settings** → **Environments** → **New environment** →
+   nome `production` → **Configure environment**:
+   - **Deployment branches and tags**: **Selected branches and tags** → **Add deployment branch
+     or tag rule** → `main`. Assim só jobs da `main` leem os secrets;
+   - sem **Required reviewers** e sem **Wait timer**: qualquer um dos dois trava o deploy
+     automático esperando alguém.
+2. Monte o `known_hosts` a partir da chave do servidor, lida pela sua sessão administrativa, que
+   já é confiável. Assim o runner não confia no primeiro acesso:
+
+   ```sh
+   ssh orakel-vps 'cat /etc/ssh/ssh_host_ed25519_key.pub' |
+     awk '{print "<ipv4-da-vps>", $1, $2}' > /tmp/orakel_known_hosts
+   cat /tmp/orakel_known_hosts    # <ipv4-da-vps> ssh-ed25519 AAAA...
+   ```
+
+3. Grave os três secrets que o `deploy.yml` usa, com os nomes exatos:
+
+   | Secret               | Valor                                 |
+   | -------------------- | ------------------------------------- |
+   | `DEPLOY_SSH_KEY`     | Conteúdo de `~/.ssh/orakel_deploy`    |
+   | `DEPLOY_HOST`        | `<ipv4-da-vps>`                       |
+   | `DEPLOY_KNOWN_HOSTS` | Conteúdo de `/tmp/orakel_known_hosts` |
+
+   Pela interface, em **Environment secrets** → **Add environment secret**, ou pelo terminal:
+
+   ```sh
+   repo=Orakel-AI-Content/platform
+   gh secret set DEPLOY_SSH_KEY --repo "$repo" --env production < ~/.ssh/orakel_deploy
+   gh secret set DEPLOY_HOST --repo "$repo" --env production --body '<ipv4-da-vps>'
+   gh secret set DEPLOY_KNOWN_HOSTS --repo "$repo" --env production < /tmp/orakel_known_hosts
+   gh secret list --repo "$repo" --env production    # os três nomes
+   ```
+
+   O `DEPLOY_HOST` é o IPv4, e não um hostname: o `known_hosts` acima foi gerado para ele.
+
+4. Apague a chave privada e o arquivo temporário. Fica só a pública:
+
+   ```sh
+   rm ~/.ssh/orakel_deploy /tmp/orakel_known_hosts
+   ```
+
+**Trocar a chave** (rotação, ou suspeita de vazamento): gere um par novo (13.1), troque a linha
+no `authorized_keys` do `orakel` (13.3) e o secret `DEPLOY_SSH_KEY` (13.4). Quem tem a chave
+vazada só consegue implantar uma versão que o CI já publicou: ela não dá shell, não lê o `.env`
+e não altera o compose (ADR 0030).
+
+### 13.5 Aviso a cada deploy
+
+O aviso é a notificação nativa do GitHub sobre o run do `deploy.yml`. Ela chega a quem fez o
+merge, então o merge na `main` precisa ser feito pelo dono. Por padrão, o GitHub só avisa das
+falhas.
+
+1. GitHub → foto do perfil → **Settings** → **Notifications** → **System** → **Actions**.
+2. Marque **Email** (e, se quiser, **On GitHub**).
+3. Desmarque **Only notify for failed workflows**. Agora todo run avisa, inclusive os que dão
+   certo.
+
+O e-mail traz o nome do workflow (`Deploy`), o commit e o resultado. O resumo do run mostra a
+versão com o link do commit e o resultado: `no ar`, `falhou (...)` ou `não executado (falha
+antes da conexão)`.
+
+### 13.6 Conferência do primeiro deploy
+
+Cada item corresponde a um critério de aceite da workspace#131. Faça no primeiro merge que muda
+o Backoffice depois do passo 13.5.
+
+Antes do merge, anote a versão em uso e deixe dois laços rodando na sua máquina, um para o
+Backoffice e um para cada outro site da VPS, se houver:
+
+```sh
+ssh orakel-vps "grep '^BACKOFFICE_TAG=' /opt/orakel/.env"
+cloudflared access login https://backoffice.<dominio>
+while sleep 5; do
+  printf '%s ' "$(date +%T)"
+  cloudflared access curl https://backoffice.<dominio>/api/health -s -o /dev/null -m 5 \
+    -w '%{http_code}\n'
+done
+```
+
+```sh
+while sleep 5; do
+  printf '%s ' "$(date +%T)"
+  curl -s -o /dev/null -m 5 -w '%{http_code}\n' https://<outro-site>/
+done
+```
+
+**A versão chega ao ar sem ação manual** (critério 1). Faça o merge e não faça mais nada. Em
+até 15 minutos depois de o `Images` terminar, o run do `Deploy` termina com sucesso:
+
+```sh
+gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --limit 1 \
+  --json headSha,conclusion,createdAt,updatedAt
+ssh orakel-vps "grep '^BACKOFFICE_TAG=' /opt/orakel/.env && docker compose -f /opt/orakel/compose.yaml ps -a"
+```
+
+O `headSha` do run é o `BACKOFFICE_TAG` da VPS, e o `ps -a` fica como na seção 10.
+
+**O aviso chega** (critério 7). O e-mail do run chega com o resultado, e o resumo do run mostra
+a versão e `no ar`.
+
+**Fora do ar por no máximo 1 minuto** (critério 5). No laço do Backoffice, as respostas
+diferentes de `200` somam no máximo 1 minuto (12 linhas seguidas).
+
+**Os outros sites seguem no ar** (critério 6). No laço de cada outro site, nenhuma resposta muda
+durante o deploy.
+
+**Os dados continuam e a versão nova aparece** (critério 8). Abra o Backoffice: o que existia
+antes continua lá, e a mudança do merge aparece.
+
+**Mudança só na configuração de produção** (critério 2). No primeiro merge que muda só
+`infra/vps/**`, o `Images` e o `Deploy` rodam, e o `/opt/orakel/compose.yaml` da VPS passa a
+ser o do commit.
+
+**Merge só de documentação** (critério 3). No primeiro merge que muda só `docs/`, nem o
+`Images` nem o `Deploy` rodam, e nenhum aviso chega:
+
+```sh
+gh run list --repo Orakel-AI-Content/platform --commit <sha-do-merge>    # vazio
+```
+
+**Build de site em andamento** (critério 4). Só se aplica depois que o `build-runner` estiver
+instalado (seção reservada, workspace#108). Faça o merge com um build em andamento: o build
+termina com sucesso, e o `build-runner` troca de versão logo depois. O Backoffice troca antes,
+sem esperar.
+
+### 13.7 Quando o deploy falha
+
+O run do `Deploy` fica vermelho e o aviso chega. As mensagens do bootstrap e do `deploy.sh`
+começam com `deploy:`:
+
+```sh
+gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --limit 3
+gh run view <id-do-run> --repo Orakel-AI-Content/platform --log-failed
+```
+
+| Mensagem                                   | O que houve                                                                     | O que fazer                                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Falha no `ssh`, sem linha `deploy:`        | Secret errado, porta 22 fechada ou chave do servidor diferente do `known_hosts` | Confira os passos 2.9 e 13.4. Reinstalou a VPS? Refaça o `known_hosts`                             |
+| `não consegui baixar ...`                  | Login do GHCR vencido ou imagem inexistente                                     | Refaça o passo 7.2 com um PAT novo                                                                 |
+| `compose inválido com o .env atual`        | A versão pede uma variável que o `.env` não tem                                 | Acrescente-a (seção 9, `.env.example`). O `.env` e os serviços não mudaram                         |
+| `os serviços não ficaram prontos em <sha>` | Um serviço não subiu na versão nova                                             | `docker compose logs <serviço>` na VPS. O `.env` já está na versão nova: volte à anterior (abaixo) |
+
+Corrigida a causa sem mudar o código, rode o deploy de novo pelo mesmo run:
+
+```sh
+gh run rerun <id-do-run> --repo Orakel-AI-Content/platform --failed
+```
+
+**Voltar à versão anterior.** Ainda não há volta automática (workspace#132). Até lá, volte à mão
+pela versão do último deploy que deu certo. Na sua máquina:
+
+```sh
+gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --status success \
+  --limit 1 --json headSha --jq '.[0].headSha'
+```
+
+Na VPS, rode o bootstrap com esse SHA. É o mesmo caminho do deploy, com o compose daquela
+versão, e as migrações só aditivas deixam a versão anterior funcionar com o banco já migrado:
+
+```sh
+SSH_ORIGINAL_COMMAND=<sha-anterior> /usr/local/bin/orakel-deploy
+```
+
+**Recuperação manual.** Só quando o bootstrap não serve: a versão anterior é de antes do deploy
+automático (a mensagem diz `anterior ao deploy automático`) ou o próprio bootstrap está
+quebrado. O `/opt/orakel/compose.yaml` continua o do último deploy que deu certo, porque o
+`deploy.sh` só o troca no fim. Na VPS:
+
+```sh
+cd /opt/orakel
+sed -i 's/^BACKOFFICE_TAG=.*/BACKOFFICE_TAG=<sha-anterior>/' .env
+docker compose --profile production config --quiet
+docker compose --profile production up -d --wait postgres backoffice-migrate backoffice-web \
+  backoffice-worker cloudflared
+docker compose ps -a
+```
+
+Se o `compose.yaml` também precisar voltar, ele sai do Git, na sua máquina:
+`git -C <pasta-do-platform> show <sha-anterior>:infra/vps/compose.yaml`, enviado por `scp` para
+`orakel-vps:/opt/orakel/compose.yaml`.
+
+**Disco.** Cada versão implantada deixa uma pasta pequena em `/opt/orakel/releases/<sha>/`.
+Pode apagar as antigas. As imagens antigas saem pelo **Docker Cleanup** do Easypanel (passo
+2.8).
 
 ## build-runner e prévia (na #108)
 
