@@ -1,0 +1,26 @@
+# Ensaio do perfil production (rehearse.sh): troca só a imagem, o comando e o healthcheck dos
+# quatro processos do Backoffice. A imagem do PR ainda não existe no CI, e o pacote do GHCR é
+# privado. A substituta cumpre as condições do depends_on do compose.yaml (o migrate sai com 0
+# e o web fica healthy), e assim o start só falha por configuração que o Compose recusa. Nada
+# mais muda aqui: read_only, configs, volumes, redes, cap_drop, security_opt e depends_on são
+# os do compose.yaml.
+x-substitute: &substitute
+  image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+  command: ['sleep', '2147483647']
+
+services:
+  backoffice-migrate:
+    <<: *substitute
+    command: ['true']
+
+  backoffice-web:
+    <<: *substitute
+    healthcheck:
+      test: ['CMD', 'true']
+      interval: 1s
+
+  backoffice-worker:
+    <<: *substitute
+
+  build-runner:
+    <<: *substitute
