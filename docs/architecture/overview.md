@@ -118,6 +118,7 @@ passa a constar do `CLAUDE.md` da raiz e de `units:` em `docs/project-spec.yaml`
 | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `tooling/{tsconfig,eslint-config,prettier-config,vitest-config}` | Configurações compartilhadas                                                                  |
 | `infra/vps/compose.yaml`                                         | Compose base (produção) e redes (ADR 0010)                                                    |
+| `infra/vps/deploy/`                                              | Bootstrap (forced command) e deploy do Backoffice na VPS, embutidos na imagem (ADR 0030)      |
 | `infra/local/`                                                   | Override local, Caddy, init, seeds e `local:*`                                                |
 | `infra/site/`, `infra/modules/site/`                             | OpenTofu por site: zona, DNS e e-mail (ADR 0027)                                              |
 | `docker/infra-runner/`                                           | Imagem do `plan` e do `apply` da infra de um site, com a raiz e o módulo embutidos (ADR 0027) |
