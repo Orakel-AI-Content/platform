@@ -17,7 +17,7 @@ const total = [...agg.values()].reduce((n, a) => n + a.s, 0);
 const out = [
   `### ${label}`,
   '',
-  `arquivos ${d.numTotalTestSuites} · testes passando ${d.numPassedTests} · pulados ${d.numPendingTests} · falhas ${d.numFailedTests} · soma dos testes ${total.toFixed(1)} s`,
+  `arquivos ${d.testResults.length} · testes passando ${d.numPassedTests} · pulados ${d.numPendingTests} · falhas ${d.numFailedTests} · soma dos testes ${total.toFixed(1)} s`,
   '',
   '| Pasta | Arquivos | Testes (s) | % |',
   '| --- | ---: | ---: | ---: |',
