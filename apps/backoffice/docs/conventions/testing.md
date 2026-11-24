@@ -20,7 +20,7 @@ Pronto, numa tarefa: `lint`, `typecheck`, `test` e, se tocar o domínio, `test:c
 - **Integração com o ClickHouse** (`src/**/*.integration.test.ts`, dentro do `test`; #545,
   #546): o cliente SQL e a SQL da audiência contra o Analytics Engine local, num banco
   descartável criado do `infra/local/clickhouse/init.sql`. Rodam com
-  `BACKOFFICE_TEST_AE_SQL_URL` (no CI, o serviço `clickhouse` do job `quality`); sem ela, são
+  `BACKOFFICE_TEST_AE_SQL_URL` (no CI, o serviço `clickhouse` do job `backoffice-test`); sem ela, são
   pulados. Na máquina: `docker run -d --rm --name ch-teste -e CLICKHOUSE_USER=orakel -e
 CLICKHOUSE_PASSWORD=orakel-ci -p 127.0.0.1:58123:8123 clickhouse/clickhouse-server:25.8.33.6`
   e `BACKOFFICE_TEST_AE_SQL_URL='http://orakel:orakel-ci@127.0.0.1:58123/?database=default'`.
