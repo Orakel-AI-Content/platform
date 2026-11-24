@@ -946,9 +946,21 @@ falhas.
 3. Desmarque **Only notify for failed workflows**. Agora todo run avisa, inclusive os que dão
    certo.
 
-O e-mail traz o nome do workflow (`Deploy`), o commit e o resultado. O resumo do run mostra a
-versão com o link do commit e o resultado: `no ar`, `falhou (...)` ou `não executado (falha
-antes da conexão)`.
+O e-mail traz o nome do workflow (`Deploy`), o commit e o resultado. O resumo do run (a página
+do run, bloco **Deploy do Backoffice**) mostra a versão com o link do commit e um destes
+resultados:
+
+| Resultado no resumo                                                 | Run      | O que significa                                    |
+| ------------------------------------------------------------------- | -------- | -------------------------------------------------- |
+| `no ar`                                                             | verde    | A versão nova está no ar                           |
+| `barrada no ensaio do perfil production; nada foi trocado na VPS`   | vermelho | O compose da versão não sobe nem no runner (13.7)  |
+| `barrada: nada foi trocado na VPS`                                  | vermelho | A versão não fecha com o `.env` da VPS (13.7)      |
+| `revertida: a versão subiu, não ficou saudável e a anterior voltou` | vermelho | A anterior está no ar de novo, sem ação sua (13.7) |
+| `falhou (...)`                                                      | vermelho | Outra falha, inclusive a da própria volta (13.7)   |
+| `não executado (falha antes da conexão)`                            | vermelho | O job não chegou a entrar na VPS                   |
+
+Barrada e revertida trazem também a linha **Motivo**. A revertida traz ainda a **Versão que
+voltou**.
 
 ### 13.6 Conferência do primeiro deploy
 
@@ -1014,31 +1026,83 @@ instalado (seção reservada, workspace#108). Faça o merge com um build em anda
 termina com sucesso, e o `build-runner` troca de versão logo depois. O Backoffice troca antes,
 sem esperar.
 
-### 13.7 Quando o deploy falha
+### 13.7 Versão barrada ou revertida
 
-O run do `Deploy` fica vermelho e o aviso chega. As mensagens do bootstrap e do `deploy.sh`
-começam com `deploy:`:
+Uma versão com problema não fica no ar à espera do dono: ou ela é barrada antes da troca, ou
+ela é revertida e a anterior volta sozinha. A exceção é a própria volta falhar (recuperação, no
+fim desta seção). Nos dois casos, o run do `Deploy` fica vermelho e o aviso chega (13.5). O
+motivo está no resumo do run. O log completo sai assim:
 
 ```sh
 gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --limit 3
 gh run view <id-do-run> --repo Orakel-AI-Content/platform --log-failed
 ```
 
-| Mensagem                                   | O que houve                                                                     | O que fazer                                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Falha no `ssh`, sem linha `deploy:`        | Secret errado, porta 22 fechada ou chave do servidor diferente do `known_hosts` | Confira os passos 2.9 e 13.4. Reinstalou a VPS? Refaça o `known_hosts`                             |
-| `não consegui baixar ...`                  | Login do GHCR vencido ou imagem inexistente                                     | Refaça o passo 7.2 com um PAT novo                                                                 |
-| `compose inválido com o .env atual`        | A versão pede uma variável que o `.env` não tem                                 | Acrescente-a (seção 9, `.env.example`). O `.env` e os serviços não mudaram                         |
-| `os serviços não ficaram prontos em <sha>` | Um serviço não subiu na versão nova                                             | `docker compose logs <serviço>` na VPS. O `.env` já está na versão nova: volte à anterior (abaixo) |
+**Barrada.** A versão não chegou a subir. O `.env`, o `/opt/orakel/compose.yaml` e os serviços
+seguem como estavam, e a versão anterior continua no ar. A barrada acontece em dois pontos:
 
-Corrigida a causa sem mudar o código, rode o deploy de novo pelo mesmo run:
+- **No ensaio** (job `Ensaiar o perfil production`, no runner, antes do SSH): o Compose recusou
+  criar ou iniciar algum serviço do perfil `production` do commit. O motivo é a última linha
+  `rehearse:`, e o resumo traz as últimas linhas do ensaio. O problema está no
+  `infra/vps/compose.yaml` do commit, e não na VPS;
+- **Na VPS** (job `Implantar na VPS`, antes da troca): a versão pede algo que o `.env` não tem, ou tem com valor inválido.
+  O motivo diz qual das duas conferências barrou:
+
+  | Motivo                                                 | O que houve                                                                                                                                               |
+  | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `compose inválido com o .env atual ...`                | O `compose.yaml` da versão usa uma variável que o `.env` não define. O nome está na mensagem do Compose logo acima, no log                                |
+  | `o .env não atende ao ambiente de <serviços> em <sha>` | A conferência do ambiente de cada serviço achou variáveis ausentes ou inválidas. O log lista, por serviço, o nome e o problema de cada uma, nunca o valor |
+
+**Revertida.** A versão subiu, mas não ficou saudável dentro do prazo, e o `deploy.sh` voltou à
+anterior sem ação sua: devolveu o `BACKOFFICE_TAG` anterior ao `.env` e subiu os serviços com o
+`/opt/orakel/compose.yaml`, que ainda é o da anterior. Os dados ficam: a volta só roda `up`, e as
+migrações que a versão nova aplicou são só aditivas, então a anterior funciona com o banco já
+migrado. Da troca até a anterior de volta são no máximo 5 minutos. O começo do motivo diz o que
+falhou:
+
+| Motivo começa com | O que falhou                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `up:`             | Os serviços do Backoffice (ou o `build-runner`) não ficaram prontos no prazo                  |
+| `sonda:`          | O `backoffice-worker` não processou a sonda do processamento em segundo plano                 |
+| `reinício:`       | Na janela de 60 s depois da subida, um container reiniciou, saiu ou deixou de estar `healthy` |
+
+Os containers da versão nova já foram trocados pelos da anterior, então o `docker compose logs`
+da VPS mostra a anterior. A saída da versão nova (o `up`, a sonda, o retrato dos containers) está
+no log do run. A versão revertida não é tentada de novo sozinha.
+
+**Tentar de novo.** O `deploy.yml` nunca repete sozinho. Há dois caminhos:
+
+| Caso                                                                                                          | Como tentar de novo                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Barrada no ensaio                                                                                             | Corrija o `infra/vps/compose.yaml` e faça um **novo merge**. O mesmo commit seria barrado de novo                                        |
+| Barrada na VPS                                                                                                | Acrescente (ou corrija) no `.env` da VPS as variáveis listadas no log (seção 9, `.env.example`) e use o **Re-run** do mesmo run (abaixo) |
+| Revertida por um defeito no código ou no compose                                                              | Corrija e faça um **novo merge**                                                                                                         |
+| Revertida por um valor do `.env` que passa na conferência mas não funciona (credencial recusada, por exemplo) | Corrija o valor no `.env` e use o **Re-run** do mesmo run                                                                                |
+
+O **Re-run** implanta de novo o mesmo SHA, sem novo merge: na página do run, **Re-run jobs** →
+**Re-run failed jobs**, ou pelo terminal:
 
 ```sh
 gh run rerun <id-do-run> --repo Orakel-AI-Content/platform --failed
 ```
 
-**Voltar à versão anterior.** Ainda não há volta automática (workspace#132). Até lá, volte à mão
-pela versão do último deploy que deu certo. Na sua máquina:
+Só use o Re-run num run da versão mais recente. Num run antigo, ele implantaria uma versão que
+já foi substituída.
+
+**Outras falhas.** O resumo diz `falhou (...)` ou `não executado (...)`. As mensagens do
+bootstrap e do `deploy.sh` começam com `deploy:`:
+
+| Mensagem                                 | O que houve                                                                     | O que fazer                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Falha no `ssh`, sem linha `deploy:`      | Secret errado, porta 22 fechada ou chave do servidor diferente do `known_hosts` | Confira os passos 2.9 e 13.4. Reinstalou a VPS? Refaça o `known_hosts` |
+| `não consegui baixar ...`                | Login do GHCR vencido ou imagem inexistente                                     | Refaça o passo 7.2 com um PAT novo e use o Re-run                      |
+| `... a volta a <sha> também falhou ...`  | A versão nova não ficou saudável, e a anterior também não subiu                 | Recuperação (abaixo)                                                   |
+| `... não há versão anterior para voltar` | Não havia versão anterior registrada no `.env`                                  | Recuperação (abaixo)                                                   |
+| `... da versão anterior está ausente`    | Falta o `/opt/orakel/compose.yaml` da anterior                                  | Recuperação (abaixo)                                                   |
+
+**Recuperação: quando a própria volta automática falha.** Só nesses casos, volte à mão pela
+versão do último deploy que deu certo. Em qualquer outro, a volta automática já fez isso. Na sua
+máquina, descubra o SHA dela (é também o `<sha>` da mensagem `a volta a <sha> também falhou`):
 
 ```sh
 gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --status success \
@@ -1046,15 +1110,15 @@ gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --status suc
 ```
 
 Na VPS, rode o bootstrap com esse SHA. É o mesmo caminho do deploy, com o compose daquela
-versão, e as migrações só aditivas deixam a versão anterior funcionar com o banco já migrado:
+versão:
 
 ```sh
 SSH_ORIGINAL_COMMAND=<sha-anterior> /usr/local/bin/orakel-deploy
 ```
 
-**Recuperação manual.** Só quando o bootstrap não serve: a versão anterior é de antes do deploy
-automático (a mensagem diz `anterior ao deploy automático`) ou o próprio bootstrap está
-quebrado. O `/opt/orakel/compose.yaml` continua o do último deploy que deu certo, porque o
+Se o bootstrap não serve (a versão anterior é de antes do deploy automático, e a mensagem diz
+`anterior ao deploy automático`, ou o próprio bootstrap está quebrado), troque a versão
+diretamente. O `/opt/orakel/compose.yaml` continua o do último deploy que deu certo, porque o
 `deploy.sh` só o troca no fim. Na VPS:
 
 ```sh
