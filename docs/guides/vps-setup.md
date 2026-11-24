@@ -1,11 +1,11 @@
 # Backoffice na VPS Hostinger
 
 Consulte para instalar ou reinstalar o Backoffice de produção na VPS da Hostinger, atrás do
-Cloudflare Tunnel e do Access. Para publicar uma versão nova numa VPS já instalada, vá
-direto à seção 13. A VPS é configurada pelo **Easypanel**, o painel instalado nela. O
-guia cobre a criação de cada recurso: a VPS, o Easypanel, a zona, o Tunnel, o Access, o R2 e os
-tokens. Tudo é criado à mão, na ordem abaixo. Divergiu do que está aqui?
-Corrija este guia por PR.
+Cloudflare Tunnel e do Access. Depois da instalação, as versões novas chegam sozinhas pelo
+deploy automático, instalado uma vez na seção 13. A VPS é configurada pelo **Easypanel**, o
+painel instalado nela. O guia cobre a criação de cada recurso: a VPS, o Easypanel, a zona, o
+Tunnel, o Access, o R2 e os tokens. Tudo é criado à mão, na ordem abaixo. Divergiu do que está
+aqui? Corrija este guia por PR.
 
 Sobem `postgres`, `backoffice-migrate`, `backoffice-web`, `backoffice-worker` e `cloudflared`
 (`infra/vps/compose.yaml`). O `build-runner`, a prévia e a infra dos sites ficam para a seção
@@ -36,21 +36,22 @@ caminho não bater, procure pelo nome em negrito.
 
 ## 0. Mapa dos recursos
 
-| Recurso                             | Onde                                 | Para quê                                            | Passo   |
-| ----------------------------------- | ------------------------------------ | --------------------------------------------------- | ------- |
-| VPS (Ubuntu 24.04 + Easypanel)      | Hostinger (hPanel)                   | Roda o compose                                      | 2       |
-| Chave SSH e usuário `orakel`        | Sua máquina e VPS                    | Acesso administrativo, sem senha                    | 2.4–2.5 |
-| Usuário admin do Easypanel          | Easypanel, pelo túnel SSH            | Configurar e acompanhar a VPS                       | 2.8     |
-| Firewall da VPS                     | hPanel                               | Só entram o SSH e, se houver outros sites, 80 e 443 | 2.9     |
-| Zona `<dominio>`                    | Cloudflare + Registro.br             | DNS de `backoffice.*` e `preview.*`                 | 3       |
-| Token de leitura de zona            | Cloudflare                           | O worker confere a zona dos sites                   | 3       |
-| Tunnel `orakel-control-plane`       | Cloudflare                           | Liga a VPS à Cloudflare sem porta aberta            | 4       |
-| Time do Zero Trust, login e MFA     | Cloudflare Zero Trust + GitHub       | Quem entra e como                                   | 5       |
-| Aplicação do Access                 | Cloudflare Zero Trust                | Protege `backoffice.*` e `preview.*`                | 5.5     |
-| Bucket `media-originals` e token R2 | Cloudflare R2                        | Originais das imagens                               | 6       |
-| PAT `read:packages`                 | GitHub                               | Baixar a imagem do Backoffice                       | 7       |
-| Chave da Anthropic                  | Console da Anthropic (workspace#126) | Geração com LLM                                     | 8       |
-| `.env` de produção                  | VPS                                  | Junta tudo acima                                    | 9       |
+| Recurso                                    | Onde                                 | Para quê                                            | Passo   |
+| ------------------------------------------ | ------------------------------------ | --------------------------------------------------- | ------- |
+| VPS (Ubuntu 24.04 + Easypanel)             | Hostinger (hPanel)                   | Roda o compose                                      | 2       |
+| Chave SSH e usuário `orakel`               | Sua máquina e VPS                    | Acesso administrativo, sem senha                    | 2.4–2.5 |
+| Usuário admin do Easypanel                 | Easypanel, pelo túnel SSH            | Configurar e acompanhar a VPS                       | 2.8     |
+| Firewall da VPS                            | hPanel                               | Só entram o SSH e, se houver outros sites, 80 e 443 | 2.9     |
+| Zona `<dominio>`                           | Cloudflare + Registro.br             | DNS de `backoffice.*` e `preview.*`                 | 3       |
+| Token de leitura de zona                   | Cloudflare                           | O worker confere a zona dos sites                   | 3       |
+| Tunnel `orakel-control-plane`              | Cloudflare                           | Liga a VPS à Cloudflare sem porta aberta            | 4       |
+| Time do Zero Trust, login e MFA            | Cloudflare Zero Trust + GitHub       | Quem entra e como                                   | 5       |
+| Aplicação do Access                        | Cloudflare Zero Trust                | Protege `backoffice.*` e `preview.*`                | 5.5     |
+| Bucket `media-originals` e token R2        | Cloudflare R2                        | Originais das imagens                               | 6       |
+| PAT `read:packages`                        | GitHub                               | Baixar a imagem do Backoffice                       | 7       |
+| Chave da Anthropic                         | Console da Anthropic (workspace#126) | Geração com LLM                                     | 8       |
+| `.env` de produção                         | VPS                                  | Junta tudo acima                                    | 9       |
+| Chave de deploy e Environment `production` | VPS e GitHub                         | Deploy automático a cada merge                      | 13      |
 
 ## 1. Pré-requisitos
 
@@ -552,7 +553,8 @@ par no `.env`.
      --status success --limit 1 --json headSha --jq '.[0].headSha'
    ```
 
-   Nem todo commit da `main` gera imagem: o workflow só roda quando o código do Backoffice muda.
+   Nem todo commit da `main` gera imagem: o workflow só roda quando o código do Backoffice ou a
+   configuração de produção (`infra/vps/**`) muda.
 
    Confira na VPS:
 
@@ -583,9 +585,9 @@ git -C <pasta-do-platform> pull --ff-only origin main
 scp <pasta-do-platform>/infra/vps/compose.yaml orakel-vps:/opt/orakel/compose.yaml
 ```
 
-Use o `compose.yaml` da `main`, e não o do commit do `BACKOFFICE_TAG`. As imagens só são
-reconstruídas quando o código muda, então o commit da imagem mais recente pode ser anterior a
-mudanças do `compose.yaml`, como a inclusão do `cloudflared`.
+Toda mudança em `infra/vps/**` gera imagem, então o `compose.yaml` da `main` é o do commit da
+imagem mais recente (passo 7.3). Esta cópia só serve à instalação: depois da seção 13, cada
+deploy traz o `compose.yaml` da própria versão.
 
 Gere os segredos com caracteres seguros em URL. A senha do Postgres entra sem escape no
 `DATABASE_URL`, e cada token interno precisa de 32 caracteres ou mais:
@@ -785,6 +787,7 @@ Anote no gestor de senhas, com a data de criação e a de rotação (§9.2):
 | Senha de root (hPanel) e senha do `orakel` | anual               |
 | Admin do Easypanel (senha e 2FA)           | anual               |
 | Chave SSH `orakel_vps`                     | em troca de máquina |
+| Chave de deploy `orakel_deploy` (13.4)     | anual               |
 | `cert.pem` e credencial do Tunnel          | em troca de máquina |
 | OAuth App do GitHub (Client secret)        | anual               |
 | Token R2 `orakel-media`                    | 90 dias             |
