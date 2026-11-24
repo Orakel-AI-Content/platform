@@ -5,7 +5,12 @@
 #
 # Única exceção à regra "CI sem segredos" (.claude/rules/ci.md): os secrets DEPLOY_SSH_KEY,
 # DEPLOY_HOST e DEPLOY_KNOWN_HOSTS ficam no Environment production, visível só para este job.
-# O aviso ao dono é a notificação nativa do GitHub sobre o resultado do run.
+# O aviso ao dono é a notificação nativa do GitHub sobre o resultado do run: o resumo diz se a
+# versão ficou no ar, foi barrada ou foi revertida, e por quê (workspace#132).
+#
+# Antes do SSH, o job rehearse ensaia o perfil production do commit no runner (rehearse.sh), sem
+# Environment nem secrets: o deploy dispara pelo Images e não espera o CI. Nenhum passo tenta de
+# novo sozinho; a próxima tentativa é um novo merge ou o "Re-run" do run.
 name: Deploy
 
 on:
@@ -24,8 +29,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  rehearse:
+    name: Ensaiar o perfil production
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # O checkout padrão de um workflow_run é a ponta da main, que pode já ser outro commit.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Ensaio do perfil production
+        id: rehearse
+        run: |
+          set +e
+          infra/vps/deploy/rehearse.sh 2>&1 | tee "$RUNNER_TEMP/rehearse.log"
+          exit "${PIPESTATUS[0]}"
+
+      # Com o ensaio falhando, o job deploy não roda: o resumo da barrada sai daqui.
+      - name: Resumo
+        if: failure() && steps.rehearse.outcome == 'failure'
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.event.workflow_run.head_sha }}
+        run: |
+          reason="$(sed -n 's/^rehearse: //p' "$RUNNER_TEMP/rehearse.log" | tail -n 1)"
+          {
+            echo '## Deploy do Backoffice'
+            echo
+            echo "- Versão: [\`$SHA\`]($COMMIT_URL)"
+            echo '- Resultado: barrada no ensaio do perfil production; nada foi trocado na VPS'
+            echo "- Motivo: ${reason:-veja o log do job}"
+            echo
+            echo 'Últimas linhas do ensaio:'
+            echo
+            echo '```text'
+            tail -n 15 "$RUNNER_TEMP/rehearse.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   deploy:
     name: Implantar na VPS
+    needs: rehearse
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment: production
@@ -42,13 +89,16 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
 
-      # O código de saída do ssh é o do bootstrap na VPS: qualquer falha lá falha o run.
+      # O código de saída do ssh é o do deploy.sh na VPS (o bootstrap faz exec), ou 255 quando o
+      # próprio ssh falha: qualquer código diferente de zero falha o run. A saída fica num arquivo
+      # para o resumo ler as linhas `deploy: …`.
       - name: Trocar a versão
         id: ssh
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
+          set +e
           ssh -i "$RUNNER_TEMP/deploy_key" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
@@ -56,27 +106,57 @@ jobs:
             -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
             -o ConnectTimeout=30 \
             -o ServerAliveInterval=60 \
-            "orakel@$DEPLOY_HOST" "$SHA"
+            "orakel@$DEPLOY_HOST" "$SHA" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          code="${PIPESTATUS[0]}"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
 
+      # Contrato de saída do infra/vps/deploy/deploy.sh: 0 no ar, 3 barrada, 4 revertida, outro
+      # código falhou. Só as linhas `deploy: …` do script entram no resumo, nunca a saída do
+      # próprio ssh, que traz o host.
       - name: Resumo
         if: always()
         env:
           SHA: ${{ github.event.workflow_run.head_sha }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.event.workflow_run.head_sha }}
           OUTCOME: ${{ steps.ssh.outcome }}
+          CODE: ${{ steps.ssh.outputs.code }}
         run: |
-          case "$OUTCOME" in
-            success) result='no ar' ;;
-            skipped) result='não executado (falha antes da conexão)' ;;
-            *) result="falhou ($OUTCOME)" ;;
-          esac
+          log="$RUNNER_TEMP/deploy.log"
+          [ -f "$log" ] || : > "$log"
+          last() { sed -n "s/^deploy: $1//p" "$log" | tail -n 1; }
+          previous=''
+          reason=''
+          if [ "$OUTCOME" = skipped ]; then
+            result='não executado (falha antes da conexão)'
+          else
+            case "$CODE" in
+              0) result='no ar' ;;
+              3)
+                result='barrada: nada foi trocado na VPS'
+                reason="$(last 'barrada: ')"
+                ;;
+              4)
+                result='revertida: a versão subiu, não ficou saudável e a anterior voltou'
+                line="$(last 'revertida: ')"
+                previous="$(echo "$line" | sed -n 's/^[^ ]* → \([^;]*\);.*/\1/p')"
+                reason="${line#*; motivo: }"
+                ;;
+              *)
+                result="falhou (código ${CODE:-ausente}, $OUTCOME)"
+                reason="$(last '')"
+                ;;
+            esac
+          fi
           {
             echo '## Deploy do Backoffice'
             echo
             echo "- Versão: [\`$SHA\`]($COMMIT_URL)"
             echo "- Resultado: $result"
+            [ -z "$previous" ] || echo "- Versão que voltou: \`$previous\`"
+            [ -z "$reason" ] || echo "- Motivo: $reason"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remover a chave
         if: always()
-        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts" "$RUNNER_TEMP/deploy.log"
