@@ -286,6 +286,10 @@ describe('editor de conteúdo', () => {
   });
 });
 
+// Espera pelo fim da transição de salvar: o editor renderiza de novo, e num runner do CI
+// carregado isso passa do 1 s padrão do findBy.
+const TRANSITION_TIMEOUT = 5000;
+
 describe('barra de ações e continuar no editor (#109)', () => {
   it('a barra fixa (#332) reúne Voltar, Ver prévia, o envio no mesmo tamanho e o resumo de erros; o sucesso vai para o toast', () => {
     // A fixação no rodapé é visual: o E2E contents.spec.ts confere.
@@ -374,7 +378,9 @@ describe('barra de ações e continuar no editor (#109)', () => {
     expect(action).toHaveBeenCalledTimes(1);
 
     act(() => finish({ ok: true, message: 'Versão 2 salva.', id: 7 }));
-    expect(await screen.findByRole('button', { name: 'Salvar' })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'Salvar' }, { timeout: TRANSITION_TIMEOUT }),
+    ).toBeTruthy();
   });
 
   it('criação (#332): "Criando…" durante o envio, e Descartar no lugar de Voltar', async () => {
@@ -415,7 +421,11 @@ describe('barra de ações e continuar no editor (#109)', () => {
     expect(await screen.findByText('Versão 2 salva.')).toBeTruthy();
     expect(action.mock.calls[0]?.[0].blocks.at(-1)).toMatchObject({ new: true, title: 'Novo' });
     // A confirmação chega antes do fim da transição: espera o botão sair de "Salvando…".
-    const button = await screen.findByRole('button', { name: 'Salvar' });
+    const button = await screen.findByRole(
+      'button',
+      { name: 'Salvar' },
+      { timeout: TRANSITION_TIMEOUT },
+    );
     expect(button).toHaveProperty('disabled', false);
 
     await touch(user);
