@@ -1,8 +1,12 @@
 #!/bin/sh
 # `docker` falso dos testes do deploy: grava cada chamada em FAKE_LOG e simula só o que o
 # bootstrap.sh e o deploy.sh usam. `cp` copia de FAKE_IMAGE (o conteúdo da imagem); `compose`
-# lê FAKE_SERVICES (saída do ps), FAKE_CONFIG_RC, FAKE_UP_RC e, no `run` do check-env,
-# FAKE_CHECK_FAIL (serviços com o ambiente inválido) e FAKE_CHECK_RC (código deles, padrão 1).
+# lê FAKE_SERVICES (saída do ps), FAKE_CONFIG_RC e FAKE_UP_FAIL (padrão de glob: o `up` cujos
+# argumentos casam com ele sai 1); no `run` do check-env, FAKE_CHECK_FAIL (serviços com o
+# ambiente inválido) e FAKE_CHECK_RC (código deles, padrão 1); no `run` da sonda, FAKE_PROBE_RC.
+# O `inspect` da janela devolve um container por serviço de FAKE_SERVICES, rodando, sem reinício
+# e healthy (o backoffice-migrate saiu); da segunda chamada em diante, FAKE_AFTER ("<serviço>
+# <reinícios> <estado> <saúde>") troca a linha do serviço.
 set -eu
 echo "$*" >>"$FAKE_LOG"
 case "$1" in
@@ -13,6 +17,19 @@ case "$1" in
     [ -d "$FAKE_IMAGE$src" ] || exit 1
     cp -R "$FAKE_IMAGE$src" "$4"
     ;;
+  inspect)
+    calls="$FAKE_LOG.inspect"
+    echo x >>"$calls"
+    # shellcheck disable=SC2086 # um serviço por palavra
+    for service in ${FAKE_SERVICES:-}; do
+      line="$service 0 running healthy"
+      [ "$service" != backoffice-migrate ] || line="$service 0 exited -"
+      if [ "$(wc -l <"$calls")" -gt 1 ] && [ "${FAKE_AFTER:-}" != "" ] && [ "${FAKE_AFTER%% *}" = "$service" ]; then
+        line="$FAKE_AFTER"
+      fi
+      echo "$line"
+    done
+    ;;
   compose)
     for arg in "$@"; do
       case "$arg" in
@@ -21,11 +38,15 @@ case "$1" in
           # shellcheck disable=SC2086 # um serviço por palavra
           case "$*" in
             *--format*) [ -z "${FAKE_SERVICES:-}" ] || printf '%s\n' $FAKE_SERVICES ;;
+            *--quiet*) [ -z "${FAKE_SERVICES:-}" ] || printf 'id-%s\n' $FAKE_SERVICES ;;
           esac
           exit 0
           ;;
         pull) exit 0 ;;
         run)
+          case "$*" in
+            *src/bin/probe.ts) exit "${FAKE_PROBE_RC:-0}" ;;
+          esac
           # compose ... run --rm --no-deps --no-TTY <serviço> node src/bin/check-env.ts <serviço>
           for service in "$@"; do :; done
           case " ${FAKE_CHECK_FAIL:-} " in
@@ -37,7 +58,13 @@ case "$1" in
           esac
           exit 0
           ;;
-        up) exit "${FAKE_UP_RC:-0}" ;;
+        up)
+          if [ -n "${FAKE_UP_FAIL:-}" ]; then
+            # shellcheck disable=SC2254 # o padrão é de glob de propósito
+            case "$*" in $FAKE_UP_FAIL) exit 1 ;; esac
+          fi
+          exit 0
+          ;;
       esac
     done
     exit 2
