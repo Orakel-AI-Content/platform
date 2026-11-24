@@ -5,10 +5,10 @@ paths:
 
 # Workflows
 
-- CI sem segredos: só `GITHUB_TOKEN`. Nenhum segredo de produção no GitHub.
+- CI sem segredos: só `GITHUB_TOKEN`. Nenhum segredo de produção no GitHub. Única exceção: o `deploy.yml`, no Environment `production`, com a chave SSH de deploy restrita, o host e o `known_hosts` da VPS (ADR 0030).
 - Repositório privado no plano Free (2.000 min/mês): mantenha filtros de caminho, `--affected`, `concurrency` e cache do Turbo.
 - Jobs chamam tarefas do Turbo (`pnpm turbo run <tarefa> --affected`), nunca comandos de uma unidade específica.
 - Node pelo `.nvmrc`, pnpm pelo `packageManager` (`pnpm/action-setup` sem versão).
 - E2E do Backoffice só com fluxos críticos (ADR 0019): telas no job `e2e-telas` do `ci.yml`, sem Docker; pilha completa (`@stack`) só em `e2e.yml`, fora do PR: push na main, noturno, label `e2e:completo` e manual (ADR 0017).
 - `add-to-project.yml` é do workflow orakel; não altere.
-  Detalhes: `docs/decisions/0008-operacao.md`
+  Detalhes: `docs/decisions/0008-operacao.md`, `docs/decisions/0030-deploy-do-backoffice-por-push.md`
