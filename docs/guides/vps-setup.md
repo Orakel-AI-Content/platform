@@ -1140,6 +1140,83 @@ O run saiu vermelho? O resumo diz o motivo, e o `deploy.md` diz o que fazer em c
 Publicar, mudar um valor, criar uma variável, versão barrada ou revertida, rollback e
 recuperação estão no [`deploy.md`](deploy.md).
 
+## 14. Primeira versão do site-builder (`0.0.1`)
+
+A imagem `site-builder` é o motor que gera os sites. Cada versão sai pelo `release.yml` (ADR
+0018): ele publica `ghcr.io/orakel-ai-content/site-builder:X.Y.Z` e só depois cria a tag Git
+`site-builder-vX.Y.Z`. Ninguém cria essa tag à mão. A primeira versão é lançada uma vez, à mão,
+porque o botão do Backoffice ainda não funciona em produção (14.5).
+
+### 14.1 E2E completo verde na `main`
+
+O `release.yml` só sai se o último E2E completo da `main` estiver verde (job `e2e-main`). Na sua
+máquina, confira antes de disparar:
+
+```bash
+gh run list --repo Orakel-AI-Content/platform --workflow e2e.yml --branch main \
+  --status completed --limit 5
+```
+
+A primeira linha de `push` ou `schedule` tem de estar com `success`. Se estiver com `failure`,
+não dispare: o release vai falhar no job `e2e-main` sem gastar o número.
+
+### 14.2 Disparo
+
+Na sua máquina:
+
+```bash
+gh workflow run release.yml --repo Orakel-AI-Content/platform --ref main -f version=0.0.1
+```
+
+Pelo painel: **Actions** → **Release** → **Run workflow** → branch `main`, versão `0.0.1`.
+
+O número é `0.0.1` de propósito: o botão calcula `0.1.0` como primeira versão, e o
+`release.yml` recusa uma tag que já existe. Assim, a `0.1.0` fica livre para o primeiro
+lançamento pelo botão.
+
+### 14.3 Acompanhamento
+
+Na sua máquina:
+
+```bash
+gh run list --repo Orakel-AI-Content/platform --workflow release.yml --limit 1
+gh run watch <id-do-run> --repo Orakel-AI-Content/platform
+```
+
+Os jobs rodam em ordem: `Versão válida e livre`, `E2E completo verde na main`,
+`Imagem site-builder` e `Tag Git`. Se algum falhar, a tag não é criada e o mesmo número pode
+ser disparado de novo depois da correção.
+
+### 14.4 Pacote público
+
+O pacote `site-builder` só passa a existir no GHCR depois do primeiro run verde. Ele é público
+(ADR 0022): o pull não usa credencial. No GitHub: organização `Orakel-AI-Content` →
+**Packages** → `site-builder` → **Package settings** → **Danger Zone** → **Change visibility**
+→ **Public**.
+
+Confira na sua máquina:
+
+| O que conferir                 | Como                                                                                                      |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| O run terminou verde           | `gh run list --repo Orakel-AI-Content/platform --workflow release.yml --limit 1` mostra `success`         |
+| A tag foi criada pelo workflow | `gh api repos/Orakel-AI-Content/platform/git/ref/tags/site-builder-v0.0.1` devolve o SHA do commit do run |
+| A imagem baixa sem credencial  | `docker logout ghcr.io && docker pull ghcr.io/orakel-ai-content/site-builder:0.0.1`                       |
+
+Depois do `docker logout`, refaça o login do GHCR na sua máquina se você o usava.
+
+### 14.5 O botão "Gerar nova versão"
+
+O caminho normal das versões é o botão do Backoffice, que dispara o mesmo `release.yml`. Ele
+não foi usado na `0.0.1` porque o `build-runner`, o único serviço com o
+`GITHUB_RELEASE_TOKEN`, ainda não está instalado em produção: ele entra na seção seguinte, pela
+workspace#108.
+
+Consequências:
+
+- a `0.1.0` fica reservada para o primeiro lançamento pelo botão;
+- a `0.0.1` existe no GHCR e no Git, mas não na tabela `releases` do Backoffice, que só recebe
+  linha pelo botão. O Backoffice de produção só passa a listar versões a partir da `0.1.0`.
+
 ## build-runner e prévia (na #108)
 
 Reservada. A workspace#108 acrescenta aqui:
