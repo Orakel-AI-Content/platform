@@ -67,12 +67,24 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      # O runner padrão não tem disco para as imagens, o node_modules e os volumes da pilha
+      # (#963): sai o que vem instalado e o job não usa.
+      - name: Libera disco
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: docker/setup-buildx-action@v4
       - name: Imagens (cache do buildx)
-        # Sem aspas de propósito: cada `--set` de BAKE_ARGS vira um argumento do bake.
+        # Só as imagens que o infra/local/up.sh confere: a infra-runner fica de fora, porque a
+        # pilha local usa INFRA_DRIVER=local. Sem aspas de propósito: cada `--set` de BAKE_ARGS
+        # vira um argumento do bake. Depois do --load (o cache gha já foi exportado no bake),
+        # o cache do BuildKit sai do disco: sem isso, cada imagem fica guardada duas vezes.
         run: |
           # shellcheck disable=SC2086
-          docker/bake.sh default $BAKE_ARGS --load
+          docker/bake.sh backoffice site-builder edge-local $BAKE_ARGS --load
+          docker buildx prune --all --force
+          df -h /
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -84,6 +96,9 @@ jobs:
       # do Docker Desktop); sem ele, o build-runner não cria os containers de render e publish.
       - name: Grupo do socket do Docker
         run: echo "DOCKER_SOCKET_GID=$(stat -c %g /var/run/docker.sock)" >> "$GITHUB_ENV"
+      # A próxima falha por disco aparece com a causa no log.
+      - name: Disco livre
+        run: df -h /
       - run: pnpm local:up
       - run: pnpm local:seed
       - name: Navegador do Playwright
