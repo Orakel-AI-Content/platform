@@ -9,9 +9,11 @@
 #    saída.
 # 2. Com o candidato (`--env-file`), valida o compose, baixa as imagens e confere o ambiente: uma
 #    falha aqui, ou na decifragem, deixa o .env, o compose.yaml da raiz e os serviços como
-#    estavam. A conferência roda o entrypoint check-env da imagem nova (`compose run --rm
-#    --no-deps`) para cada serviço instalado que usa a imagem backoffice e lista só os nomes das
-#    variáveis que faltam, nunca os valores.
+#    estavam. Com o build-runner instalado, baixa também a infra-runner:<sha>, que não é serviço
+#    do compose e que o build-runner não baixa sozinho (o pacote no GHCR é privado). A
+#    conferência roda o entrypoint check-env da imagem nova (`compose run --rm --no-deps`) para
+#    cada serviço instalado que usa a imagem backoffice e lista só os nomes das variáveis que
+#    faltam, nunca os valores.
 # 3. Guarda o .env atual e põe o candidato no lugar. Sobe os serviços já instalados com
 #    `up -d --wait`, em duas fases, para o Backoffice não esperar o build de site em andamento:
 #    a. tudo menos o build-runner e o docker-socket-proxy, com prazo (WAIT_TIMEOUT_S): o
@@ -136,6 +138,18 @@ echo "deploy: serviços: $(echo "$services" | tr '\n' ' ')"
 echo "deploy: baixando as imagens"
 # shellcheck disable=SC2086 # um serviço por palavra, nomes do compose sem espaço
 compose pull --quiet $services || die "não consegui baixar as imagens de $sha"
+
+# A infra-runner não é serviço do compose: o build-runner cria o container dela pela API do
+# Docker, sem credencial do GHCR, e só a encontra se ela já estiver no host. O nome vem do
+# compose resolvido (INFRA_RUNNER_IMAGE do build-runner), o mesmo que o build-runner pede; a
+# tag é o SHA (INFRA_RUNNER_TAG = BACKOFFICE_TAG).
+if echo "$services" | grep -qx build-runner; then
+  infra_image="$(compose config build-runner | sed -n 's/^ *INFRA_RUNNER_IMAGE: *//p' | head -n 1 | tr -d "\"'")"
+  [ -n "$infra_image" ] || die "INFRA_RUNNER_IMAGE ausente no compose de $sha"
+  infra_image="$infra_image:$sha"
+  echo "deploy: baixando $infra_image"
+  docker pull --quiet "$infra_image" >/dev/null || die "não consegui baixar $infra_image"
+fi
 
 # Conferência do ambiente: todos os serviços antes de barrar, para um deploy mostrar tudo o que
 # falta. O check-env sai 1 com o ambiente inválido (a lista vai direto para a saída de erro);
