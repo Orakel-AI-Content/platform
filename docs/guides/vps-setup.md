@@ -30,8 +30,8 @@ Divergiu do que está aqui? Corrija este guia por PR.
 | `<sha>`                          | SHA completo de um commit (40 caracteres)       |
 
 **O que sobe:** `postgres`, `backoffice-migrate`, `backoffice-web`, `backoffice-worker` e
-`cloudflared` (`infra/vps/compose.yaml`). O `build-runner` e a prévia ficam para a seção
-reservada no fim.
+`cloudflared` (`infra/vps/compose.yaml`). O `build-runner`, o `docker-socket-proxy` e a prévia
+sobem na seção 15.
 
 **Regras de exposição** (`05-infra-e-operacao.md` do workspace, §9.1 e §9.2):
 
@@ -57,6 +57,11 @@ reservada no fim.
 | Chave da Anthropic                         | Console da Anthropic           | Geração com LLM                                     | 8       |
 | Valores de produção cifrados e chaves age  | Repositório e VPS              | Fonte única das variáveis e dos segredos            | 9       |
 | Chave de deploy e Environment `production` | VPS e GitHub                   | Deploy automático a cada merge                      | 13      |
+| Buckets `tofu-state` e `build-cache`       | Cloudflare R2                  | Estado da infra dos sites e saída dos builds        | 15.2    |
+| Token de deploy `orakel-sites-deploy`      | Cloudflare                     | Publicar, voltar e remover o Worker de cada site    | 15.4    |
+| Token de infra, senha do estado e e-mail   | Cloudflare + gestor de senhas  | Criar a infra de cada site                          | 15.5    |
+| PAT `orakel-release`                       | GitHub                         | Botão "Gerar nova versão"                           | 15.6    |
+| `build-runner` e `docker-socket-proxy`     | VPS                            | Versões, infra, builds e prévia                     | 15.9    |
 
 ## 1. Pré-requisitos
 
@@ -537,12 +542,12 @@ tokens**.
 4. R2 → **Overview** → **Account Details** → **API Tokens** → **Manage** → **Create Account API
    token**:
 
-   | Campo                       | Valor                                                   |
-   | --------------------------- | ------------------------------------------------------- |
-   | Nome                        | `orakel-media`                                          |
-   | Permissão                   | **Object Read & Write**, só no bucket `media-originals` |
-   | TTL                         | 90 dias                                                 |
-   | Client IP Address Filtering | `<ipv4-da-vps>` **e** `<ipv6-da-vps>`                   |
+   | Campo                       | Valor                                               |
+   | --------------------------- | --------------------------------------------------- |
+   | Nome                        | `orakel-media`                                      |
+   | Permissão                   | **Object Read & Write** no bucket `media-originals` |
+   | TTL                         | 90 dias                                             |
+   | Client IP Address Filtering | `<ipv4-da-vps>` **e** `<ipv6-da-vps>`               |
 
    A VPS pode sair pelo IPv6. Sem ele no filtro, o token falha de forma intermitente.
 
@@ -554,9 +559,11 @@ tokens**.
    | `S3_SECRET_ACCESS_KEY` | Secret Access Key                               |
    | `S3_ENDPOINT`          | `https://<account-id>.r2.cloudflarestorage.com` |
 
-Os buckets `media-<site>` nascem com a infra de cada site (`infra/modules/site/media.tf`).
-Quando o primeiro existir, inclua-o neste token, ou crie outro token com os dois buckets e
-troque o par no arquivo cifrado (`deploy.md`, "Mudar um valor que já existe").
+Este token é a credencial S3 única do Backoffice e não fica só no `media-originals`. A seção
+15.3 acrescenta o bucket `build-cache`, onde o publish grava. Os buckets `media-<site>` nascem
+com a infra de cada site (`infra/modules/site/media.tf`): quando o primeiro existir, inclua-o
+neste token, ou crie outro token com todos os buckets e troque o par no arquivo cifrado
+(`deploy.md`, "Mudar um valor que já existe").
 
 ## 7. Leitura do GHCR
 
@@ -780,6 +787,14 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `CLOUDFLARE_ACCOUNT_ID`        | 3.2                         | —        |
 | `CLOUDFLARE_ZONE_READ_TOKEN`   | 3.3                         | 90 dias  |
 | `LLM_API_KEY`                  | Seção 8                     | 90 dias  |
+| `CLOUDFLARE_API_TOKEN`         | 15.4                        | 90 dias  |
+| `GITHUB_RELEASE_TOKEN`         | 15.6                        | 12 meses |
+| `CLOUDFLARE_INFRA_TOKEN`       | 15.5                        | 90 dias  |
+| `TOFU_STATE_ACCESS_KEY_ID`     | 15.5                        | 90 dias  |
+| `TOFU_STATE_SECRET_ACCESS_KEY` | 15.5                        | 90 dias  |
+| `TOFU_STATE_PASSPHRASE`        | 15.5                        | —        |
+| `INFRA_EMAIL_FORWARD_TO`       | 15.5                        | —        |
+| `DOCKER_SOCKET_GID`            | 15.7                        | —        |
 
 O que cada grupo exige:
 
@@ -788,8 +803,17 @@ O que cada grupo exige:
 - **`CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_ZONE_READ_TOKEN`:** com `DEPLOY_TARGET=cloudflare`, o
   `backoffice-worker` não sobe sem as duas preenchidas. Uma delas vazia barra o deploy.
 - **`LLM_API_KEY`:** sem ela, o Backoffice só sobe com `LLM_MODEL=fixture`, que gera sem LLM.
+- **Do `build-runner` (seção 15):** com `DEPLOY_TARGET=cloudflare` e os padrões
+  `RELEASE_DRIVER=github` e `INFRA_DRIVER=tofu`, o `build-runner` não sobe sem as sete
+  primeiras, nem sem o `CLOUDFLARE_ACCOUNT_ID`. O deploy só as confere depois que o
+  `build-runner` está instalado (15.9). O `INFRA_RUNNER_TAG` não entra: o compose o tira do
+  `BACKOFFICE_TAG`. A `TOFU_STATE_PASSPHRASE` tem 16 caracteres ou mais e não é rotacionada:
+  trocá-la deixa o estado de cada site sem abrir.
+- **`DOCKER_SOCKET_GID`:** o padrão `0` do compose é errado na VPS. Sem o gid certo, o
+  `docker-socket-proxy` não abre o socket e todo build falha.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
-  `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10) e `LLM_MODEL`. `SENTRY_DSN` e
+  `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
+  `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e
   `HEARTBEAT_BASE_URL` vazias desligam os erros e os heartbeats.
 
 Nenhum desses valores é guardado em outro lugar, nem no gestor de senhas. Perdeu um? Decifre
@@ -851,7 +875,7 @@ docker compose ps -a
 ```
 
 Os serviços são nomeados de propósito. Sem a lista, o `up` também sobe o `build-runner` e o
-`docker-socket-proxy`, que ficam para a seção reservada.
+`docker-socket-proxy`, que sobem na seção 15, depois dos tokens e buckets deles.
 
 Esperado no `ps -a`:
 
@@ -916,7 +940,7 @@ curl -sI https://backoffice.<dominio>/ | grep -i '^location'
 ```
 
 Repita com `preview.<dominio>`. Depois do login, ele responde erro do Tunnel até a prévia
-existir (seção reservada).
+existir (15.11).
 
 ### 11.2 Outro e-mail é negado
 
@@ -981,6 +1005,11 @@ o gestor guarda só as datas. As chaves age são a única cópia offline de segr
 | PAT `orakel-vps-ghcr`                      | 12 meses            |
 | Chave da Anthropic                         | 90 dias             |
 | Tokens internos e senha do Postgres        | 12 meses            |
+| Token `orakel-sites-deploy` (15.4)         | 90 dias             |
+| Token `orakel-sites-infra` (15.5)          | 90 dias             |
+| Token R2 `orakel-tofu-state` (15.5)        | 90 dias             |
+| PAT `orakel-release` (15.6)                | 12 meses            |
+| Senha do estado do OpenTofu (15.5)         | sem rotação         |
 
 ## 13. Deploy automático
 
@@ -1208,8 +1237,7 @@ Depois do `docker logout`, refaça o login do GHCR na sua máquina se você o us
 
 O caminho normal das versões é o botão do Backoffice, que dispara o mesmo `release.yml`. Ele
 não foi usado na `0.0.1` porque o `build-runner`, o único serviço com o
-`GITHUB_RELEASE_TOKEN`, ainda não está instalado em produção: ele entra na seção seguinte, pela
-workspace#108.
+`GITHUB_RELEASE_TOKEN`, ainda não estava instalado em produção: ele entra na seção 15.
 
 Consequências:
 
@@ -1217,12 +1245,282 @@ Consequências:
 - a `0.0.1` existe no GHCR e no Git, mas não na tabela `releases` do Backoffice, que só recebe
   linha pelo botão. O Backoffice de produção só passa a listar versões a partir da `0.1.0`.
 
-## build-runner e prévia (na #108)
+## 15. build-runner e prévia
 
-Reservada. A workspace#108 acrescenta aqui:
+O `build-runner` é o processo que lança versão do site-builder (14.5), cria a infra de cada site
+e faz o render e o publish. Ele fala com o Docker só pelo `docker-socket-proxy` (ADR 0011) e
+cria a prévia (`blog-preview`), servida em `preview.<dominio>` pelo Tunnel e pelo Access das
+seções 4 e 5.
 
-- o `build-runner`, o `docker-socket-proxy` e a prévia (`blog-preview`);
-- os buckets `build-cache`, `backups` e `tofu-state`;
-- os tokens de deploy e de infra (`CLOUDFLARE_*`, `TOFU_STATE_*`, `INFRA_*`);
-- o `GITHUB_RELEASE_TOKEN` e o `DOCKER_SOCKET_GID` (gid do grupo `docker` na VPS);
-- a conferência deles.
+Faça esta seção depois da 14, com o deploy automático (13) funcionando. Ela usa os mesmos
+marcadores do começo do guia e cria os valores da tabela 9.6 marcados com 15.
+
+### 15.1 Capacidade do host
+
+O render roda com 3 vCPUs e 6 GB (`RENDER_LIMITS`, `apps/backoffice/src/domain/builds/plan.ts`).
+Num host com menos de 3 vCPUs, o Docker recusa criar o container, e todo build falha.
+
+Na VPS, com o Backoffice no ar:
+
+```sh
+nproc       # 3 ou mais
+free -g     # 6 ou mais na coluna available, linha Mem
+```
+
+Se faltar, aumente o plano da VPS no hPanel antes de seguir.
+
+### 15.2 Buckets `tofu-state` e `build-cache`
+
+O `tofu-state` guarda o estado da infra de cada site (`infra/site/README.md`). O `build-cache`
+guarda a saída compactada de cada build, que o publish grava e o rollback reaproveita.
+
+1. Cloudflare → **Storage & databases** → **R2** → **Overview** → **Create bucket**, duas vezes,
+   com as mesmas opções do `media-originals` (seção 6):
+
+   | Campo                 | Valor                              |
+   | --------------------- | ---------------------------------- |
+   | Nome                  | `tofu-state`, depois `build-cache` |
+   | Location              | **Automatic**, sem jurisdição      |
+   | Default storage class | **Standard**                       |
+
+2. Em cada bucket → **Settings**, confira que ele é privado: **Public Development URL**
+   (`r2.dev`) desativada e nenhum domínio em **Custom Domains**.
+
+**Conferência:** R2 → **Overview** lista `media-originals`, `tofu-state` e `build-cache`, os
+três sem acesso público.
+
+### 15.3 Credencial S3 do Backoffice no `build-cache`
+
+O publish grava no `build-cache` com as mesmas `S3_*` do Backoffice. A credencial continua uma
+só: o token `orakel-media` da seção 6 passa a alcançar também o `build-cache`.
+
+1. R2 → **Overview** → **Account Details** → **API Tokens** → **Manage** → token
+   `orakel-media` → **Edit**. Em **Permissions**, mantenha **Object Read & Write** e acrescente
+   o bucket `build-cache` ao `media-originals`. Salve. O par não muda.
+2. Se o painel não deixar editar os buckets do token, crie outro `orakel-media` com os dois
+   buckets, o mesmo filtro de IP (`<ipv4-da-vps>` **e** `<ipv6-da-vps>`) e TTL de 90 dias.
+   Anote o par novo: ele troca o `S3_ACCESS_KEY_ID` e o `S3_SECRET_ACCESS_KEY` em 15.8. Apague
+   o token antigo só depois do deploy verde de 15.8.
+
+**Conferência:** na lista de tokens, o `orakel-media` mostra os dois buckets. A gravação de
+verdade é conferida na VPS em 15.9.
+
+### 15.4 Token de deploy
+
+O `build-runner` entrega este token só ao container do publish. Ele é o `CLOUDFLARE_API_TOKEN`
+da tabela 9.6 e serve a três operações: o `wrangler deploy` do Worker de cada site com domínio
+personalizado (`tooling/build-site/src/wrangler/targets.ts`), o `wrangler rollback` e a remoção
+do Worker (ADR 0028).
+
+1. Ícone do perfil → **My Profile** → **API Tokens** → **Create Token** → **Create Custom
+   Token**.
+2. Dê o nome `orakel-sites-deploy` e crie as políticas:
+
+   | Tipo    | Permissão           | Acesso   | Recursos                                    |
+   | ------- | ------------------- | -------- | ------------------------------------------- |
+   | Account | **Workers Scripts** | **Edit** | a conta do projeto                          |
+   | Zone    | **Workers Routes**  | **Edit** | **Include** → **All zones from an account** |
+   | Zone    | **Zone**            | **Read** | **Include** → **All zones from an account** |
+
+   As zonas dos sites nascem pelo botão "Criar infraestrutura", depois desta seção. Com **All
+   zones**, um site novo não exige editar o token. O filtro de IP limita o alcance.
+
+3. Em **Client IP Address Filtering**, crie uma regra **Is in** com `<ipv4-da-vps>` e
+   `<ipv6-da-vps>`, como na 3.3.
+4. Em **Token expiration**, ponha a data de daqui a 90 dias.
+5. **Continue to summary** → **Create Token**. Copie o token na hora.
+6. Na sua máquina, confira que ele está ativo:
+
+   ```sh
+   curl -s https://api.cloudflare.com/client/v4/user/tokens/verify \
+     -H 'Authorization: Bearer <token>'
+   ```
+
+   A resposta precisa trazer `"status":"active"`.
+
+O token de deploy não é o de infra (15.5) nem o de leitura de zona (3.3). Cada um tem seu
+processo.
+
+### 15.5 Infra dos sites: token, estado e e-mail
+
+Os passos estão em [`infra/site/README.md`](../../infra/site/README.md), "Passos manuais (uma
+vez por conta)". Siga-os de lá, sem repetir aqui:
+
+| Passo do README                 | O que sai                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------- |
+| 1. Bucket `tofu-state`          | O token S3 do bucket (o bucket já existe, 15.2). Nome: `orakel-tofu-state` |
+| 2. Token de infra da Cloudflare | `CLOUDFLARE_INFRA_TOKEN`. Nome: `orakel-sites-infra`                       |
+| 3. Senha do estado              | `TOFU_STATE_PASSPHRASE`, com 16 caracteres ou mais                         |
+| 4. Destino do e-mail            | `INFRA_EMAIL_FORWARD_TO`                                                   |
+
+Os dois tokens seguem as regras de exposição do começo do guia: filtro com `<ipv4-da-vps>` **e**
+`<ipv6-da-vps>` e validade de 90 dias. Do token S3 saem o `TOFU_STATE_ACCESS_KEY_ID` e o
+`TOFU_STATE_SECRET_ACCESS_KEY`.
+
+**Conferências:** o token de infra responde `"status":"active"` no mesmo `curl` de 15.4; em
+**Email** → **Email Routing** → **Destination addresses**, a caixa aparece como **Verified**; a
+senha está no gestor de senhas e na cópia offline, porque sem ela o estado não abre.
+
+### 15.6 PAT de versões
+
+O botão "Gerar nova versão" dispara o `release.yml` com um PAT fine-grained, o
+`GITHUB_RELEASE_TOKEN` (ADR 0022). Crie-o pelo passo 2 dos "Passos manuais" do
+[ADR 0022](../decisions/0022-credencial-do-github.md): dono `Orakel-AI-Content`, só o
+repositório `platform`, **Actions: Read and write** e **Contents: Read-only**. Dê o nome
+`orakel-release` e validade de 12 meses.
+
+**Conferência:** o valor começa com `github_pat_`. Um PAT clássico (`ghp_…`) é recusado, e o
+`build-runner` não sobe.
+
+O passo 1 do ADR, o pacote `site-builder` público, já foi feito na 14.4.
+
+### 15.7 gid do grupo `docker`
+
+O `docker-socket-proxy` lê o socket do Docker com o grupo do `DOCKER_SOCKET_GID`. O padrão do
+compose é `0`, que só serve ao Docker Desktop: na VPS, o proxy não abre o socket, e todo build
+falha.
+
+Na VPS:
+
+```sh
+getent group docker | cut -d: -f3
+```
+
+O número impresso é o `DOCKER_SOCKET_GID` de 15.8. Ele não é segredo.
+
+### 15.8 Valores no arquivo cifrado
+
+Na sua máquina, acrescente as linhas pelo passo a passo do `deploy.md`, "Mudar um valor que já
+existe" (abrir pelo `sops`, conferir a cifragem, commit e push na `main`):
+
+| Variável                                    | De onde                          |
+| ------------------------------------------- | -------------------------------- |
+| `CLOUDFLARE_API_TOKEN`                      | 15.4                             |
+| `GITHUB_RELEASE_TOKEN`                      | 15.6                             |
+| `CLOUDFLARE_INFRA_TOKEN`                    | 15.5                             |
+| `TOFU_STATE_ACCESS_KEY_ID`                  | 15.5                             |
+| `TOFU_STATE_SECRET_ACCESS_KEY`              | 15.5                             |
+| `TOFU_STATE_PASSPHRASE`                     | 15.5                             |
+| `INFRA_EMAIL_FORWARD_TO`                    | 15.5                             |
+| `DOCKER_SOCKET_GID`                         | 15.7                             |
+| `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY` | 15.3, só se o token foi recriado |
+
+Use a mensagem `chore(infra): acrescenta as variáveis do build-runner`. Antes do push, confira
+que nenhuma linha ficou em claro (a saída tem de ser vazia):
+
+```sh
+grep -v -e '^#' -e '^sops_' -e 'ENC\[' infra/vps/production.env | cut -d= -f1
+```
+
+**Conferência:** o run do `Deploy` desse push termina verde. O `build-runner` ainda não sobe: o
+deploy só atualiza os serviços já instalados. Ele refaz o `/opt/orakel/.env` com os valores
+novos.
+
+### 15.9 Primeira subida
+
+Na VPS, depois do deploy verde de 15.8:
+
+1. Confira o ambiente do `build-runner`, como o deploy faz. Sem saída de erro e com código 0, o
+   ambiente está completo. Senão, a lista nomeia as variáveis inválidas, sem os valores:
+
+   ```sh
+   cd /opt/orakel
+   docker compose --profile production config --quiet
+   docker compose run --rm --no-deps --no-TTY build-runner \
+     node src/bin/check-env.ts build-runner; echo "código $?"
+   ```
+
+2. Confira que as credenciais S3 gravam nos dois buckets novos:
+
+   ```sh
+   docker compose run --rm --no-deps --no-TTY build-runner node --input-type=module -e '
+   import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+   const e = process.env;
+   async function check(bucket, accessKeyId, secretAccessKey) {
+     const s3 = new S3Client({ endpoint: e.S3_ENDPOINT, region: "auto", forcePathStyle: true,
+       credentials: { accessKeyId, secretAccessKey } });
+     await s3.send(new PutObjectCommand({ Bucket: bucket, Key: "conferencia.txt", Body: "ok" }));
+     await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: "conferencia.txt" }));
+     console.log(bucket + ": grava e apaga");
+   }
+   await check("build-cache", e.S3_ACCESS_KEY_ID, e.S3_SECRET_ACCESS_KEY);
+   await check("tofu-state", e.TOFU_STATE_ACCESS_KEY_ID, e.TOFU_STATE_SECRET_ACCESS_KEY);
+   '
+   ```
+
+   Esperado: `build-cache: grava e apaga` e `tofu-state: grava e apaga`. Um `AccessDenied`
+   aponta o token do bucket que falhou (15.3 ou 15.5).
+
+3. Baixe as imagens. A `infra-runner` não é serviço do compose: o `build-runner` só a encontra
+   se ela já estiver no host, com a mesma tag do Backoffice. A partir do próximo deploy, ele a
+   baixa sozinho:
+
+   ```sh
+   docker compose --profile production pull build-runner docker-socket-proxy
+   docker pull ghcr.io/orakel-ai-content/infra-runner:"$(grep '^BACKOFFICE_TAG=' .env | cut -d= -f2)"
+   ```
+
+4. Suba os dois serviços, nomeados:
+
+   ```sh
+   docker compose --profile production up -d build-runner docker-socket-proxy
+   docker compose ps -a
+   ```
+
+**Conferência:**
+
+| O que conferir                      | Como                                                                                      |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| Os dois estão rodando               | No `ps -a`, `build-runner` e `docker-socket-proxy` como `Up`, sem `Restarting`            |
+| O `build-runner` aceitou o ambiente | `docker compose logs build-runner` não traz `Variáveis do build-runner inválidas`         |
+| O proxy abre o socket               | `docker compose logs docker-socket-proxy` não traz `permission denied`                    |
+| A `infra-runner` está no host       | `docker image ls ghcr.io/orakel-ai-content/infra-runner` mostra a tag do `BACKOFFICE_TAG` |
+
+**Falhou?** `Variáveis do build-runner inválidas` lista os nomes: corrija pelo arquivo cifrado
+(15.8) e repita a partir do passo 1. `permission denied` no proxy é o `DOCKER_SOCKET_GID` errado
+(15.7).
+
+### 15.10 Deploy seguinte
+
+O deploy atualiza os serviços que já estão instalados. A partir de agora, ele inclui os dois e
+confere o ambiente do `build-runner` antes de trocar a versão.
+
+No próximo run do `Deploy` (um merge que muda o Backoffice, ou **Actions** → **Deploy** → o
+último run → **Re-run all jobs**), confira no log do job `Implantar na VPS`:
+
+- a linha `deploy: serviços:` lista `build-runner` e `docker-socket-proxy`;
+- a linha `deploy: baixando ghcr.io/orakel-ai-content/infra-runner:<sha>` aparece;
+- a linha `deploy: conferindo o ambiente de build-runner` não é seguida de erro;
+- o run termina verde.
+
+Os containers voltam sozinhos depois de um reboot, como os da seção 10.
+
+### 15.11 Prévia
+
+A prévia sobe na versão mais recente do site-builder com build ok. Antes da primeira versão
+registrada no Backoffice, não há nenhuma, e ela fica `sem_versao`:
+
+- Backoffice → **Releases** mostra o aviso "A prévia não tem versão: nenhuma release passou por
+  um build ok.";
+- `https://preview.<dominio>` passa pelo Access e responde com erro 502 do Tunnel, porque não
+  há container `blog-preview`.
+
+A `0.0.1` não conta: ela não está na tabela `releases` (14.5). A prévia sai de `sem_versao`
+depois da primeira versão pelo botão "Gerar nova versão" e do primeiro build ok com ela. Para
+conferir:
+
+1. Backoffice → **Releases**: o aviso some (prévia no ar) ou mostra "Prévia atualizando para
+   …". Se aparecer "A prévia não foi atualizada", o motivo vem junto.
+2. Na VPS, o container da versão está de pé:
+
+   ```sh
+   docker ps --filter name=orakel-preview- --format '{{.Names}} {{.Status}}'
+   ```
+
+   Esperado: `orakel-preview-<versão>` com `(healthy)`.
+
+3. Numa janela anônima, `https://preview.<dominio>/<site>/` cai primeiro no login do Access
+   (11.1). Depois do login, abre a página do site.
+
+O cadastro do site, a infra dele e os nameservers seguem o `infra/site/README.md`, "Passos
+manuais (por site)", e o Backoffice.
