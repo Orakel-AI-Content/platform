@@ -15,8 +15,13 @@ services:
     image: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
     # -ip=s3: o master anuncia o nome do serviço, que resolve em todas as redes do s3 (com o
     # IP de uma rede só, o weed shell do s3-init, na internal, ficava esperando).
+    # -volume.max fixo: sem ele, o entrypoint da imagem põe -volume.max=0 (disco livre ÷ 1 GB),
+    # e no runner do CI os buckets do seed esgotavam os volumes. Cada bucket aloca 7 volumes:
+    # os 8 do s3-init (4 + um media-<site> por site do seed) mais os media-<site> dos testes
+    # cabem com folga em 500. Volumes de 64 MB não são pré-alocados: crescem com o que é gravado.
     command: >-
-      server -dir=/data -ip=s3 -ip.bind=0.0.0.0 -s3 -s3.port=8333
+      server -dir=/data -ip=s3 -ip.bind=0.0.0.0 -volume.max=500 -master.volumeSizeLimitMB=64
+      -s3 -s3.port=8333
       -s3.config=/etc/seaweedfs/s3.json -filer.disableDirListing
     configs:
       - source: s3-identities
