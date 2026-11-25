@@ -76,10 +76,15 @@ jobs:
           df -h /
       - uses: docker/setup-buildx-action@v4
       - name: Imagens (cache do buildx)
-        # Sem aspas de propósito: cada `--set` de BAKE_ARGS vira um argumento do bake.
+        # Só as imagens que o infra/local/up.sh confere: a infra-runner fica de fora, porque a
+        # pilha local usa INFRA_DRIVER=local. Sem aspas de propósito: cada `--set` de BAKE_ARGS
+        # vira um argumento do bake. Depois do --load (o cache gha já foi exportado no bake),
+        # o cache do BuildKit sai do disco: sem isso, cada imagem fica guardada duas vezes.
         run: |
           # shellcheck disable=SC2086
-          docker/bake.sh default $BAKE_ARGS --load
+          docker/bake.sh backoffice site-builder edge-local $BAKE_ARGS --load
+          docker buildx prune --all --force
+          df -h /
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
