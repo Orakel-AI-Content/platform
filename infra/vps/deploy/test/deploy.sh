@@ -44,8 +44,11 @@ install() {
   FAKE_AFTER=""
   FAKE_PLAIN="$work/plain"
   FAKE_SOPS_RC=0
+  # Registro diferente do padrão do compose: prova que o nome vem do compose resolvido.
+  FAKE_INFRA_IMAGE=registro.teste/orakel/infra-runner
+  FAKE_PULL_FAIL=""
   export FAKE_SERVICES FAKE_CONFIG_RC FAKE_UP_FAIL FAKE_CHECK_FAIL FAKE_CHECK_RC FAKE_PROBE_RC FAKE_AFTER \
-    FAKE_PLAIN FAKE_SOPS_RC
+    FAKE_PLAIN FAKE_SOPS_RC FAKE_INFRA_IMAGE FAKE_PULL_FAIL
   cp "$ORAKEL_DIR/compose.yaml" "$work/compose.old"
 }
 
@@ -156,6 +159,8 @@ elif ! grep -q -- "--project-name orakel --project-directory $ORAKEL_DIR --env-f
   fail "sucesso: up sem os serviços instalados: $(cat "$FAKE_LOG")"
 elif [ "$(grep -c ' up ' "$FAKE_LOG")" != 1 ]; then
   fail "sucesso: sem build-runner, mais de um up: $(cat "$FAKE_LOG")"
+elif grep -q -e '^pull ' -e ' config build-runner' "$FAKE_LOG"; then
+  fail "sucesso: sem build-runner, procurou ou baixou a infra-runner: $(cat "$FAKE_LOG")"
 elif ! grep -q -- "file $release/compose.yaml --profile production$probe$" "$FAKE_LOG" ||
   [ "$(grep -n -- "$probe" "$FAKE_LOG" | cut -d: -f1)" -lt "$(grep -n ' up ' "$FAKE_LOG" | cut -d: -f1)" ]; then
   fail "sucesso: sem a sonda da versão nova depois do up: $(cat "$FAKE_LOG")"
@@ -190,6 +195,45 @@ elif [ "$(grep -n 'sleep 60' "$FAKE_LOG" | cut -d: -f1)" -gt "$(grep -n ' up .*b
   fail "build-runner instalado: a janela não ficou antes da fase b: $(cat "$FAKE_LOG")"
 else
   ok "build-runner instalado: Backoffice primeiro, build-runner e proxy depois"
+fi
+teardown
+
+# infra-runner com o build-runner instalado: o nome do compose da versão resolvido com o
+# candidato, a tag do SHA, baixada depois das imagens dos serviços e antes da conferência e da
+# troca do .env.
+install
+FAKE_SERVICES="postgres backoffice-web build-runner docker-socket-proxy"
+infra_pull="pull --quiet $FAKE_INFRA_IMAGE:$sha"
+if ! run; then
+  fail "infra-runner: falhou: $(cat "$work/err")"
+elif ! grep -qx -- "$infra_pull" "$FAKE_LOG"; then
+  fail "infra-runner: sem o pull de $FAKE_INFRA_IMAGE:$sha: $(cat "$FAKE_LOG")"
+elif ! cmp -s "$FAKE_LOG.env.$(line_of ' config build-runner')" "$work/env.new"; then
+  fail "infra-runner: o nome não veio do compose com o candidato: $(cat "$FAKE_LOG")"
+elif [ "$(line_of "^$infra_pull$")" -lt "$(line_of ' pull --quiet ')" ] ||
+  [ "$(line_of "^$infra_pull$")" -gt "$(line_of 'check-env')" ] ||
+  [ "$(line_of "^$infra_pull$")" -gt "$(line_of ' up ')" ]; then
+  fail "infra-runner: fora de ordem (pull dos serviços, infra-runner, conferência, up): $(cat "$FAKE_LOG")"
+else
+  ok "infra-runner: baixada do compose da versão, com a tag do SHA, antes da conferência e da troca"
+fi
+teardown
+
+# infra-runner que não baixa: outra falha (1), nada trocado, a imagem nomeada na mensagem.
+install
+FAKE_SERVICES="postgres backoffice-web build-runner docker-socket-proxy"
+FAKE_PULL_FAIL="*infra-runner*"
+run_code
+if [ "$code" != 1 ]; then
+  fail "infra-runner sem pull: código $code, esperado 1: $(cat "$work/err")"
+elif ! untouched; then
+  fail "infra-runner sem pull: trocou o .env, o compose.yaml da raiz ou subiu serviço: $(cat "$FAKE_LOG")"
+elif ! grep -q "deploy: não consegui baixar $FAKE_INFRA_IMAGE:$sha" "$work/err"; then
+  fail "infra-runner sem pull: mensagem sem a imagem: $(cat "$work/err")"
+elif grep -q 'check-env' "$FAKE_LOG"; then
+  fail "infra-runner sem pull: seguiu para a conferência: $(cat "$FAKE_LOG")"
+else
+  ok "infra-runner sem pull: falha que nomeia a imagem, sem trocar nada"
 fi
 teardown
 

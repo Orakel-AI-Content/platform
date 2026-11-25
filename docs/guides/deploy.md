@@ -46,6 +46,9 @@ Regras para as duas partes:
 3. Na VPS, o `orakel-deploy` baixa a imagem do SHA e extrai dela o `compose.yaml`, o
    `deploy.sh` e o `production.env` cifrado. O `deploy.sh`:
    - decifra os valores e confere o ambiente de cada serviço, antes de trocar qualquer coisa;
+   - com o `build-runner` instalado, baixa também a imagem `infra-runner` do mesmo SHA, que roda
+     o plano e o apply do botão "Criar infraestrutura" e que o `build-runner` não baixa sozinho
+     (o pacote no GHCR é privado);
    - troca a versão e roda as migrações;
    - confere a saúde (sonda do processamento em segundo plano e 60 s de observação);
    - volta sozinho à versão anterior se algo falhar depois da troca.
@@ -313,13 +316,24 @@ Limites deste caminho:
 O resumo diz `falhou (...)` ou `não executado (...)`. As mensagens do bootstrap e do
 `deploy.sh` começam com `deploy:`.
 
-| Mensagem                                 | O que houve                                                | O que fazer                                                 |
-| ---------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
-| Falha no `ssh`, sem linha `deploy:`      | Secret errado, porta 22 fechada ou `known_hosts` diferente | `vps-setup.md`, 2.9 e 13.4                                  |
-| `não consegui baixar ...`                | Login do GHCR vencido ou imagem inexistente                | Refazer o login (`vps-setup.md`, 7.2) e usar o Re-run       |
-| `... a volta a <sha> também falhou ...`  | A versão nova e a anterior não subiram                     | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
-| `... não há versão anterior para voltar` | Não havia versão anterior registrada                       | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
-| `... da versão anterior está ausente`    | Falta o `/opt/orakel/compose.yaml` da anterior             | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
+| Mensagem                                     | O que houve                                                | O que fazer                                                 |
+| -------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| Falha no `ssh`, sem linha `deploy:`          | Secret errado, porta 22 fechada ou `known_hosts` diferente | `vps-setup.md`, 2.9 e 13.4                                  |
+| `não consegui baixar ...`                    | Login do GHCR vencido ou imagem inexistente                | Refazer o login (`vps-setup.md`, 7.2) e usar o Re-run       |
+| `não consegui baixar .../infra-runner:<sha>` | Imagem do botão de infra ausente; nada trocado             | [infra-runner](#infra-runner-que-não-baixa)                 |
+| `... a volta a <sha> também falhou ...`      | A versão nova e a anterior não subiram                     | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
+| `... não há versão anterior para voltar`     | Não havia versão anterior registrada                       | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
+| `... da versão anterior está ausente`        | Falta o `/opt/orakel/compose.yaml` da anterior             | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
+
+### infra-runner que não baixa
+
+Com o `build-runner` instalado, o deploy baixa a `infra-runner` do SHA antes de trocar qualquer
+coisa. Se ela não baixa, a versão anterior segue no ar e o botão "Criar infraestrutura"
+continua com a imagem dela. Para destravar:
+
+1. No run do `Images` desse SHA, confira que a `infra-runner` foi publicada. Não foi? A causa
+   está no commit: corrija por PR e o merge gera um deploy novo.
+2. Foi publicada? É o login do GHCR na VPS: refaça-o (`vps-setup.md`, 7.2) e use o Re-run.
 
 ## Recuperação: quando a volta automática falha
 
