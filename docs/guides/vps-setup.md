@@ -1223,13 +1223,24 @@ O pacote `site-builder` só passa a existir no GHCR depois do primeiro run verde
 **Packages** → `site-builder` → **Package settings** → **Danger Zone** → **Change visibility**
 → **Public**.
 
+Se a opção **Public** aparecer com "Setting is disabled by organization administrators.", a
+organização ainda não permite pacote público. Libere antes, como dono da organização:
+`https://github.com/organizations/Orakel-AI-Content/settings/packages` (organização →
+**Settings** → **Packages**) → **Package creation** → marque **Public** → **Save**. Isso só
+permite a mudança: cada pacote continua privado até alguém trocar a visibilidade dele. Torne
+público só o `site-builder`; o `backoffice` e o `infra-runner` ficam privados.
+
 Confira na sua máquina:
 
-| O que conferir                 | Como                                                                                                      |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| O run terminou verde           | `gh run list --repo Orakel-AI-Content/platform --workflow release.yml --limit 1` mostra `success`         |
-| A tag foi criada pelo workflow | `gh api repos/Orakel-AI-Content/platform/git/ref/tags/site-builder-v0.0.1` devolve o SHA do commit do run |
-| A imagem baixa sem credencial  | `docker logout ghcr.io && docker pull ghcr.io/orakel-ai-content/site-builder:0.0.1`                       |
+| O que conferir                 | Como                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| O run terminou verde           | `gh run list --repo Orakel-AI-Content/platform --workflow release.yml --limit 1` mostra `success`          |
+| A tag foi criada pelo workflow | `gh api repos/Orakel-AI-Content/platform/git/ref/tags/site-builder-v0.0.1` devolve o SHA do commit do run  |
+| A imagem baixa sem credencial  | `docker logout ghcr.io && docker pull --platform linux/amd64 ghcr.io/orakel-ai-content/site-builder:0.0.1` |
+
+A imagem só existe para `linux/amd64`, a plataforma da VPS. Sem o `--platform`, um Mac com Apple
+Silicon responde `no matching manifest for linux/arm64/v8`: esse erro já prova que o pacote é
+público (o manifesto foi lido sem credencial), mas não baixa a imagem.
 
 Depois do `docker logout`, refaça o login do GHCR na sua máquina se você o usava.
 
