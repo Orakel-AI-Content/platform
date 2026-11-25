@@ -1,3 +1,5 @@
+import { availableParallelism } from 'node:os';
+
 import { run } from 'graphile-worker';
 
 import { getDb } from '../db/client.ts';
@@ -31,6 +33,8 @@ function settingsFrom(env: Env, runner: BuildRunnerEnv): BuildSettings {
     exportApiUrl: runner.BUILD_EXPORT_API_URL,
     exportBuildToken: env.EXPORT_BUILD_TOKEN,
     pageDropTolerance: runner.BUILD_PAGE_DROP_TOLERANCE,
+    // O build-runner roda no mesmo host do daemon (socket local) e sem limite de CPU próprio.
+    hostCpus: availableParallelism(),
     deploy:
       runner.DEPLOY_TARGET === 'local'
         ? { target: 'local', edgeLocalUrl: runner.EDGE_LOCAL_URL ?? '' }

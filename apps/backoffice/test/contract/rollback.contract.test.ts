@@ -36,6 +36,7 @@ const settings: BuildSettings = {
   exportApiUrl: 'http://backoffice-web:3000',
   exportBuildToken: 'b'.repeat(32),
   pageDropTolerance: 0.2,
+  hostCpus: 4,
   deploy: { target: 'local', edgeLocalUrl: 'http://edge-local:8081' },
   s3: { endpoint: 'http://s3:8333', accessKeyId: 'k', secretAccessKey: 's' },
 };

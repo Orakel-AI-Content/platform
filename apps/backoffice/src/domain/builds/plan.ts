@@ -17,6 +17,11 @@ export type BuildSettings = {
   exportApiUrl: string;
   exportBuildToken: string;
   pageDropTolerance: number;
+  /**
+   * CPUs do host do Docker. O Docker recusa criar o container com limite acima disso, então o
+   * render pede no máximo o que o host tem.
+   */
+  hostCpus: number;
   deploy:
     | { target: 'local'; edgeLocalUrl: string }
     | { target: 'cloudflare'; apiToken: string; accountId: string };
@@ -25,6 +30,11 @@ export type BuildSettings = {
 
 /** Limites do render (proposta do 12.0): 3 vCPU, 6 GB, prioridade baixa. */
 export const RENDER_LIMITS = { cpus: 3, memoryBytes: 6 * 1024 ** 3, cpuShares: 256 };
+
+/** Os limites do render, com a CPU cortada ao que o host tem (o runner do CI tem 2). */
+export function renderLimits(hostCpus: number): typeof RENDER_LIMITS {
+  return { ...RENDER_LIMITS, cpus: Math.min(RENDER_LIMITS.cpus, hostCpus) };
+}
 export const RENDER_TIMEOUT_MS = 20 * 60_000;
 export const PUBLISH_TIMEOUT_MS = 10 * 60_000;
 /** O rollback só troca a versão ativa no alvo: bem mais curto que o publish. */
@@ -66,7 +76,7 @@ export function planBuild(target: BuildTarget, settings: BuildSettings, runId: s
     render: {
       network: settings.exportNetwork,
       timeoutMs: RENDER_TIMEOUT_MS,
-      limits: RENDER_LIMITS,
+      limits: renderLimits(settings.hostCpus),
       env: {
         SITE_ID: target.siteId,
         SITE_DOMAIN: target.domain,

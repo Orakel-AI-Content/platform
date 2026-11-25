@@ -4,6 +4,7 @@ import type { BuildTarget } from './builds.ts';
 import {
   RENDER_LIMITS,
   planBuild,
+  renderLimits,
   planRollback,
   SITE_WITHOUT_RELEASE,
   type BuildSettings,
@@ -27,6 +28,7 @@ const settings: BuildSettings = {
   exportApiUrl: 'http://backoffice-web:3000',
   exportBuildToken: 'b'.repeat(32),
   pageDropTolerance: 0.2,
+  hostCpus: 4,
   deploy: { target: 'cloudflare', apiToken: 't'.repeat(40), accountId: 'a'.repeat(32) },
   s3: { endpoint: 'http://s3:8333', accessKeyId: 'k', secretAccessKey: 's' },
 };
@@ -63,6 +65,20 @@ describe('planBuild', () => {
     expect(plan.publish.env).not.toHaveProperty('EXPORT_BUILD_TOKEN');
     expect(plan.render).toMatchObject({ network: 'orakel-export', limits: RENDER_LIMITS });
     expect(plan.publish.network).toBe('orakel-publish');
+  });
+
+  it('o render pede 3 vCPUs, ou as CPUs do host quando ele tem menos', () => {
+    expect(planBuild(target, settings, 'r').render.limits).toEqual({
+      cpus: 3,
+      memoryBytes: 6 * 1024 ** 3,
+      cpuShares: 256,
+    });
+    expect(planBuild(target, { ...settings, hostCpus: 3 }, 'r').render.limits?.cpus).toBe(3);
+    expect(planBuild(target, { ...settings, hostCpus: 2 }, 'r').render.limits).toEqual({
+      ...RENDER_LIMITS,
+      cpus: 2,
+    });
+    expect(renderLimits(1).cpus).toBe(1);
   });
 
   it('a trava recebe as páginas da versão ativa, quando houver', () => {
