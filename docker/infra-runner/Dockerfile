@@ -31,7 +31,7 @@ RUN cd /opt/infra/site \
 FROM base AS runtime
 COPY --from=mirror /opt/infra/providers /opt/infra/providers
 COPY docker/infra-runner/tofurc /opt/infra/tofurc
-COPY docker/infra-runner/entrypoint.sh docker/infra-runner/summary.jq /opt/infra/bin/
+COPY docker/infra-runner/entrypoint.sh docker/infra-runner/summary.jq docker/infra-runner/zone-id.sh /opt/infra/bin/
 ENV TF_CLI_CONFIG_FILE=/opt/infra/tofurc
 # Prova, sem rede, que o init resolve o provider só pelo espelho e que a raiz é válida.
 RUN --network=none cd /opt/infra/site \

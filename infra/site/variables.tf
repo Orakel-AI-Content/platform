@@ -39,3 +39,10 @@ variable "state_passphrase" {
     error_message = "A senha do estado precisa de pelo menos 16 caracteres (pbkdf2)."
   }
 }
+
+variable "zone_import_id" {
+  description = "ID da zona do domínio já existente na conta, a adotar no plano (TF_VAR_zone_import_id, preenchido pelo plan do infra-runner). Vazio: a zona é criada."
+  type        = string
+  default     = ""
+  nullable    = false
+}
