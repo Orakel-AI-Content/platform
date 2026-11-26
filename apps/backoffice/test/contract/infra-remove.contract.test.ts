@@ -25,11 +25,19 @@ import {
   recoverInterruptedInfraRuns,
   WORKER_INFRA_RECOVERY,
 } from '../../src/domain/infra/schedule.ts';
-import { memoryStore, ORIGINALS_BUCKET, type ObjectStore } from '../../src/domain/media/store.ts';
+import {
+  memoryStore,
+  ORIGINALS_BUCKET,
+  StoreAccessDenied,
+  type ObjectStore,
+} from '../../src/domain/media/store.ts';
 import { EMPTY_SITE_MEDIA_TASK } from '../../src/domain/media/variants.ts';
 import { createSite } from '../../src/domain/sites/sites.ts';
 import { buildRunnerTasks, workerTasks } from '../../src/jobs/task-lists.ts';
-import { createEmptySiteMediaTask } from '../../src/jobs/tasks/empty-site-media.ts';
+import {
+  accessDeniedMessage,
+  createEmptySiteMediaTask,
+} from '../../src/jobs/tasks/empty-site-media.ts';
 import { createInfraApplyTask } from '../../src/jobs/tasks/infra-apply.ts';
 import { createInfraPlanTask } from '../../src/jobs/tasks/infra-plan.ts';
 import { createInfraRemoveWorkerTask } from '../../src/jobs/tasks/infra-remove-worker.ts';
@@ -309,6 +317,50 @@ describe('cadeia', () => {
 
     expect(await run(runId)).toMatchObject({ status: 'falhou', failedStep: 'imagens' });
     expect((await run(runId))?.failureMessage).toContain('S3 fora do ar');
+  });
+
+  /** Store em que a credencial não alcança `media-<site>`, como o token restrito do R2. */
+  const deniedStore = (): ObjectStore => ({
+    ...memoryStore(),
+    list: (bucket) => Promise.reject(new StoreAccessDenied(bucket)),
+    deleteMany: (bucket) => Promise.reject(new StoreAccessDenied(bucket)),
+  });
+
+  it('plano sem o bucket da mídia passa de imagens sem tocar no armazenamento e conclui', async () => {
+    // A criação parou antes de imagens: o bucket nunca foi criado e o destroy não o planeja.
+    const infra = localDriver({ failStep: 'imagens' });
+    await infra.apply({ runId: 0, siteId: SITE, domain, kind: 'criar' }, () => Promise.resolve());
+    const runId = await requestRemoval(infra);
+    await confirmed(runId);
+
+    const ran = await drain({ workers: fakeWorkers().remover, store: deniedStore(), infra });
+
+    expect(ran).toEqual([INFRA_REMOVE_WORKER_TASK, EMPTY_SITE_MEDIA_TASK, INFRA_APPLY_TASK]);
+    expect(await run(runId)).toMatchObject({ status: 'ok', failedStep: null });
+    expect(await lifecycle()).toBe('cadastrado');
+  });
+
+  it('plano com o bucket e credencial sem acesso fecha em imagens com o motivo dela', async () => {
+    const runId = await requestRemoval(localDriver());
+    await confirmed(runId);
+
+    const ran = await drain({
+      workers: fakeWorkers().remover,
+      store: deniedStore(),
+      infra: localDriver(),
+    });
+
+    expect(ran).toEqual([INFRA_REMOVE_WORKER_TASK, EMPTY_SITE_MEDIA_TASK]);
+    const closed = await run(runId);
+    expect(closed).toMatchObject({
+      status: 'falhou',
+      failedStep: 'imagens',
+      failureMessage: accessDeniedMessage(BUCKET),
+    });
+    expect(closed?.failureMessage).toContain('credencial S3');
+    expect(closed?.failureMessage).toContain(BUCKET);
+    expect(closed?.failureMessage).not.toContain('Erro inesperado');
+    expect(await lifecycle()).toBe('publicado');
   });
 
   it('falha no destroy fecha com a etapa do apply, depois dos dois elos', async () => {
