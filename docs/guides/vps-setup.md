@@ -563,7 +563,8 @@ Este token é a credencial S3 única do Backoffice e não fica só no `media-ori
 15.3 acrescenta o bucket `build-cache`, onde o publish grava. Os buckets `media-<site>` nascem
 com a infra de cada site (`infra/modules/site/media.tf`): quando o primeiro existir, inclua-o
 neste token, ou crie outro token com todos os buckets e troque o par no arquivo cifrado
-(`deploy.md`, "Mudar um valor que já existe").
+(`deploy.md`, "Mudar um valor que já existe"). O passo a passo está no fluxo 3 do
+[`sites.md`](sites.md#3-criar-a-infraestrutura-do-site).
 
 ## 7. Leitura do GHCR
 
@@ -1533,5 +1534,7 @@ conferir:
 3. Numa janela anônima, `https://preview.<dominio>/<site>/` cai primeiro no login do Access
    (11.1). Depois do login, abre a página do site.
 
-O cadastro do site, a infra dele e os nameservers seguem o `infra/site/README.md`, "Passos
-manuais (por site)", e o Backoffice.
+Com o `build-runner` no ar, a operação dos sites pelo Backoffice segue o [`sites.md`](sites.md):
+lançar a primeira versão pelo botão, cadastrar o site, criar a infra dele (nameservers, zona e
+o bucket `media-<site>` na credencial S3), publicar, editar e voltar à publicação anterior. O
+caminho à mão da infra continua no `infra/site/README.md`.
