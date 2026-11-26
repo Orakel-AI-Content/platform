@@ -1472,7 +1472,19 @@ Na VPS, depois do deploy verde de 15.8:
    docker pull ghcr.io/orakel-ai-content/infra-runner:"$(grep '^BACKOFFICE_TAG=' .env | cut -d= -f2)"
    ```
 
-4. Suba os dois serviços, nomeados:
+4. Confira a rede `orakel-publish`, onde o `build-runner` põe o plano e o apply da infra, o
+   `publish` dos builds e o rollback. Nenhum serviço a usa, então o Compose não a cria: quem a
+   cria é o deploy de 15.8. Se o `inspect` responder `network orakel-publish not found`, o
+   comando cria a rede com os rótulos do Compose, como o deploy faria (o próximo deploy a aceita
+   como está):
+
+   ```sh
+   docker network inspect orakel-publish --format '{{.Name}}' ||
+     docker network create --label com.docker.compose.project=orakel \
+       --label com.docker.compose.network=publish orakel-publish
+   ```
+
+5. Suba os dois serviços, nomeados:
 
    ```sh
    docker compose --profile production up -d build-runner docker-socket-proxy
@@ -1487,6 +1499,7 @@ Na VPS, depois do deploy verde de 15.8:
 | O `build-runner` aceitou o ambiente | `docker compose logs build-runner` não traz `Variáveis do build-runner inválidas`         |
 | O proxy abre o socket               | `docker compose logs docker-socket-proxy` não traz `permission denied`                    |
 | A `infra-runner` está no host       | `docker image ls ghcr.io/orakel-ai-content/infra-runner` mostra a tag do `BACKOFFICE_TAG` |
+| A rede `orakel-publish` existe      | `docker network inspect orakel-publish --format '{{.Name}}'` mostra `orakel-publish`      |
 
 **Falhou?** `Variáveis do build-runner inválidas` lista os nomes: corrija pelo arquivo cifrado
 (15.8) e repita a partir do passo 1. `permission denied` no proxy é o `DOCKER_SOCKET_GID` errado
