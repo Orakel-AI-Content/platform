@@ -10,7 +10,9 @@
 # <reinícios> <estado> <saúde>") troca a linha do serviço. O `run` da imagem do `sops` imprime o
 # texto claro de FAKE_PLAIN, ou sai com FAKE_SOPS_RC (diferente de 0) e uma mensagem sem valores.
 # Cada chamada do compose guarda o ambiente que viu (veja abaixo), para o teste conferir o .env de
-# cada passo. O `pull` de topo cujos argumentos casam com FAKE_PULL_FAIL (glob) sai 1.
+# cada passo. O `pull` de topo cujos argumentos casam com FAKE_PULL_FAIL (glob) sai 1. O
+# `network inspect <nome>` sai 0 só com o nome em FAKE_NETWORKS (separados por espaço); o
+# `network create` sai com FAKE_NETWORK_CREATE_RC (padrão 0).
 set -eu
 echo "$*" >>"$FAKE_LOG"
 case "$1" in
@@ -22,6 +24,22 @@ case "$1" in
     exit 0
     ;;
   create | rm) exit 0 ;;
+  network)
+    case "$2" in
+      inspect)
+        case " ${FAKE_NETWORKS:-} " in
+          *" $3 "*) exit 0 ;;
+        esac
+        echo "Error response from daemon: network $3 not found" >&2
+        exit 1
+        ;;
+      create)
+        [ "${FAKE_NETWORK_CREATE_RC:-0}" = 0 ] || echo 'Error response from daemon: falha simulada' >&2
+        exit "${FAKE_NETWORK_CREATE_RC:-0}"
+        ;;
+    esac
+    exit 2
+    ;;
   run)
     # docker run --rm -v <chave>:/age.key:ro ... -v <arquivo>:/production.env:ro <imagem> decrypt ...
     if [ "${FAKE_SOPS_RC:-0}" != 0 ]; then
