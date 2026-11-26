@@ -1,9 +1,20 @@
 import type { JobHelpers } from 'graphile-worker';
 import { describe, expect, it, vi } from 'vitest';
 
-import { memoryStore, ORIGINALS_BUCKET, type ObjectStore } from '../../domain/media/store.ts';
+import { summarizePlan } from '../../domain/infra/drivers.ts';
+import {
+  memoryStore,
+  ORIGINALS_BUCKET,
+  StoreAccessDenied,
+  type ObjectStore,
+} from '../../domain/media/store.ts';
 import type { Db } from '../../db/client.ts';
-import { createEmptySiteMediaTask, emptySiteMedia } from './empty-site-media.ts';
+import {
+  accessDeniedMessage,
+  createEmptySiteMediaTask,
+  emptySiteMedia,
+  planDestroysMediaBucket,
+} from './empty-site-media.ts';
 
 const helpers = () => ({ logger: { info: vi.fn(), warn: vi.fn() } }) as unknown as JobHelpers;
 const bytes = new Uint8Array([1]);
@@ -82,5 +93,55 @@ describe('empty-site-media', () => {
       ok: false,
       message: 'media-exemplo-a ainda tem 2 objetos depois do esvaziamento',
     });
+  });
+
+  it('recusa por permissão falha com o motivo da credencial, sem "Erro inesperado"', async () => {
+    const denied: ObjectStore = {
+      ...memoryStore(),
+      list: (bucket) => Promise.reject(new StoreAccessDenied(bucket)),
+    };
+
+    const outcome = await emptySiteMedia(denied, 'exemplo-a');
+
+    expect(outcome).toEqual({ ok: false, message: accessDeniedMessage('media-exemplo-a') });
+    expect(accessDeniedMessage('media-exemplo-a')).toMatch(/credencial S3.*media-exemplo-a/);
+  });
+
+  it('outro erro do armazenamento passa adiante', async () => {
+    const broken: ObjectStore = {
+      ...memoryStore(),
+      list: () => Promise.reject(new Error('S3 fora do ar')),
+    };
+
+    await expect(emptySiteMedia(broken, 'exemplo-a')).rejects.toThrow('S3 fora do ar');
+  });
+});
+
+describe('planDestroysMediaBucket', () => {
+  const change = (type: string) => ({
+    address: `module.site.${type}.x`,
+    type,
+    action: 'delete' as const,
+  });
+
+  it('resumo ausente ou inválido: tenta esvaziar, como antes', () => {
+    expect(planDestroysMediaBucket(null)).toBe(true);
+    expect(planDestroysMediaBucket('não é json')).toBe(true);
+    expect(planDestroysMediaBucket(JSON.stringify({ formatVersion: 2, steps: {} }))).toBe(true);
+  });
+
+  it('com o bucket na etapa imagens: esvazia', () => {
+    const summary = summarizePlan([change('cloudflare_r2_bucket'), change('cloudflare_zone')]);
+
+    expect(planDestroysMediaBucket(JSON.stringify(summary))).toBe(true);
+  });
+
+  it('sem o bucket na etapa imagens: nada a esvaziar', () => {
+    const summary = summarizePlan([
+      change('cloudflare_r2_custom_domain'),
+      change('cloudflare_zone'),
+    ]);
+
+    expect(planDestroysMediaBucket(JSON.stringify(summary))).toBe(false);
   });
 });
