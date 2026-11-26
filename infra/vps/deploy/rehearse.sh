@@ -6,9 +6,14 @@
 # `config` e o `create` aceitam e só o `start` recusa, como `read_only: true` com
 # `configs.content`.
 #
+# Antes de criar, roda o passo de redes do deploy.sh (`deploy.sh networks`) no projeto do ensaio,
+# e depois de iniciar confere que existe cada rede em que o build-runner cria containers pelo
+# nome (os padrões das BUILD_*_NETWORK do env.ts do Backoffice) e que o compose.yaml declara: o
+# Compose só cria as redes que algum serviço usa (platform#976).
+#
 # Não julga a saúde dos processos: o cloudflared cai depois de iniciar, porque a credencial é
 # falsa, e o start já terminou. Quem confere a saúde é o deploy.sh na VPS. No fim, apaga o
-# projeto do ensaio, com os volumes.
+# projeto do ensaio, com os volumes e as redes criadas pelo passo de redes.
 set -eu
 
 die() {
@@ -42,14 +47,32 @@ cleanup() {
   # Timeout 0: o sleep da imagem substituta não trata o SIGTERM, e o build-runner esperaria o
   # stop_grace_period inteiro.
   compose down --volumes --timeout 0 >/dev/null 2>&1 || true
+  # O down só remove as redes do modelo; as do passo de redes ficam de fora dele.
+  for network in $(docker network ls --quiet --filter label=com.docker.compose.project=orakel-rehearse); do
+    docker network rm "$network" >/dev/null 2>&1 || true
+  done
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
+
+echo "rehearse: passo de redes do deploy"
+sh "$deploy_dir/deploy.sh" networks orakel-rehearse || die "o passo de redes do deploy.sh falhou (veja a mensagem acima)"
 
 echo "rehearse: criando os serviços do perfil production"
 compose create || die "o Compose recusou criar os serviços (veja a mensagem acima)"
 
 echo "rehearse: iniciando os serviços"
 compose start || die "o Compose recusou iniciar os serviços (veja a mensagem acima)"
+
+env_ts="$vps_dir/../../apps/backoffice/src/env.ts"
+builder_networks="$(sed -n "s/^ *BUILD_[A-Z]*_NETWORK: z\.string().*\.default('\([^']*\)').*/\1/p" "$env_ts")"
+[ "$(echo "$builder_networks" | grep -c .)" = 3 ] ||
+  die "não achei os padrões das três BUILD_*_NETWORK em $env_ts (o formato mudou?)"
+for network in $builder_networks; do
+  grep -q "^    name: $network\$" "$vps_dir/compose.yaml" || continue
+  docker network inspect "$network" >/dev/null 2>&1 ||
+    die "a rede $network, declarada no compose.yaml e usada pelo build-runner, não existe depois do deploy; se nenhum serviço a usa, ponha-a em UNUSED_NETWORKS do deploy.sh"
+done
+echo "rehearse: redes do build-runner presentes: $(echo "$builder_networks" | tr '\n' ' ')"
 
 echo "rehearse: o Compose aceitou criar e iniciar todos os serviços do perfil production"
