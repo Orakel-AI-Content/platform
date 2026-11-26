@@ -18,20 +18,13 @@ resource "cloudflare_dns_record" "dmarc" {
   comment = "DMARC: o domínio não envia e-mail próprio (ADR 0027)"
 }
 
-# Liga o Email Routing depois do SPF: o nosso registro já existe quando a Cloudflare confere os
-# registros exigidos (validar no primeiro apply real).
+# Liga o Email Routing e cria (e trava) os MX do domínio raiz; não há recurso próprio para os MX.
+# Depois do SPF: o nosso registro já existe quando a Cloudflare confere os registros exigidos
+# (validar no primeiro apply real).
 resource "cloudflare_email_routing_settings" "site" {
   zone_id = cloudflare_zone.site.id
 
   depends_on = [cloudflare_dns_record.spf]
-}
-
-# MX do Email Routing.
-resource "cloudflare_email_routing_dns" "site" {
-  zone_id = cloudflare_zone.site.id
-  name    = var.domain
-
-  depends_on = [cloudflare_email_routing_settings.site]
 }
 
 resource "cloudflare_email_routing_rule" "alias" {

@@ -150,24 +150,6 @@
       }
     },
     {
-      "address": "module.site.cloudflare_email_routing_dns.site",
-      "module_address": "module.site",
-      "mode": "managed",
-      "type": "cloudflare_email_routing_dns",
-      "name": "site",
-      "provider_name": "registry.opentofu.org/cloudflare/cloudflare",
-      "change": {
-        "actions": ["delete"],
-        "before": {
-          "id": "x"
-        },
-        "after": null,
-        "after_unknown": {},
-        "before_sensitive": {},
-        "after_sensitive": false
-      }
-    },
-    {
       "address": "module.site.cloudflare_email_routing_rule.alias[\"contato\"]",
       "module_address": "module.site",
       "mode": "managed",
