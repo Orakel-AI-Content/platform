@@ -35,11 +35,6 @@
     "action": "create"
   },
   {
-    "address": "module.site.cloudflare_email_routing_dns.site",
-    "type": "cloudflare_email_routing_dns",
-    "action": "create"
-  },
-  {
     "address": "module.site.cloudflare_email_routing_rule.alias[\"contato\"]",
     "type": "cloudflare_email_routing_rule",
     "action": "create"

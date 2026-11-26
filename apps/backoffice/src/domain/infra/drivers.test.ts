@@ -110,7 +110,7 @@ describe('stepOfResourceType', () => {
     ['cloudflare_zone', 'endereco'],
     ['cloudflare_dns_record', 'dns'],
     ['cloudflare_email_routing_rule', 'email'],
-    ['cloudflare_email_routing_dns', 'email'],
+    ['cloudflare_email_routing_settings', 'email'],
     ['cloudflare_ruleset', 'regras'],
     ['cloudflare_zone_setting', 'regras'],
     ['cloudflare_tiered_cache', 'regras'],
