@@ -19,10 +19,14 @@ resource "cloudflare_dns_record" "dmarc" {
 }
 
 # Liga o Email Routing e cria (e trava) os MX do domínio raiz; não há recurso próprio para os MX.
-# Depois do SPF: o nosso registro já existe quando a Cloudflare confere os registros exigidos
-# (validar no primeiro apply real).
+# Depois do SPF: o nosso registro já existe quando a Cloudflare confere os registros exigidos.
+# support_subaddress = false iguala a configuração ao que a leitura da API grava no estado: na
+# 5.28.1 o atributo é só Optional e o Update é vazio, então omitido o plano propõe false → nulo
+# a cada reaplicação e o apply acusa resultado inconsistente (cloudflare/terraform-provider-
+# cloudflare#7393, corrigido na 5.29.0). Rever esta linha ao subir o provider.
 resource "cloudflare_email_routing_settings" "site" {
-  zone_id = cloudflare_zone.site.id
+  zone_id            = cloudflare_zone.site.id
+  support_subaddress = false
 
   depends_on = [cloudflare_dns_record.spf]
 }
