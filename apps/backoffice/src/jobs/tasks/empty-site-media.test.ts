@@ -118,7 +118,11 @@ describe('empty-site-media', () => {
 });
 
 describe('planDestroysMediaBucket', () => {
-  const change = (type: string) => ({ address: `module.site.${type}.x`, type, action: 'delete' });
+  const change = (type: string) => ({
+    address: `module.site.${type}.x`,
+    type,
+    action: 'delete' as const,
+  });
 
   it('resumo ausente ou inválido: tenta esvaziar, como antes', () => {
     expect(planDestroysMediaBucket(null)).toBe(true);
