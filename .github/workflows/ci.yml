@@ -343,6 +343,8 @@ jobs:
         run: docker/bake.sh default --print
       - name: Resumo do plano do infra-runner
         run: docker/infra-runner/test/summary.sh
+      - name: Consulta da zona do infra-runner
+        run: docker/infra-runner/test/zone-id.sh
       # Deploy da VPS (ADR 0030), com Docker falso; o shellcheck já vem no ubuntu-latest.
       - name: Shellcheck do deploy da VPS
         run: shellcheck -x -P SCRIPTDIR infra/vps/deploy/*.sh infra/vps/deploy/test/*.sh

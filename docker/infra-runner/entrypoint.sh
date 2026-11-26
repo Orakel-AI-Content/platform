@@ -3,7 +3,8 @@
 # (INFRA_DIR, INFRA_PATHS, InfraPlanResultSchema, InfraApplyResultSchema).
 #
 #   plan    tofu init + plan -json -out=/infra/site.tfplan; resumo e modo em /infra/infra-plan.json
-#           (INFRA_MODE=destroy: plan -destroy, a remoção de toda a infra do site)
+#           (INFRA_MODE=destroy: plan -destroy, a remoção de toda a infra do site). Na criação,
+#           a zona já existente na conta é adotada (zone-id.sh → TF_VAR_zone_import_id)
 #   apply   tofu init + apply -json /infra/site.tfplan (o plano salvo, tal como foi gerado);
 #           saídas em /infra/infra-apply.json e, depois, o Crawler Hints da zona. Se o plano
 #           salvo é de destruição (modo lido do infra-plan.json), grava só status destroyed
@@ -145,6 +146,15 @@ if [ "$cmd" = plan ]; then
   if [ "$mode" = destroy ]; then
     run_tofu plan -input=false -destroy -out="$PLAN"
   else
+    # Zona já existente na conta: o plano a adota (infra/site/import.tf). Só na criação; o
+    # plano de destruição nunca importa uma zona que o site não tem.
+    code=0
+    zone_id=$(CF_API="$CF_API" "$BIN_DIR/zone-id.sh" 2>/tmp/zone-id.err) || code=$?
+    case "$code" in
+      0) export TF_VAR_zone_import_id="$zone_id" ;;
+      20) fail transient "$(cat /tmp/zone-id.err)" ;;
+      *) fail permanent "$(cat /tmp/zone-id.err)" ;;
+    esac
     run_tofu plan -input=false -out="$PLAN"
   fi
   if ! changes=$(tofu show -json "$PLAN" | jq -c -f "$BIN_DIR/summary.jq"); then

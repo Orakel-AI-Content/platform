@@ -370,6 +370,79 @@ describe('tofuDriver', () => {
     expect(steps).toEqual(['endereco', 'dns', 'email', 'regras', 'imagens']);
   });
 
+  describe('zona já existente na conta, adotada pelo plano', () => {
+    // A zona importada sem diferença sai do resumo (no-op); o resto do módulo é criado.
+    const adoption = [
+      {
+        address: 'module.site.cloudflare_dns_record.spf',
+        type: 'cloudflare_dns_record',
+        action: 'create',
+      },
+      {
+        address: 'module.site.cloudflare_email_routing_settings.site',
+        type: 'cloudflare_email_routing_settings',
+        action: 'create',
+      },
+      {
+        address: 'module.site.cloudflare_ruleset.waf',
+        type: 'cloudflare_ruleset',
+        action: 'create',
+      },
+      {
+        address: 'module.site.cloudflare_r2_bucket.media',
+        type: 'cloudflare_r2_bucket',
+        action: 'create',
+      },
+    ];
+
+    it('plan: a etapa Endereço sai vazia e as demais em create', async () => {
+      const t = tofu({ infraPlan: { file: infraPlanOk(adoption) } });
+      const outcome = await t.driver.plan(target);
+
+      expect(outcome).toMatchObject({ status: 'ok' });
+      if (outcome.status !== 'ok') return;
+      expect(outcome.summary.steps.endereco).toEqual([]);
+      for (const step of ['dns', 'email', 'regras', 'imagens'] as const) {
+        expect(outcome.summary.steps[step]).toHaveLength(1);
+        expect(outcome.summary.steps[step][0]?.action).toBe('create');
+      }
+    });
+
+    it('apply: começa em Registros de DNS e fecha com os nameservers da zona adotada', async () => {
+      const lines = [
+        '{"@level":"info","type":"version","@message":"OpenTofu 1.13"}',
+        hook('apply_start', 'cloudflare_dns_record.spf'),
+        hook('apply_start', 'cloudflare_email_routing_settings.site'),
+        hook('apply_start', 'cloudflare_ruleset.waf'),
+        hook('apply_start', 'cloudflare_r2_bucket.media'),
+      ];
+      const fake = fakeRuntime({
+        image: true,
+        infraApply: { file: infraApplyOk(), pendingWaits: 6 },
+      });
+      let reads = 0;
+      fake.runtime.logsTail = () => Promise.resolve(lines.slice(0, (reads += 1)).join('\n'));
+      const driver = tofuDriver({
+        runtime: fake.runtime,
+        image: IMAGE,
+        network: 'orakel-publish',
+        env: ENV,
+        timeouts: { planMs: 60_000, applyMs: 60_000, pollMs: 10 },
+      });
+      const steps: InfraStep[] = [];
+      const outcome = await driver.apply(target, (step) => {
+        steps.push(step);
+        return Promise.resolve();
+      });
+
+      expect(steps).toEqual(['dns', 'email', 'regras', 'imagens']);
+      expect(outcome).toEqual({
+        status: 'ok',
+        nameservers: ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'],
+      });
+    });
+  });
+
   it('apply com falha devolve a etapa do recurso que falhou e apaga o volume', async () => {
     const log = [
       hook('apply_start', 'cloudflare_zone.site'),

@@ -40,7 +40,8 @@ também para rodar à mão, a partir de uma máquina com o IP liberado no token.
    `media.<domínio>`.
 
    A criação de zona também exige **Account → Zone → Edit**. Se o painel separar as duas,
-   dê as duas.
+   dê as duas. A mesma **Zone → Zone → Edit** cobre a leitura que a adoção da zona usa
+   (seção "Zona já existente na conta"); não há permissão a mais.
 
 3. **Senha do estado.** Gere uma senha com pelo menos 16 caracteres, por exemplo com
    `openssl rand -base64 32`. Guarde-a no ambiente da VPS e numa cópia offline, junto da chave
@@ -92,6 +93,26 @@ No `apply` à mão, o Crawler Hints não é ligado: siga o passo 2 acima.
 
 Por padrão, só `contato@<domínio>` é encaminhado. Para outros endereços, passe
 `-var 'email_aliases=["contato","imprensa"]'`. Qualquer outro endereço é descartado.
+
+## Zona já existente na conta
+
+A zona do domínio pode já existir na conta, criada por fora do `infra-runner`, sem estar no
+estado do site. Nesse caso o plano a adota em vez de criá-la, e a Cloudflare não recusa o nome
+repetido (erro 1061). O bloco `import` de `import.tf` importa `module.site.cloudflare_zone.site`
+pelo ID da variável `zone_import_id`:
+
+- no `infra-runner`, o `plan` em modo de criação (criar, reaplicar e a conferência) consulta a
+  zona por nome e conta (`GET /zones?name=<domínio>&account.id=<conta>`, pelo
+  `docker/infra-runner/zone-id.sh`, com o token de infra) e preenche `TF_VAR_zone_import_id`.
+  Sem zona, a variável fica vazia e o plano cria a zona. O plano de destruição nunca consulta
+  nem importa;
+- a importação fica no plano salvo: o estado só muda no `apply`, depois da confirmação. A zona
+  adotada sem diferença não aparece no resumo do plano, e a etapa "Endereço" sai vazia;
+- com a zona já no estado, sob o mesmo ID, o bloco não faz nada.
+
+À mão, passe `-var zone_import_id=<ID da zona>` no `plan`. Os registros, regras e bucket criados
+à mão na zona adotada não são adotados: se um deles conflitar com o do módulo (SPF, `_dmarc`,
+`www`), o `apply` falha na etapa do recurso, e a saída é apagar o registro feito à mão.
 
 ## O que o módulo cria além da zona e do e-mail
 
