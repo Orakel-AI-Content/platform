@@ -11,7 +11,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 
-import type { ObjectStore } from '../domain/media/store.ts';
+import { StoreAccessDenied, type ObjectStore } from '../domain/media/store.ts';
 import type { Env } from '../env.ts';
 
 /** Máximo de chaves por `DeleteObjects` (S3 e R2). */
@@ -27,6 +27,16 @@ export function createS3Client(
     forcePathStyle: true,
     credentials: { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY },
   });
+}
+
+/**
+ * Recusa por permissão do S3 (`AccessDenied`, 403 no R2 com token restrito por bucket) vira o erro
+ * de domínio; o resto passa como veio.
+ */
+function denied(error: unknown, bucket: string): unknown {
+  return error instanceof Error && error.name === 'AccessDenied'
+    ? new StoreAccessDenied(bucket, { cause: error })
+    : error;
 }
 
 /** Armazenamento de objetos da ingestão de mídia sobre o S3. */
@@ -77,19 +87,23 @@ export function s3ObjectStore(client: S3Client): ObjectStore {
         } while (token);
       } catch (error) {
         if (error instanceof NoSuchBucket) return [];
-        throw error;
+        throw denied(error, bucket);
       }
       return keys;
     },
     async deleteMany(bucket, keys) {
       for (let i = 0; i < keys.length; i += DELETE_BATCH) {
         const batch = keys.slice(i, i + DELETE_BATCH);
-        const result = await client.send(
-          new DeleteObjectsCommand({
-            Bucket: bucket,
-            Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
-          }),
-        );
+        const result = await client
+          .send(
+            new DeleteObjectsCommand({
+              Bucket: bucket,
+              Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+            }),
+          )
+          .catch((error: unknown) => {
+            throw denied(error, bucket);
+          });
         const failed = result.Errors ?? [];
         if (failed.length > 0) {
           const first = failed[0];
