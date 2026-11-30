@@ -15,6 +15,7 @@ import { runBuild } from '../../domain/builds/run-build.ts';
 import type { ContainerRuntime } from '../../domain/builds/runtime.ts';
 import { retryRunAt } from '../../domain/builds/schedule.ts';
 import { schedulePreviewReconcile } from '../../domain/preview/preview.ts';
+import { reportToSentry, type ReportFailure } from '../../lib/sentry.ts';
 import { isLastAttempt } from './last-attempt.ts';
 
 export type BuildTaskDeps = {
@@ -22,11 +23,18 @@ export type BuildTaskDeps = {
   runtime: ContainerRuntime;
   settings: BuildSettings;
   now?: () => number;
+  /** Relato da falha sem nova tentativa; o padrão envia ao Sentry. */
+  report?: ReportFailure;
 };
 
 /** Falha transitória: o Graphile Worker repete o job (até 5 tentativas, com backoff). */
 export class TransientBuildError extends Error {
   override readonly name = 'TransientBuildError';
+}
+
+/** Falha permanente: o site pausa e o job termina sem nova tentativa; só vai ao Sentry. */
+export class PermanentBuildError extends Error {
+  override readonly name = 'PermanentBuildError';
 }
 
 function siteIdOf(payload: unknown): string {
@@ -47,6 +55,7 @@ function siteIdOf(payload: unknown): string {
  */
 export function createBuildTask(deps: BuildTaskDeps): Task {
   const now = deps.now ?? Date.now;
+  const report = deps.report ?? reportToSentry;
   return async (payload, helpers) => {
     const siteId = siteIdOf(payload);
     const log = helpers.logger;
@@ -113,7 +122,17 @@ export function createBuildTask(deps: BuildTaskDeps): Task {
       return;
     }
     const message = `build de ${siteId} falhou no ${outcome.stage} (${outcome.failure.kind}): ${outcome.failure.message}`;
-    if (outcome.failure.kind === 'transient') throw new TransientBuildError(message);
+    const error = retried ? new TransientBuildError(message) : new PermanentBuildError(message);
+    // Só a falha sem nova tentativa vai ao Sentry: a permanente (pausa o site) ou a transitória
+    // da última tentativa. O ouvinte do runner ignora a TransientBuildError para não duplicar.
+    if (!retried || lastAttempt) {
+      report({
+        error,
+        tags: { task: 'build', site: siteId, stage: outcome.stage },
+        extra: { jobId: helpers.job.id, attempt },
+      });
+    }
+    if (retried) throw error;
     log.error(`${message} — site pausado`);
   };
 }
