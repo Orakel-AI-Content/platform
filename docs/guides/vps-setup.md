@@ -285,7 +285,9 @@ nova, se o e-mail não for o seu, alguém chegou antes pela porta 3000: reinstal
 e aplique o firewall antes de qualquer outro passo.
 
 O Easypanel serve para acompanhar a VPS (**Monitor**) e limpar imagens antigas (**Settings** →
-**Server** → **General** → **Docker Cleanup**).
+**Server** → **General** → **Docker Cleanup**). A limpeza também pode remover redes sem
+container: as do Orakel ficam protegidas enquanto a pilha está no ar, porque cada uma tem um
+serviço ligado (ADR 0033).
 
 ### 2.9 Firewall da VPS (hPanel)
 
@@ -1472,19 +1474,9 @@ Na VPS, depois do deploy verde de 15.8:
    docker pull ghcr.io/orakel-ai-content/infra-runner:"$(grep '^BACKOFFICE_TAG=' .env | cut -d= -f2)"
    ```
 
-4. Confira a rede `orakel-publish`, onde o `build-runner` põe o plano e o apply da infra, o
-   `publish` dos builds e o rollback. Nenhum serviço a usa, então o Compose não a cria: quem a
-   cria é o deploy de 15.8. Se o `inspect` responder `network orakel-publish not found`, o
-   comando cria a rede com os rótulos do Compose, como o deploy faria (o próximo deploy a aceita
-   como está):
-
-   ```sh
-   docker network inspect orakel-publish --format '{{.Name}}' ||
-     docker network create --label com.docker.compose.project=orakel \
-       --label com.docker.compose.network=publish orakel-publish
-   ```
-
-5. Suba os dois serviços, nomeados:
+4. Suba os dois serviços, nomeados. O `up` também cria a rede `orakel-publish`, onde o
+   `build-runner` põe o plano e o apply da infra, o `publish` dos builds e o rollback, e o liga a
+   ela para a rede nunca ficar sem container:
 
    ```sh
    docker compose --profile production up -d build-runner docker-socket-proxy
@@ -1493,13 +1485,13 @@ Na VPS, depois do deploy verde de 15.8:
 
 **Conferência:**
 
-| O que conferir                      | Como                                                                                      |
-| ----------------------------------- | ----------------------------------------------------------------------------------------- |
-| Os dois estão rodando               | No `ps -a`, `build-runner` e `docker-socket-proxy` como `Up`, sem `Restarting`            |
-| O `build-runner` aceitou o ambiente | `docker compose logs build-runner` não traz `Variáveis do build-runner inválidas`         |
-| O proxy abre o socket               | `docker compose logs docker-socket-proxy` não traz `permission denied`                    |
-| A `infra-runner` está no host       | `docker image ls ghcr.io/orakel-ai-content/infra-runner` mostra a tag do `BACKOFFICE_TAG` |
-| A rede `orakel-publish` existe      | `docker network inspect orakel-publish --format '{{.Name}}'` mostra `orakel-publish`      |
+| O que conferir                               | Como                                                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Os dois estão rodando                        | No `ps -a`, `build-runner` e `docker-socket-proxy` como `Up`, sem `Restarting`                                           |
+| O `build-runner` aceitou o ambiente          | `docker compose logs build-runner` não traz `Variáveis do build-runner inválidas`                                        |
+| O proxy abre o socket                        | `docker compose logs docker-socket-proxy` não traz `permission denied`                                                   |
+| A `infra-runner` está no host                | `docker image ls ghcr.io/orakel-ai-content/infra-runner` mostra a tag do `BACKOFFICE_TAG`                                |
+| A rede `orakel-publish` tem o `build-runner` | `docker network inspect orakel-publish --format '{{range .Containers}}{{.Name}} {{end}}'` mostra `orakel-build-runner-1` |
 
 **Falhou?** `Variáveis do build-runner inválidas` lista os nomes: corrija pelo arquivo cifrado
 (15.8) e repita a partir do passo 1. `permission denied` no proxy é o `DOCKER_SOCKET_GID` errado

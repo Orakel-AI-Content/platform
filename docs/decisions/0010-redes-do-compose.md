@@ -1,6 +1,7 @@
 # 0010 – Redes do compose
 
-- Status: aceito (`blog-preview` passa a ser container do `build-runner`, nas mesmas redes: 0024)
+- Status: aceito (`blog-preview` passa a ser container do `build-runner`, nas mesmas redes: 0024;
+  o `build-runner` entra na `orakel-publish` em produção: 0033)
 - Data: 2026-09-30
 
 ## Contexto
