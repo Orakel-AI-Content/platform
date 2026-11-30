@@ -1014,6 +1014,10 @@ o gestor guarda só as datas. As chaves age são a única cópia offline de segr
 | PAT `orakel-release` (15.6)                | 12 meses            |
 | Senha do estado do OpenTofu (15.5)         | sem rotação         |
 
+As datas de criação e de vencimento de cada item, com as rodadas de rotação, estão no
+[`rotation.md`](rotation.md). Ele substitui o gestor de senhas só para as datas, nunca para os
+valores.
+
 ## 13. Deploy automático
 
 Depois desta seção, todo merge na `main` que altera o Backoffice ou `infra/vps/**` chega
