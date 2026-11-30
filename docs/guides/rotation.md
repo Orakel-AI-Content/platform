@@ -1,0 +1,124 @@
+# Calendário de rotação de segredos
+
+Consulte para saber o que trocar, quando e por onde. Este arquivo guarda só nomes e datas:
+nenhum valor de segredo entra aqui, nem em issue, PR ou commit.
+
+- **Quem executa:** o dono. Toda rotação pede um painel (Cloudflare, GitHub, Hostinger) ou a VPS.
+- **Como trocar:** [`deploy.md`](deploy.md), "Rotacionar um segredo". O valor novo vai para o
+  `infra/vps/production.env` pelo `sops`; o antigo só é revogado depois do deploy verde.
+- **Período coberto:** 300 dias a partir de 2026-11-30, ou seja, até 2027-09-26. O que vence logo
+  depois está na seção "Fora dos 300 dias".
+
+As datas de criação abaixo foram tiradas do histórico do repositório e das issues, não dos
+painéis. **A validade real de cada token é a que o painel mostra.** Confira uma vez, pelos
+caminhos da coluna "Onde ver a validade", e corrija este arquivo se alguma data divergir.
+
+## Resumo
+
+| Quando             | O que fazer                                                    |
+| ------------------ | -------------------------------------------------------------- |
+| até **2027-02-15** | 1ª rodada: os seis itens de 90 dias                            |
+| até **2027-05-10** | 2ª rodada: os mesmos seis                                      |
+| até **2027-08-02** | 3ª rodada: os mesmos seis                                      |
+| até **2027-11-15** | Fora dos 300 dias: a 4ª rodada e os itens anuais e de 12 meses |
+
+As rodadas ficam a cada 12 semanas, e não a cada 90 dias, para sobrar uma semana de folga. Um
+token vencido não avisa: a falha aparece no deploy, na criação de infra ou na publicação.
+
+## Itens de 90 dias
+
+Trocar todos no mesmo dia mantém as datas alinhadas. A primeira validade é a mais curta entre
+eles: o `orakel-media`, criado por volta de 2026-11-23, vence por volta de **2027-02-21**.
+
+| Item                         | Variáveis no `production.env`                              | Criado em (aprox.) | Vence (aprox.) | Onde ver a validade e recriar                                                                 | Seção do `vps-setup.md` |
+| ---------------------------- | ---------------------------------------------------------- | ------------------ | -------------- | --------------------------------------------------------------------------------------------- | ----------------------- |
+| Token R2 `orakel-media`      | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                 | 2026-11-23         | 2027-02-21     | Cloudflare → **R2 object storage** → **Account Details** → **Manage** (ao lado de API Tokens) | 6 e 15.3                |
+| Token `orakel-zone-read`     | `CLOUDFLARE_ZONE_READ_TOKEN`                               | 2026-11-24         | 2027-02-22     | Cloudflare → **My Profile** → **API Tokens**                                                  | 3.3                     |
+| Token `orakel-sites-deploy`  | `CLOUDFLARE_API_TOKEN`                                     | 2026-11-25         | 2027-02-23     | Cloudflare → **My Profile** → **API Tokens**                                                  | 15.4                    |
+| Token `orakel-sites-infra`   | `CLOUDFLARE_INFRA_TOKEN`                                   | 2026-11-25         | 2027-02-23     | Cloudflare → **My Profile** → **API Tokens**                                                  | 15.5                    |
+| Token R2 `orakel-tofu-state` | `TOFU_STATE_ACCESS_KEY_ID`, `TOFU_STATE_SECRET_ACCESS_KEY` | 2026-11-25         | 2027-02-23     | Cloudflare → **R2 object storage** → **Account Details** → **Manage** (ao lado de API Tokens) | 15.5                    |
+| Chave da Anthropic           | `LLM_API_KEY`                                              | ainda não criada   | —              | Console da Anthropic → **API keys**. Em 2026-11-30 a variável está vazia (workspace#126)      | 8                       |
+
+Ao recriar um token, repita o que o original tinha:
+
+- o **mesmo nome**, as **mesmas permissões** e, no R2, os **mesmos buckets**. O `orakel-media`
+  alcança três: `media-originals`, `build-cache` e o `media-<site>` de cada site;
+- o **filtro de IP** com o IPv4 **e** o IPv6 da VPS;
+- a **validade** de 90 dias.
+
+### 1ª rodada — até 2027-02-15
+
+- [ ] `orakel-media` recriado, par novo no `production.env`, deploy verde, token antigo apagado
+- [ ] `orakel-zone-read` recriado, valor novo no `production.env`, deploy verde, antigo revogado
+- [ ] `orakel-sites-deploy` recriado, valor novo no `production.env`, deploy verde, antigo revogado
+- [ ] `orakel-sites-infra` recriado, valor novo no `production.env`, deploy verde, antigo revogado
+- [ ] `orakel-tofu-state` recriado, par novo no `production.env`, deploy verde, token antigo apagado
+- [ ] Chave da Anthropic trocada, se já existir
+- [ ] Conferência: o script do passo 2 da seção 15.9 do `vps-setup.md` imprime `grava e apaga`
+      para `build-cache` e `tofu-state`, e uma publicação de teste conclui no Backoffice
+- [ ] Datas da tabela acima atualizadas neste arquivo, por PR
+
+### 2ª rodada — até 2027-05-10
+
+- [ ] `orakel-media`
+- [ ] `orakel-zone-read`
+- [ ] `orakel-sites-deploy`
+- [ ] `orakel-sites-infra`
+- [ ] `orakel-tofu-state`
+- [ ] Chave da Anthropic
+- [ ] Conferência da seção 15.9 e publicação de teste
+- [ ] Datas atualizadas neste arquivo
+
+### 3ª rodada — até 2027-08-02
+
+- [ ] `orakel-media`
+- [ ] `orakel-zone-read`
+- [ ] `orakel-sites-deploy`
+- [ ] `orakel-sites-infra`
+- [ ] `orakel-tofu-state`
+- [ ] Chave da Anthropic
+- [ ] Conferência da seção 15.9 e publicação de teste
+- [ ] Datas atualizadas neste arquivo
+
+## Fora dos 300 dias
+
+Vencem em novembro de 2027, cerca de dois meses depois do período pedido. Estão aqui para não
+se perderem: faça junto da 4ª rodada dos itens de 90 dias, **até 2027-11-15**.
+
+| Item                                             | Variáveis ou local                                                      | Criado em (aprox.) | Vence (aprox.) | Onde trocar                                                                                         | Seção do `vps-setup.md` |
+| ------------------------------------------------ | ----------------------------------------------------------------------- | ------------------ | -------------- | --------------------------------------------------------------------------------------------------- | ----------------------- |
+| PAT `orakel-vps-ghcr` (leitura do GHCR)          | `docker login` na VPS; não fica no `production.env`                     | 2026-11-23         | 2027-11-23     | GitHub → **Settings** → **Developer settings** → **Tokens (classic)**; depois refaça o login na VPS | 7.1 e 7.2               |
+| PAT `orakel-release` (botão "Gerar nova versão") | `GITHUB_RELEASE_TOKEN`                                                  | 2026-11-25         | 2027-11-25     | GitHub → **Settings** → **Developer settings** → **Fine-grained tokens**                            | 15.6                    |
+| Tokens internos                                  | `EXPORT_BUILD_TOKEN`, `EXPORT_PREVIEW_TOKEN`, `GENERATOR_TOKEN`         | 2026-11-23         | 2027-11-23     | `openssl rand -hex 32`, um para cada                                                                | 9.5                     |
+| Senha do Postgres                                | `POSTGRES_PASSWORD`                                                     | 2026-11-23         | 2027-11-23     | `openssl rand -hex 32`. Troque antes a senha dentro do Postgres, na VPS (`deploy.md`)               | 9.5                     |
+| Chave de deploy `orakel_deploy`                  | Secret do Environment `production` no GitHub e `authorized_keys` da VPS | 2026-11-24         | 2027-11-24     | Par novo na sua máquina; troque o secret e a linha do `authorized_keys`                             | 13.1, 13.3 e 13.4       |
+| OAuth App do GitHub (login do Access)            | Client secret, no Zero Trust da Cloudflare                              | 2026-11-23         | 2027-11-23     | GitHub → OAuth App → **Generate a new client secret**; cole no provedor de login do Zero Trust      | 5.2                     |
+| Senha de root (hPanel) e senha do `orakel`       | hPanel da Hostinger e a VPS                                             | 2026-11-23         | 2027-11-23     | hPanel → VPS → senha de root; na VPS, `passwd` para o `orakel`                                      | 2.5                     |
+| Admin do Easypanel (senha e 2FA)                 | Easypanel                                                               | 2026-11-23         | 2027-11-23     | Easypanel → **Settings** → **Server** → **Users**                                                   | 2.8                     |
+
+## Sem data de rotação
+
+Só são trocados numa troca de máquina ou diante de suspeita de vazamento:
+
+- chave SSH `orakel_vps`;
+- chaves age da VPS e do dono (9.2);
+- `cert.pem` e credencial do Tunnel (seção 4);
+- **senha do estado do OpenTofu** (`TOFU_STATE_PASSPHRASE`, 15.5): não tem rotação e não pode ser
+  recuperada. Sem ela, o estado dos sites não abre.
+
+## O que este arquivo não guarda
+
+Este arquivo substitui o gestor de senhas só para as **datas**. Continuam precisando de um lugar
+seguro fora do repositório, com uma cópia offline:
+
+- as duas chaves age privadas (a da VPS e a do dono): sem a do dono, o `production.env` não é
+  mais editável;
+- a senha do estado do OpenTofu;
+- as chaves SSH privadas (`orakel_vps` e `orakel_deploy`);
+- a senha de root, a do `orakel` e a do admin do Easypanel, com o 2FA.
+
+Os demais valores não precisam de cópia: estão cifrados no `infra/vps/production.env`, e a chave
+age do dono os decifra (`sops decrypt infra/vps/production.env`).
+
+Também ficam fora daqui, porque não são segredos do projeto: a renovação anual dos dois
+domínios no Registro.br e a cobrança da VPS e do Workers Paid.

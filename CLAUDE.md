@@ -110,6 +110,7 @@ relevantes e leia-os primeiro.
 - `docs/guides/local-setup.md` – ambiente local
 - `docs/guides/deploy.md` – operação do deploy do Backoffice: quem faz o quê, publicar, mudar ou criar variável de ambiente, versão barrada ou revertida, rollback e recuperação
 - `docs/guides/sites.md` – operação de sites em produção, feita pelo dono no Backoffice: lançar versão do site-builder, cadastrar site, criar a infraestrutura (nameservers, zona, credencial S3), publicar, editar e voltar à publicação anterior
+- `docs/guides/rotation.md` – calendário de rotação dos segredos de produção: o que trocar, até quando e por onde
 - `docs/guides/vps-setup.md` – instalação do Backoffice na VPS Hostinger, feita uma vez pelo dono: VPS, Easypanel, Tunnel, Access, R2, tokens, valores cifrados e deploy automático
 - `docs/guides/claude-code.md` – como o repositório usa o Claude Code
 - `docs/decisions/` – por que as escolhas foram feitas
