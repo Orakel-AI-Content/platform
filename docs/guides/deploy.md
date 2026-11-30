@@ -49,9 +49,6 @@ Regras para as duas partes:
    - com o `build-runner` instalado, baixa também a imagem `infra-runner` do mesmo SHA, que roda
      o plano e o apply do botão "Criar infraestrutura" e que o `build-runner` não baixa sozinho
      (o pacote no GHCR é privado);
-   - cria a rede `orakel-publish` se ela não existir: nenhum serviço a usa, então o Compose não
-     a cria, e o `build-runner` põe nela o plano e o apply da infra, o `publish` dos builds e o
-     rollback;
    - troca a versão e roda as migrações;
    - confere a saúde (sonda do processamento em segundo plano e 60 s de observação);
    - volta sozinho à versão anterior se algo falhar depois da troca.
@@ -324,7 +321,6 @@ O resumo diz `falhou (...)` ou `não executado (...)`. As mensagens do bootstrap
 | Falha no `ssh`, sem linha `deploy:`          | Secret errado, porta 22 fechada ou `known_hosts` diferente | `vps-setup.md`, 2.9 e 13.4                                  |
 | `não consegui baixar ...`                    | Login do GHCR vencido ou imagem inexistente                | Refazer o login (`vps-setup.md`, 7.2) e usar o Re-run       |
 | `não consegui baixar .../infra-runner:<sha>` | Imagem do botão de infra ausente; nada trocado             | [infra-runner](#infra-runner-que-não-baixa)                 |
-| `não consegui criar a rede orakel-publish`   | O Docker da VPS recusou criar a rede; nada trocado         | [Rede orakel-publish](#rede-orakel-publish-ausente)         |
 | `... a volta a <sha> também falhou ...`      | A versão nova e a anterior não subiram                     | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
 | `... não há versão anterior para voltar`     | Não havia versão anterior registrada                       | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
 | `... da versão anterior está ausente`        | Falta o `/opt/orakel/compose.yaml` da anterior             | [Recuperação](#recuperação-quando-a-volta-automática-falha) |
@@ -343,20 +339,20 @@ continua com a imagem dela. Para destravar:
 
 Sintoma no Backoffice, ao criar a infraestrutura de um site, publicar ou voltar à publicação
 anterior: `Could not attach to network orakel-publish: ... network orakel-publish not found`.
-A rede não é de nenhum serviço, e quem a cria é o `deploy.sh`, antes de trocar a versão. Para
-destravar:
+O `build-runner` fica ligado à rede para ela nunca ficar sem container (ADR 0033); com ele no
+ar, nenhuma limpeza do Docker a remove. Ela some quando o `build-runner` estava parado (ou numa
+versão anterior à platform#986) e algo podou as redes sem uso, como o Docker Cleanup do
+Easypanel. Para destravar, **na VPS**, suba o `build-runner` de novo: o Compose recria a rede e
+o liga a ela. O `up` espera o build em andamento terminar, se houver.
 
-1. No log do último run do `Deploy`, procure `deploy: criando a rede orakel-publish` ou
-   `deploy: rede orakel-publish já existe`. Com `não consegui criar a rede orakel-publish`, a
-   mensagem do Docker vem logo acima e a versão anterior segue no ar.
-2. Sem nenhuma dessas linhas, a versão no ar é anterior à correção (platform#976): **na VPS**,
-   crie a rede como o deploy faria (o próximo deploy a aceita como está) e confira:
+```sh
+cd /opt/orakel
+docker compose --profile production up -d build-runner
+docker network inspect orakel-publish --format '{{range .Containers}}{{.Name}} {{end}}'
+```
 
-   ```sh
-   docker network create --label com.docker.compose.project=orakel \
-     --label com.docker.compose.network=publish orakel-publish
-   docker network inspect orakel-publish --format '{{.Name}}'
-   ```
+Esperado: o nome do container do `build-runner` (`orakel-build-runner-1`). Uma rede criada à mão
+(o contorno da platform#986) é adotada pelo Compose como está.
 
 ## Recuperação: quando a volta automática falha
 
@@ -414,10 +410,10 @@ sozinho: a próxima versão entra no merge seguinte.
 
 ## Manutenção
 
-| Quando                                    | O que fazer                                                              | Quem |
-| ----------------------------------------- | ------------------------------------------------------------------------ | ---- |
-| O `infra/vps/deploy/bootstrap.sh` mudou   | Reinstalar o bootstrap na VPS (`vps-setup.md`, 13.2)                     | Dono |
-| Rotação ou suspeita de vazamento da chave | Gerar um par novo e trocar o `authorized_keys` e o secret (13.1 a 13.4)  | Dono |
-| O PAT do GHCR venceu                      | Refazer o login na VPS (`vps-setup.md`, 7.2)                             | Dono |
-| A VPS foi reinstalada                     | Refazer o `known_hosts` (13.4) e restaurar a chave age da VPS (9.3)      | Dono |
-| Disco enchendo                            | Apagar pastas antigas de `/opt/orakel/releases/` e usar o Docker Cleanup | Dono |
+| Quando                                    | O que fazer                                                                                                                                                                      | Quem |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| O `infra/vps/deploy/bootstrap.sh` mudou   | Reinstalar o bootstrap na VPS (`vps-setup.md`, 13.2)                                                                                                                             | Dono |
+| Rotação ou suspeita de vazamento da chave | Gerar um par novo e trocar o `authorized_keys` e o secret (13.1 a 13.4)                                                                                                          | Dono |
+| O PAT do GHCR venceu                      | Refazer o login na VPS (`vps-setup.md`, 7.2)                                                                                                                                     | Dono |
+| A VPS foi reinstalada                     | Refazer o `known_hosts` (13.4) e restaurar a chave age da VPS (9.3)                                                                                                              | Dono |
+| Disco enchendo                            | Apagar pastas antigas de `/opt/orakel/releases/` e usar o Docker Cleanup, com a pilha no ar (ele remove rede sem container: [Rede orakel-publish](#rede-orakel-publish-ausente)) | Dono |

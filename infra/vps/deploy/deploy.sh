@@ -13,8 +13,7 @@
 #    do compose e que o build-runner não baixa sozinho (o pacote no GHCR é privado). A
 #    conferência roda o entrypoint check-env da imagem nova (`compose run --rm --no-deps`) para
 #    cada serviço instalado que usa a imagem backoffice e lista só os nomes das variáveis que
-#    faltam, nunca os valores. Depois, cria as redes do compose que nenhum serviço usa
-#    (UNUSED_NETWORKS) e que faltam no host; uma falha aqui também não troca nada.
+#    faltam, nunca os valores.
 # 3. Guarda o .env atual e põe o candidato no lugar. Sobe os serviços já instalados com
 #    `up -d --wait`, em duas fases, para o Backoffice não esperar o build de site em andamento:
 #    a. tudo menos o build-runner e o docker-socket-proxy, com prazo (WAIT_TIMEOUT_S): o
@@ -46,9 +45,6 @@
 #      ambiente da versão não fecham com ele; nada foi trocado
 #   4  revertida: a versão subiu, não ficou saudável e a anterior voltou
 # Sempre com a mensagem na saída de erro.
-#
-# `deploy.sh networks <projeto>` só cria as redes de UNUSED_NETWORKS, com o rótulo do projeto, e
-# sai: o rehearse.sh exercita assim o mesmo passo, no projeto do ensaio.
 set -eu
 
 ORAKEL_DIR="${ORAKEL_DIR:-/opt/orakel}"
@@ -76,39 +72,6 @@ bar() {
   echo "deploy: barrada: $*" >&2
   exit "$EXIT_BARRED"
 }
-
-# Redes nomeadas do compose.yaml que nenhum serviço de produção usa, como <chave>=<nome>. O
-# Compose descarta do modelo a rede sem serviço e não a cria, mas o build-runner cria nela, pelo
-# nome, os containers efêmeros (BUILD_PUBLISH_NETWORK: infra-runner, publish e rollback), e o
-# docker-socket-proxy não libera rotas de rede. O rehearse.sh confere a lista contra o
-# compose.yaml e o env.ts do Backoffice.
-UNUSED_NETWORKS='publish=orakel-publish'
-
-# ensure_networks <projeto>: cria cada rede de UNUSED_NETWORKS que falta, com os rótulos que o
-# Compose dá às redes dele (assim ele a adota se um serviço passar a usá-la). Rede existente,
-# como a criada à mão com os mesmos rótulos, fica como está; nenhuma é removida.
-ensure_networks() {
-  for entry in $UNUSED_NETWORKS; do
-    key="${entry%%=*}"
-    name="${entry#*=}"
-    if docker network inspect "$name" >/dev/null 2>&1; then
-      echo "deploy: rede $name já existe"
-      continue
-    fi
-    echo "deploy: criando a rede $name"
-    docker network create --label "com.docker.compose.project=$1" \
-      --label "com.docker.compose.network=$key" "$name" >/dev/null ||
-      die "não consegui criar a rede $name (veja a mensagem acima)"
-  done
-}
-
-if [ "${1:-}" = networks ]; then
-  case "${2:-}" in
-    '' | [!a-z0-9]* | *[!a-z0-9_-]*) die "projeto inválido: ${2:-}" ;;
-  esac
-  ensure_networks "$2"
-  exit 0
-fi
 
 sha="${1:-}"
 case "$sha" in
@@ -206,8 +169,6 @@ for service in $checks; do
 done
 [ -z "$invalid" ] ||
   bar "o production.env de $sha não atende ao ambiente de$invalid (variáveis listadas acima); acrescente-as e faça um novo deploy"
-
-ensure_networks orakel
 
 (umask 077 && cp "$env_file" "$saved_env")
 mv "$candidate" "$env_file"

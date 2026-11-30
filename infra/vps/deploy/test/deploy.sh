@@ -47,11 +47,8 @@ install() {
   # Registro diferente do padrão do compose: prova que o nome vem do compose resolvido.
   FAKE_INFRA_IMAGE=registro.teste/orakel/infra-runner
   FAKE_PULL_FAIL=""
-  # Redes que já existem no host: nenhuma, como na VPS antes da correção do platform#976.
-  FAKE_NETWORKS=""
-  FAKE_NETWORK_CREATE_RC=0
   export FAKE_SERVICES FAKE_CONFIG_RC FAKE_UP_FAIL FAKE_CHECK_FAIL FAKE_CHECK_RC FAKE_PROBE_RC FAKE_AFTER \
-    FAKE_PLAIN FAKE_SOPS_RC FAKE_INFRA_IMAGE FAKE_PULL_FAIL FAKE_NETWORKS FAKE_NETWORK_CREATE_RC
+    FAKE_PLAIN FAKE_SOPS_RC FAKE_INFRA_IMAGE FAKE_PULL_FAIL
   cp "$ORAKEL_DIR/compose.yaml" "$work/compose.old"
 }
 
@@ -177,74 +174,6 @@ elif [ -n "$(find "$ORAKEL_DIR" -maxdepth 1 -name '*.tmp.*')" ]; then
   fail "sucesso: sobraram arquivos temporários"
 else
   ok "sucesso: .env gerado do production.env, up dos serviços instalados e compose da raiz atualizado"
-fi
-teardown
-
-# Rede sem serviço (platform#976): o Compose não cria a orakel-publish, e o build-runner cria nela
-# os containers efêmeros. Faltando, o deploy a cria com os rótulos do Compose, depois da
-# conferência e antes da troca do .env e do primeiro up.
-publish_create='network create --label com.docker.compose.project=orakel --label com.docker.compose.network=publish orakel-publish'
-install
-if ! run; then
-  fail "rede ausente: falhou: $(cat "$work/err")"
-elif ! grep -qx -- "$publish_create" "$FAKE_LOG"; then
-  fail "rede ausente: sem o create com os rótulos do Compose: $(cat "$FAKE_LOG")"
-elif [ "$(grep -c '^network create ' "$FAKE_LOG")" != 1 ]; then
-  fail "rede ausente: mais de um create: $(cat "$FAKE_LOG")"
-elif [ "$(line_of "^$publish_create$")" -lt "$(grep -n 'check-env' "$FAKE_LOG" | tail -n 1 | cut -d: -f1)" ] ||
-  [ "$(line_of "^$publish_create$")" -gt "$(line_of ' up ')" ] ||
-  ! cmp -s "$FAKE_LOG.root.$(line_of ' up ')" "$work/env.new"; then
-  fail "rede ausente: fora de ordem (conferência, rede, up): $(cat "$FAKE_LOG")"
-else
-  ok "rede ausente: orakel-publish criada com os rótulos do Compose antes do primeiro up"
-fi
-teardown
-
-# Rede já existente (a criada à mão pelo contorno, com os mesmos rótulos): nem cria nem remove.
-install
-FAKE_NETWORKS="orakel-publish"
-if ! run; then
-  fail "rede existente: falhou: $(cat "$work/err")"
-elif ! grep -qx 'network inspect orakel-publish' "$FAKE_LOG"; then
-  fail "rede existente: não conferiu a rede: $(cat "$FAKE_LOG")"
-elif grep -q -e '^network create ' -e '^network rm ' "$FAKE_LOG"; then
-  fail "rede existente: criou ou removeu a rede: $(cat "$FAKE_LOG")"
-else
-  ok "rede existente: conferida, sem criar nem remover"
-fi
-teardown
-
-# Create que falha: outra falha (1), com a rede na mensagem e nada trocado.
-install
-FAKE_NETWORK_CREATE_RC=1
-run_code
-if [ "$code" != 1 ]; then
-  fail "rede sem create: código $code, esperado 1: $(cat "$work/err")"
-elif ! untouched; then
-  fail "rede sem create: trocou o .env, o compose.yaml da raiz ou subiu serviço: $(cat "$FAKE_LOG")"
-elif ! grep -q 'deploy: não consegui criar a rede orakel-publish' "$work/err"; then
-  fail "rede sem create: mensagem sem a rede: $(cat "$work/err")"
-else
-  ok "rede sem create: falha que nomeia a rede, sem trocar nada"
-fi
-teardown
-
-# `deploy.sh networks <projeto>` (o rehearse.sh): só o passo de redes, com o rótulo do projeto
-# pedido, sem .env, decifragem nem compose; projeto inválido é recusado.
-install
-rc=0
-sh "$release/deploy/deploy.sh" networks orakel-rehearse >"$work/out" 2>"$work/err" || rc=$?
-if [ "$rc" != 0 ]; then
-  fail "networks: código $rc: $(cat "$work/err")"
-elif [ "$(grep -v '^network ' "$FAKE_LOG")" != "" ]; then
-  fail "networks: chamou mais que o docker network: $(cat "$FAKE_LOG")"
-elif ! grep -qx 'network create --label com.docker.compose.project=orakel-rehearse --label com.docker.compose.network=publish orakel-publish' "$FAKE_LOG"; then
-  fail "networks: sem o create com o projeto pedido: $(cat "$FAKE_LOG")"
-elif sh "$release/deploy/deploy.sh" networks 'Orakel x' >/dev/null 2>&1 ||
-  sh "$release/deploy/deploy.sh" networks >/dev/null 2>&1; then
-  fail "networks: aceitou projeto inválido ou ausente"
-else
-  ok "networks: só o passo de redes, no projeto pedido"
 fi
 teardown
 

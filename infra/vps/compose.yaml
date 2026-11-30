@@ -5,7 +5,9 @@
 # efêmeros do site-builder (render, publish) e a prévia (ssr, apelido blog-preview, ADR 0024).
 #   orakel-internal  serviços da VPS entre si e a prévia
 #   orakel-export    API de exportação: backoffice-web, a prévia e os render; sem internet
-#   orakel-publish   publish, destino do deploy e build-cache; nunca a API interna
+#   orakel-publish   publish, infra-runner e rollback, com saída para a Cloudflare; nunca a API
+#                    interna. O build-runner fica ligado a ela só para o Compose criá-la e ela
+#                    nunca ficar sem container: uma limpeza do Docker remove rede sem uso (ADR 0033)
 #   orakel-docker    só build-runner e docker-socket-proxy
 name: orakel
 
@@ -100,7 +102,8 @@ services:
   # Só a task build, dois builds por vez (ADR 0018 da plataforma). Fala com o Docker pelo
   # docker-socket-proxy, nunca pelo socket; cria render e publish nas redes export e publish
   # (ADR 0008 do backoffice) e a prévia na versão corrente, nas redes internal e export (ADR
-  # 0024 da raiz). Único serviço com o token de deploy, repassado só ao publish.
+  # 0024 da raiz). Único serviço com o token de deploy, repassado só ao publish. Fica na rede
+  # publish sem usá-la, para ela existir e ter container entre os deploys (ADR 0033 da raiz).
   build-runner:
     <<: *backoffice
     command: ['node', 'src/bin/build-runner.ts']
@@ -131,7 +134,7 @@ services:
       TOFU_STATE_ACCESS_KEY_ID: ${TOFU_STATE_ACCESS_KEY_ID:-}
       TOFU_STATE_SECRET_ACCESS_KEY: ${TOFU_STATE_SECRET_ACCESS_KEY:-}
       TOFU_STATE_PASSPHRASE: ${TOFU_STATE_PASSPHRASE:-}
-    networks: [internal, docker]
+    networks: [internal, docker, publish]
     depends_on:
       backoffice-migrate:
         condition: service_completed_successfully
