@@ -15,9 +15,13 @@ export async function register(): Promise<void> {
     configureBuildWindow(env.BUILD_WINDOW_SECONDS * 1000);
     configureDailyPublishLimit(env.PUBLISH_DAILY_LIMIT);
   }
-  if (!process.env.SENTRY_DSN) return;
-  const Sentry = await import('@sentry/nextjs');
-  Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 0 });
+  // Só no runtime Node: as opções comuns vêm de lib/sentry.ts, que usa o @sentry/node.
+  if (process.env.NEXT_RUNTIME !== 'nodejs' || !process.env.SENTRY_DSN) return;
+  const [Sentry, { sentryOptions }] = await Promise.all([
+    import('@sentry/nextjs'),
+    import('./lib/sentry.ts'),
+  ]);
+  Sentry.init(sentryOptions('web', process.env.SENTRY_DSN));
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (...args) => {
