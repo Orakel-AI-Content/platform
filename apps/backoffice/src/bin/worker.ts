@@ -7,6 +7,7 @@ import { getEnv, getZoneCheckEnv } from '../env.ts';
 import { WORKER_CRONTAB, workerTasks } from '../jobs/task-lists.ts';
 import { zoneCheckerFrom } from '../lib/cloudflare.ts';
 import { createS3Client, s3ObjectStore } from '../lib/s3.ts';
+import { reportJobFailures } from '../lib/sentry.ts';
 import { runProcess } from './run-process.ts';
 
 // backoffice-worker: jobs gerais (mídia, publicação agendada, geração) e, pelo cron, agregador da
@@ -37,6 +38,8 @@ await runProcess('backoffice-worker', async (logger) => {
     crontab: WORKER_CRONTAB,
     concurrency: 4,
   });
+  // Falha definitiva de qualquer job vai ao Sentry (a repetida, não).
+  reportJobFailures(runner.events);
   logger.info('backoffice-worker no ar');
   await runner.promise;
   await pool.end();

@@ -18,10 +18,12 @@ import {
   BUILD_RUNNER_CRONTAB,
   buildRunnerTasks,
 } from '../jobs/task-lists.ts';
+import { TransientBuildError } from '../jobs/tasks/build.ts';
 import type { ReleaseDriver } from '../jobs/tasks/release-run.ts';
 import { dockerRuntime } from '../lib/docker.ts';
 import { workerRemoverFrom } from '../lib/cloudflare.ts';
 import { githubClient } from '../lib/github.ts';
+import { reportJobFailures } from '../lib/sentry.ts';
 import { runProcess } from './run-process.ts';
 
 function settingsFrom(env: Env, runner: BuildRunnerEnv): BuildSettings {
@@ -142,6 +144,9 @@ await runProcess('build-runner', async (logger) => {
     concurrency: BUILD_RUNNER_CONCURRENCY,
     crontab: BUILD_RUNNER_CRONTAB,
   });
+  // Falha definitiva de qualquer job vai ao Sentry; a do build já foi relatada pela task, com o
+  // site e o estágio.
+  reportJobFailures(worker.events, { ignore: (error) => error instanceof TransientBuildError });
   logger.info(
     {
       deployTarget: runner.DEPLOY_TARGET,
