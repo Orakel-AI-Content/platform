@@ -145,19 +145,38 @@ tofu plan $vars -destroy -out=site.tfplan   # leia o plano
 tofu apply site.tfplan
 ```
 
-## A validar no primeiro `apply` real
+## Resultado do primeiro `apply` real
 
-- O Crawler Hints pela rota de flags com o token de infra. Se o `infra-apply.json` trouxer
-  `crawlerHints: "falhou"`, falta permissão ao token ou a rota mudou.
-- O travamento do estado no R2 com `use_lockfile`.
-- O SPF do módulo (`v=spf1 include:_spf.mx.cloudflare.net -all`) ao lado do registro que o
-  Email Routing cria ao ser ligado. Se surgir um segundo SPF, remova o da Cloudflare e mantenha
-  o do módulo.
-- Que o plano Free aceita a regra de rate limiting como declarada (campos, `wildcard` e
-  `mitigation_timeout` de 10 s) e a regra do WAF com `lower()`.
-- Que o bloqueio de crawlers de IA da Cloudflare não atinge os bots de busca por IA que a P10
-  libera (`PerplexityBot`, `OAI-SearchBot` e os demais `ai-search`).
-- Que o cookie `__cf_bm` não é gravado e que o rate limiting não atinge leitores reais.
+O primeiro site (`minhahorta.net`) teve a infra aplicada em produção em 2026-11-26, pelo botão
+do Backoffice (workspace#144). O que foi conferido, de fora, em 2026-11-26 e 2026-11-30:
+
+| Item                                           | Resultado                                                                                                                                                                                                         |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SPF ao lado do Email Routing                   | Confirmado: um único TXT, o do módulo. Ligar o Email Routing não acrescentou um segundo SPF.                                                                                                                      |
+| MX do Email Routing                            | Criados ao ligar o Email Routing (`cloudflare_email_routing_settings`): `route1`, `route2` e `route3.mx.cloudflare.net`. O módulo não os declara.                                                                 |
+| Regras de rate limiting e do WAF no plano Free | Aceitas: o apply concluiu a etapa "Regras", e um pedido com user-agent de crawler de treinamento (`GPTBot`, `ClaudeBot`, `CCBot`) recebe 403.                                                                     |
+| Bots de busca por IA                           | Um pedido com user-agent `PerplexityBot` ou `OAI-SearchBot` recebe 200. O teste usou só o user-agent, de um IP comum: não prova o comportamento com o bot verdadeiro, que a Cloudflare identifica também pelo IP. |
+| Cookie `__cf_bm`                               | Não é gravado na resposta do site.                                                                                                                                                                                |
+| HTTPS, HSTS e TLS mínimo                       | `http://` redireciona (301), o HSTS vem com `includeSubDomains` e o TLS 1.1 é recusado.                                                                                                                           |
+| `www` e mídia                                  | `www` redireciona (301) para o domínio raiz com caminho e query; `media.<domínio>` resolve.                                                                                                                       |
+| Travamento do estado no R2 (`use_lockfile`)    | Os planos e os applies de 2026-11-26 gravaram o estado sem erro de trava. Duas execuções simultâneas no mesmo site não foram testadas.                                                                            |
+
+Ainda sem conferir:
+
+- O Crawler Hints pela rota de flags com o token de infra: o resultado (`ligado` ou `falhou`)
+  está na execução concluída, no histórico do site. Se falhou, falta permissão ao token ou a
+  rota mudou, e vale o passo manual acima.
+- Que o rate limiting de `/_e/*` não atinge leitores reais: só dá para medir com audiência.
+- O encaminhamento de `contato@<domínio>` e o descarte do resto: envie um e-mail de teste.
+
+Três defeitos apareceram nesse primeiro apply e foram corrigidos no módulo:
+
+- A zona já existia na conta, e o apply falhava com o erro 1061 da API. O plano passou a
+  adotar a zona existente (platform#977).
+- O recurso `cloudflare_email_routing_dns` enviava o domínio raiz num campo que só aceita
+  subdomínio (erro 2007). Saiu do módulo: os MX vêm de ligar o Email Routing (platform#982).
+- A reaplicação acusava "inconsistent result" em `support_subaddress`, defeito do provider
+  5.28.1 corrigido na 5.29.0. O módulo declara o valor (platform#984).
 
 ## CI
 
