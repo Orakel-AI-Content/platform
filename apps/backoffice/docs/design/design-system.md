@@ -813,6 +813,18 @@ domínio e não mudam com os rótulos.
   Ecme: `Button` `plain`, `circle`, `xs` (32 px) com os três pontos do `react-icons/pi`,
   `aria-hidden`. O tipo exige o nome: `aria-label` quando é só o ícone ("Mais ações do
   formulário"), ou texto visível nos filhos. Sem dica; quando ela for necessária, `IconButton`.
+- **Geração assistida:** `GenerationDrawer` (`src/components/generation/GenerationDrawer.tsx`),
+  o painel comum de toda tela que gera texto com a IA (workspace#184): o `Drawer` do Ecme à
+  direita, sem design de referência próprio. A tela abre o painel por um botão seu (o foco volta
+  a ele ao fechar) e passa `generate` e `adjust` (Server Actions que devolvem
+  `GenerationResult`, de `generationResult.ts`), `renderOutput`, que desenha a proposta no
+  formato da receita, e `onAccept`. Dentro: "Gerar proposta", a espera numa região
+  `role="status"`, a proposta com a receita e a versão, o comentário com "Pedir ajuste" e, no
+  rodapé, "Descartar" e "Aceitar". Seção do perfil ausente vira aviso com o nome de cada seção
+  (`PROFILE_SECTION_LABEL`); qualquer outra falha vai para o `ActionAlert`, com "Tentar de
+  novo". O painel não grava: proposta e resumo dos ajustes vivem só enquanto ele está aberto, o
+  resumo de cada resposta volta no ajuste seguinte, e a tela salva o texto aceito pelo próprio
+  formulário.
 
 ## Testes
 
