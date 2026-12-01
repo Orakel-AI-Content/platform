@@ -31,9 +31,7 @@ Stack: Next.js 16 (App Router) + Drizzle/Postgres + Graphile Worker; contratos e
   no `infra/local/Caddyfile`.
 - Interface: o Ecme (`Orakel-AI-Content/design-reference`) é a referência de design e de
   código. Antes de criar ou mudar uma tela, ache a peça equivalente no template e porte-a
-  pelas regras de `docs/migration/ecme.md` (ADR 0016). Até o go-live, polimento de UI e portes
-  novos do Ecme estão congelados: tela nova reaproveita os componentes já portados (ADR 0029 da
-  raiz).
+  pelas regras de `docs/migration/ecme.md` (ADR 0016).
 
 ## Documentação (leia sob demanda)
 

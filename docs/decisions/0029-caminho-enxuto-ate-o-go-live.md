@@ -1,6 +1,6 @@
 # 0029 – Caminho enxuto até o go-live
 
-- Status: aceito
+- Status: aceito (congelamento encerrado em 2026-12-01: ver Revisão)
 - Data: 2026-11-17
 
 ## Contexto
@@ -41,3 +41,14 @@ Até o go-live, o caminho até a produção é o mais curto que mantém o contra
 - Uma tela que precise de componente ainda não portado espera o go-live ou usa o que existe.
 - O congelamento é revisto depois do go-live. O N-1 volta a valer sozinho quando houver sites em
   versões diferentes do site-builder em produção (platform#899).
+
+## Revisão (2026-12-01)
+
+O congelamento foi encerrado para todo o projeto. O motor de geração é construído antes do
+go-live (Orakel-AI-Content/workspace#182, R5), e ele precisa de telas e de ambiente local que o
+congelamento barrava. Portes novos do Ecme voltam a seguir as regras de
+`apps/backoffice/docs/migration/ecme.md`, e funcionalidade nova pode entrar no ambiente local.
+
+As demais decisões continuam: ADR só quando a decisão muda contrato, segurança ou custo; contrato
+sem N-1 enquanto todos os sites estiverem na mesma versão do site-builder; tela nova com teste de
+contrato do domínio que ela usa. O texto acima fica como registro da decisão original.

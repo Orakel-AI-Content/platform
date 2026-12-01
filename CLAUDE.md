@@ -55,10 +55,7 @@ Previstas (gere com `/scaffold` no caminho da unidade):
 - Unidade nova → linha em "Unidades" acima e em `units:` de `docs/project-spec.yaml`.
 - Tela do Backoffice nova ou alterada: o template Ecme (`Orakel-AI-Content/design-reference`)
   é a referência de design e de código de frontend; porte seguindo
-  `apps/backoffice/docs/migration/ecme.md` (ADR 0016 da unidade). Até o go-live, polimento de
-  UI e portes novos do Ecme estão congelados: tela nova reaproveita os componentes já portados
-  (ADR 0029).
-- Até o go-live, nenhuma funcionalidade nova entra no ambiente local (ADR 0029).
+  `apps/backoffice/docs/migration/ecme.md` (ADR 0016 da unidade).
 
 ## Produção e deploy
 

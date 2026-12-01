@@ -4,9 +4,7 @@ O Backoffice usa o template **Ecme** (`Orakel-AI-Content/design-reference`, ADR 
 design system. **Toda tela nova ou alterada parte deste guia e do template Ecme:** ache no
 template a peça equivalente e porte-a pelas regras de porte de `docs/migration/ecme.md`
 (origem anotada no topo do arquivo, `'use client'`, `next/link`, sem `window` no render). Aquele
-documento é o registro do porte; o padrão vigente é este. Até o go-live, polimento de UI e
-portes novos estão congelados: tela nova reaproveita os componentes já portados (ADR 0029 da
-raiz).
+documento é o registro do porte; o padrão vigente é este.
 
 Os temas dos sites são do `@orakel/tokens`; este guia é só da ferramenta interna. Meta de
 acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
@@ -23,7 +21,7 @@ acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).
   vale a primeira ocorrência e a inexistente avança pelo salto) e as peças compostas em
   `src/components/shared/` (AdaptiveCard,
   ConfirmDialog, Container, DataTable, EllipsisButton, Loading, StickyFooter e o `IconButton`,
-  que não tem equivalente no template) e `src/components/template/` (BottomStickyBar). Componente que a tela precisa e ainda não foi portado (depois do go-live; até lá, use os já portados, ADR 0029 da raiz): copie a fonte do Ecme,
+  que não tem equivalente no template) e `src/components/template/` (BottomStickyBar). Componente que a tela precisa e ainda não foi portado: copie a fonte do Ecme,
   mantendo a API e a aparência, e mude só o que Next, acessibilidade e tipos pedem. Porte sob
   demanda, não o catálogo inteiro. Exceção: o subcomponente que a API do componente portado
   expõe vem junto, mesmo sem tela que o use, para a API ficar a do Ecme — `Avatar.Group`
