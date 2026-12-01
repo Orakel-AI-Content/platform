@@ -4,7 +4,7 @@
 //   GET /health          público, devolve HealthSchema (o Backoffice e o compose conferem)
 //   o resto              exige Authorization: Bearer <GENERATOR_SERVICE_TOKEN>; sem ele, 401
 //   POST /v1/test-call   chamada de teste ao LLM (routes/test-call.ts)
-//   POST /v1/run-recipe  executar receita, modo geração (routes/run-recipe.ts)
+//   POST /v1/run-recipe  executar receita, geração e ajuste (routes/run-recipe.ts)
 //   GET /v1/runs/:id, /v1/sites/:siteId/contents/:contentId/runs, /v1/sites/:siteId/cost
 //                        consultas de execuções e de custo (routes/runs.ts)
 //

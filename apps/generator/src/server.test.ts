@@ -12,7 +12,12 @@ import {
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb } from './db/client.ts';
-import { FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE, fixtureText } from './llm/fixture.ts';
+import {
+  FIXTURE_ADJUST_SUMMARY,
+  FIXTURE_RECIPE_OUTPUTS,
+  FIXTURE_USAGE,
+  fixtureText,
+} from './llm/fixture.ts';
 import { resolveModel } from './llm/model.ts';
 import pg from 'pg';
 import { exampleRecipe } from './recipes/example.ts';
@@ -221,6 +226,16 @@ describe('POST /v1/run-recipe', () => {
   const PROFILE = { theme_audience: 'Receitas veganas.', editorial_style: 'Direto.' };
   const generate = (profile: Record<string, string> = PROFILE) =>
     JSON.stringify({ mode: 'generate', recipeId: EXAMPLE_RECIPE_ID, profile });
+  const adjust = (fields: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      mode: 'adjust',
+      recipeId: EXAMPLE_RECIPE_ID,
+      profile: PROFILE,
+      currentOutput: FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID],
+      comment: 'Mais curto.',
+      summary: 'Trocado "você" por "a gente".',
+      ...fields,
+    });
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -245,6 +260,31 @@ describe('POST /v1/run-recipe', () => {
     expect(blocked).not.toHaveBeenCalled();
   });
 
+  it('em fixture, um ajuste responde 200 com a proposta e o resumo, sem chamada de rede do motor', async () => {
+    const blocked = vi.fn(() => Promise.reject(new Error('rede bloqueada no teste')));
+    vi.stubGlobal('fetch', blocked);
+
+    const res = await call(adjust());
+
+    expect(res.status).toBe(200);
+    expect(RunRecipeResponseSchema.parse(await res.json())).toEqual({
+      output: FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID],
+      recipe: { id: EXAMPLE_RECIPE_ID, version: exampleRecipe.version },
+      model: 'fixture',
+      usage: FIXTURE_USAGE,
+      summary: FIXTURE_ADJUST_SUMMARY,
+    });
+    expect(blocked).not.toHaveBeenCalled();
+  });
+
+  it('num ajuste com seção exigida vazia, responde o erro de seção ausente', async () => {
+    const res = await call(adjust({ profile: { theme_audience: 'Receitas veganas.' } }));
+    expect(res.status).toBe(MISSING_SECTIONS_STATUS);
+    expect(MissingSectionsErrorSchema.parse(await res.json()).error.missingSections).toEqual([
+      'editorial_style',
+    ]);
+  });
+
   it('com seção exigida vazia, responde o erro de seção ausente com a lista', async () => {
     const res = await call(generate({ theme_audience: 'Receitas veganas.', editorial_style: '' }));
     expect(res.status).toBe(MISSING_SECTIONS_STATUS);
@@ -266,17 +306,7 @@ describe('POST /v1/run-recipe', () => {
       'receita desconhecida',
       JSON.stringify({ mode: 'generate', recipeId: 'nao-existe', profile: PROFILE }),
     ],
-    [
-      'modo ajuste',
-      JSON.stringify({
-        mode: 'adjust',
-        recipeId: EXAMPLE_RECIPE_ID,
-        profile: PROFILE,
-        currentOutput: { text: 'a' },
-        comment: 'mais curto',
-        summary: '',
-      }),
-    ],
+    ['ajuste com proposta fora do formato da receita', adjust({ currentOutput: { titulo: 'x' } })],
     ['corpo acima do teto da rota', generate({ theme_audience: 'x'.repeat(RUN_MAX_BODY_BYTES) })],
   ])('com %s, responde 400 bad_request', async (_, body) => {
     const res = await call(body);
