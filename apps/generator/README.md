@@ -109,6 +109,45 @@ a nova proposta e o resumo atualizado (`adjustOutputSchema`); a rota os devolve 
 não é gravado: a tela o guarda enquanto a proposta está aberta e o reenvia no ajuste seguinte.
 Em `fixture`, o ajuste devolve a saída fixa da receita com `FIXTURE_ADJUST_SUMMARY`.
 
+## Avaliação de receitas
+
+Cada receita tem casos de avaliação em `evals/<receita>/cases.json`, rodados com o modelo real
+(workspace#184, R6). O `pnpm test` e o CI só usam o `fixture` e não rodam as avaliações: elas
+existem para quem revisa comparar a qualidade antes de aprovar uma mudança na receita.
+
+**Quando rodar:** no PR que sobe a `version` de uma receita (instruções ou formato) ou que
+muda os casos dela, e no PR que cria uma receita nova (com os casos dela). Rode no branch do
+PR e faça o commit do `result.json`: o diff dele no PR é a comparação com a rodada anterior.
+
+**Como rodar** (nesta pasta, com a chave no seu ambiente):
+
+```sh
+LLM_MODEL=anthropic:claude-haiku-5-5 LLM_API_KEY=<sua chave> pnpm eval example
+git diff evals/example/result.json
+# 0 ok · 1 ambiente ou casos inválidos, ou passo com falha · 2 receita ausente ou desconhecida
+```
+
+O comando lê o `.env.local` da raiz se existir, mas o que vem do shell prevalece; passe o
+`LLM_MODEL` na linha, porque o `.env.example` sugere `fixture`. O modelo segue a mesma regra da
+rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com `fixture` ou sem
+`LLM_API_KEY`, o comando recusa e diz qual variável. Cada chamada vai ao provedor e tem
+custo; uma rodada da receita de exemplo são 4 chamadas curtas.
+
+**Casos** (`cases.json`, validado por `EvalCasesSchema` em `src/bin/eval.ts`): cada um tem
+`name`, `check` (o que quem revisa confere na saída; não há nota automática nem juiz por LLM),
+`profile`, `extraInstructions` opcional e `adjustments` opcional, uma lista de comentários de
+ajuste aplicados em sequência. Cada ajuste leva a proposta e o resumo devolvidos pelo passo
+anterior, como a tela faz.
+
+**Resultado** (`result.json`, gravado pelo comando, fora do Prettier): a receita e a versão e,
+por caso, a entrada e cada passo (geração e ajustes) com o comentário, a saída, o resumo, a
+receita e a versão, o modelo e o uso. Passo com falha entra com o código de erro e encerra o
+caso, e o comando sai com 1. Sem carimbo de hora (o `git log` diz quando) e em ordem fixa:
+o diff mostra só o que o modelo mudou. A chave não vai para o resultado nem para o log.
+
+Cada passo passa pelo mesmo `runRecipe` da rota, em processo, sem HTTP, token nem banco: avalia
+exatamente o pedido e a validação que o motor serve, e não registra execução.
+
 ## Imagem e deploy
 
 Imagem `generator` (`apps/generator/Dockerfile`), no grupo `images` do bake, com a mesma tag do

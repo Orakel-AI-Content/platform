@@ -14,6 +14,11 @@ Consulte ao escrever ou rodar testes. Cada unidade complementa em
 | Paridade estático × SSR            | Playwright                 | blog                                | `test:parity`                                       |
 | E2E de telas (fluxos críticos)     | Playwright + Postgres      | backoffice                          | `playwright test --project=telas` (job `e2e-telas`) |
 | E2E da pilha completa              | Playwright                 | backoffice                          | `test:e2e` (`e2e.yml`, fora do PR)                  |
+| Avaliação de receita (modelo real) | comando próprio            | generator, `evals/<receita>/`       | `pnpm eval <receita>`, à mão, fora do CI            |
+
+O CI nunca tem chave de provedor: os testes do LLM usam o modo `fixture`. A avaliação de
+receita roda à mão, com a chave de quem roda, e o `result.json` versionado leva a comparação
+para o diff do PR (`apps/generator/README.md`).
 
 ## Configuração
 
