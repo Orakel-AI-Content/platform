@@ -79,38 +79,65 @@ export type Profile = z.infer<typeof ProfileSchema>;
 /** Resumo do que já foi alterado no texto: o motor o escreve, a tela o guarda e o reenvia. */
 export const SummarySchema = z.string().trim().max(SUMMARY_MAX_LENGTH);
 
-const runRecipeBase = {
-  recipeId: z.string().min(1).max(100),
+/**
+ * De onde vem a geração: o site e, dentro dele, o conteúdo (id inteiro por site, como no
+ * Backoffice). Conteúdo só existe dentro do site, então "conteúdo sem site" não tem forma.
+ * A execução sem origem (a tela de exemplo) não entra no total de nenhum site.
+ */
+export const RunSourceSchema = z.object({
+  siteId: z.string().min(1).max(100),
+  contentId: z.number().int().positive().optional(),
+});
+export type RunSource = z.infer<typeof RunSourceSchema>;
+
+/** Id opaco da execução registrada pelo motor; o Backoffice só o guarda e o devolve. */
+export const RunIdSchema = z.string().min(1).max(100);
+
+/** Entradas comuns à geração e ao ajuste; a execução registrada as guarda como vieram. */
+const inputFields = {
   profile: ProfileSchema,
   /** Instruções extras do site para este tipo de texto; a receita prevalece no estrutural. */
   extraInstructions: z.string().trim().max(EXTRA_INSTRUCTIONS_MAX_LENGTH).optional(),
 };
 
+const runRecipeBase = {
+  recipeId: z.string().min(1).max(100),
+  ...inputFields,
+};
+
+const adjustFields = {
+  /** Proposta aberta na tela, no formato de saída da receita (o motor a valida). */
+  currentOutput: z.unknown(),
+  comment: z.string().trim().min(1).max(COMMENT_MAX_LENGTH),
+  summary: SummarySchema,
+};
+
+/** Origem da geração, para o custo ser somado por site e por conteúdo. */
+const source = { source: RunSourceSchema.optional() };
+
 export const RunRecipeRequestSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('generate'), ...runRecipeBase }),
-  z.object({
-    mode: z.literal('adjust'),
-    ...runRecipeBase,
-    /** Proposta aberta na tela, no formato de saída da receita (o motor a valida). */
-    currentOutput: z.unknown(),
-    comment: z.string().trim().min(1).max(COMMENT_MAX_LENGTH),
-    summary: SummarySchema,
-  }),
+  z.object({ mode: z.literal('generate'), ...runRecipeBase, ...source }),
+  z.object({ mode: z.literal('adjust'), ...runRecipeBase, ...adjustFields, ...source }),
 ]);
 export type RunRecipeRequest = z.infer<typeof RunRecipeRequestSchema>;
+
+/** Receita e versão que produziram uma saída. */
+export const RecipeRefSchema = z.object({
+  id: z.string().min(1),
+  version: z.number().int().positive(),
+});
+export type RecipeRef = z.infer<typeof RecipeRefSchema>;
 
 export const RunRecipeResponseSchema = z.object({
   /** Saída no formato da receita; quem consome valida com o schema de saída dela. */
   output: z.unknown(),
-  /** Receita e versão que produziram a saída. */
-  recipe: z.object({
-    id: z.string().min(1),
-    version: z.number().int().positive(),
-  }),
+  recipe: RecipeRefSchema,
   model: z.string().min(1),
   usage: UsageSchema,
   /** Resumo atualizado dos ajustes; numa geração pode vir vazio. */
   summary: SummarySchema,
+  /** Execução registrada; ausente enquanto o motor não registra execuções. */
+  runId: RunIdSchema.optional(),
 });
 export type RunRecipeResponse = z.infer<typeof RunRecipeResponseSchema>;
 
@@ -158,3 +185,76 @@ export const RunRecipeErrorResponseSchema = z.union([
   ErrorResponseSchema,
 ]);
 export type RunRecipeErrorResponse = z.infer<typeof RunRecipeErrorResponseSchema>;
+
+// Execuções e custo: o motor registra cada execução de receita e serve as consultas; o
+// Backoffice nunca lê as tabelas do motor. Custo em dólares, nulo quando desconhecido (modelo
+// sem preço na tabela do motor), nunca 0.
+
+/** Custo em dólares; `null` é "desconhecido", diferente de zero. */
+export const CostUsdSchema = z.number().nonnegative().nullable();
+
+/** O que a execução recebeu, como veio no pedido (sem receita e sem origem, que têm campo próprio). */
+export const RunInputsSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('generate'), ...inputFields }),
+  z.object({ mode: z.literal('adjust'), ...inputFields, ...adjustFields }),
+]);
+export type RunInputs = z.infer<typeof RunInputsSchema>;
+
+/** Desfecho: a falha sempre traz o motivo, o sucesso nunca. */
+export const RunOutcomeSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('succeeded') }),
+  z.object({ status: z.literal('failed'), reason: z.string().min(1) }),
+]);
+export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
+
+/** Uma execução registrada. Na falha, tokens e custo são os gastos até ela. */
+export const RunSchema = z.object({
+  id: RunIdSchema,
+  /** Nulo na execução sem origem (a tela de exemplo). */
+  source: RunSourceSchema.nullable(),
+  recipe: RecipeRefSchema,
+  inputs: RunInputsSchema,
+  model: z.string().min(1),
+  usage: UsageSchema,
+  costUsd: CostUsdSchema,
+  durationMs: z.number().int().nonnegative(),
+  startedAt: z.iso.datetime({ offset: true }),
+  outcome: RunOutcomeSchema,
+});
+export type Run = z.infer<typeof RunSchema>;
+
+/** Soma do custo conhecido e quantas execuções ficaram de fora dela por custo desconhecido. */
+const costTotals = {
+  knownCostUsd: z.number().nonnegative(),
+  runCount: z.number().int().nonnegative(),
+  unknownCostRunCount: z.number().int().nonnegative(),
+};
+
+function unknownWithinTotal(totals: { runCount: number; unknownCostRunCount: number }): boolean {
+  return totals.unknownCostRunCount <= totals.runCount;
+}
+const UNKNOWN_ABOVE_TOTAL = 'execuções com custo desconhecido acima do total';
+
+/** As execuções de um conteúdo de um site, da mais antiga à mais recente, com o custo somado. */
+export const ContentRunsSchema = z
+  .object({
+    siteId: RunSourceSchema.shape.siteId,
+    contentId: z.number().int().positive(),
+    runs: z.array(RunSchema),
+    ...costTotals,
+  })
+  .refine(unknownWithinTotal, UNKNOWN_ABOVE_TOTAL)
+  .refine((value) => value.runCount === value.runs.length, 'runCount diferente das execuções');
+export type ContentRuns = z.infer<typeof ContentRunsSchema>;
+
+/** Total de um site num período de datas (`from` e `to` inclusivos, em UTC). */
+export const SiteCostSchema = z
+  .object({
+    siteId: RunSourceSchema.shape.siteId,
+    from: z.iso.date(),
+    to: z.iso.date(),
+    ...costTotals,
+  })
+  .refine(unknownWithinTotal, UNKNOWN_ABOVE_TOTAL)
+  .refine((value) => value.from <= value.to, 'período com início depois do fim');
+export type SiteCost = z.infer<typeof SiteCostSchema>;
