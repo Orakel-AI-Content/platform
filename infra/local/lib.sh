@@ -20,8 +20,9 @@ registry() { env_or IMAGE_REGISTRY ghcr.io/orakel-ai-content; }
 # desligados. Compara só os nomes: nunca lê nem imprime valores.
 check_env_names() {
   missing=""
-  for name in $(grep -oh '\${[A-Z0-9_]*:?' infra/vps/compose.yaml infra/local/compose.override.yaml |
-    sed -e 's/^\${//' -e 's/:?$//' | sort -u); do
+  names=$(grep -oh '[$]{[A-Z0-9_]*:?' infra/vps/compose.yaml infra/local/compose.override.yaml |
+    sed -e 's/^[$]{//' -e 's/:?$//' | sort -u)
+  for name in $names; do
     grep -q "^$name=" .env.example || continue
     grep -q "^$name=" "$ENV_FILE" && continue
     printenv "$name" >/dev/null && continue
