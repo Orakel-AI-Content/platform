@@ -3,16 +3,19 @@
 Motor de geração de conteúdo: serviço HTTP interno, chamado pelo Backoffice, único lugar da
 plataforma que fala com o LLM (ADR 0034). Nesta versão tem saúde, credencial, ambiente
 validado no boot, encerramento limpo, a chamada de teste ao LLM e "executar receita" na geração
-e no ajuste por comentário, todos com o modo `fixture`.
+e no ajuste por comentário, todos com o modo `fixture`, e as consultas de execuções e de custo.
 
 ## Rotas
 
-| Rota                  | Credencial | Resposta                                                                                                                                                                                                                                                                                                                                                                                                |
-| --------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`         | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)                                                                                                                                                                                                                                                                                                                                            |
-| `POST /v1/test-call`  | Bearer     | 200, `TestCallResponseSchema` (`text`, `model`, `usage`); corpo fora do `TestCallRequestSchema`: 400 `bad_request`; erro ou prazo do provedor: 503 `provider_unavailable`                                                                                                                                                                                                                               |
-| `POST /v1/run-recipe` | Bearer     | 200, `RunRecipeResponseSchema` (`output` no formato da receita, `recipe` com id e versão, `model`, `usage`, `summary` vazio na geração e atualizado no ajuste); seção exigida ausente: 422 `MissingSectionsErrorSchema`; corpo fora do contrato, receita desconhecida ou proposta atual fora do formato da receita: 400 `bad_request`; erro, prazo ou saída fora do formato: 503 `provider_unavailable` |
-| qualquer outra        | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                                                                                                                                                                                                                                                |
+| Rota                                                       | Credencial | Resposta                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                                              | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)                                                                                                                                                                                                                                                                                                                                            |
+| `POST /v1/test-call`                                       | Bearer     | 200, `TestCallResponseSchema` (`text`, `model`, `usage`); corpo fora do `TestCallRequestSchema`: 400 `bad_request`; erro ou prazo do provedor: 503 `provider_unavailable`                                                                                                                                                                                                                               |
+| `POST /v1/run-recipe`                                      | Bearer     | 200, `RunRecipeResponseSchema` (`output` no formato da receita, `recipe` com id e versão, `model`, `usage`, `summary` vazio na geração e atualizado no ajuste); seção exigida ausente: 422 `MissingSectionsErrorSchema`; corpo fora do contrato, receita desconhecida ou proposta atual fora do formato da receita: 400 `bad_request`; erro, prazo ou saída fora do formato: 503 `provider_unavailable` |
+| `GET /v1/runs/:id`                                         | Bearer     | 200, `RunSchema`; id inexistente ou fora do formato: 404 `not_found`                                                                                                                                                                                                                                                                                                                                    |
+| `GET /v1/sites/:siteId/contents/:contentId/runs`           | Bearer     | 200, `ContentRunsSchema` (lista vazia e totais zerados quando não há execução); site ou conteúdo fora do formato: 400 `bad_request`                                                                                                                                                                                                                                                                     |
+| `GET /v1/sites/:siteId/cost?from=AAAA-MM-DD&to=AAAA-MM-DD` | Bearer     | 200, `SiteCostSchema`; período ausente, malformado ou com fim antes do início: 400 `bad_request`                                                                                                                                                                                                                                                                                                        |
+| qualquer outra                                             | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                                                                                                                                                                                                                                                |
 
 Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract` (o de seção ausente, o
 `MissingSectionsErrorSchema`); quem chama decide pelo `error.code`, nunca pela mensagem. Teto
@@ -109,6 +112,21 @@ a nova proposta e o resumo atualizado (`adjustOutputSchema`); a rota os devolve 
 não é gravado: a tela o guarda enquanto a proposta está aberta e o reenvia no ajuste seguinte.
 Em `fixture`, o ajuste devolve a saída fixa da receita com `FIXTURE_ADJUST_SUMMARY`.
 
+## Consultas de execuções e de custo
+
+O Backoffice nunca lê `generator.executions`: pede ao motor (`src/routes/runs.ts`). Caminho e
+período são validados antes de qualquer consulta. Os totais saem de uma agregação SQL sobre o
+`numeric` (soma exata), nunca de uma soma em JS: `knownCostUsd` soma só o custo conhecido,
+`runCount` conta todas as execuções, inclusive as que falharam, e `unknownCostRunCount` as de
+custo nulo (desconhecido, nunca zero). Na lista de um conteúdo, os totais vêm na mesma consulta
+das linhas (função de janela), para nunca divergirem delas.
+
+- **Uma execução:** o id é o texto do id interno; tokens nulos (falha antes do modelo) saem como
+  0; as entradas passam pelo `RunInputsSchema`, e o prompt gravado não sai.
+- **Por conteúdo:** só as de site e conteúdo iguais, em ordem de início; sem paginação.
+- **Por site e período:** `from` e `to` inclusivos, em UTC, sobre a data de início
+  (`started_at >= from` e `< to + 1 dia`). Execução sem site não entra em total de site.
+
 ## Imagem e deploy
 
 Imagem `generator` (`apps/generator/Dockerfile`), no grupo `images` do bake, com a mesma tag do
@@ -148,8 +166,9 @@ pnpm db:migrate    # aplica o que falta; idempotente (lê DATABASE_URL)
 DATABASE_URL=postgres://… pnpm test:contract
 ```
 
-`DATABASE_URL` é obrigatória para o servidor subir, mas ele ainda não abre conexão: só o
-`src/bin/migrate.ts` e os testes de contrato a usam. Os testes de contrato criam um banco descartável por teste no servidor de
+`DATABASE_URL` é obrigatória para o servidor subir. O `serve.ts` abre o pool no boot, mas a
+conexão só acontece na primeira consulta: o motor sobe com o Postgres fora do ar e, nesse caso,
+a consulta responde 500 `internal`. Os testes de contrato criam um banco descartável por teste no servidor de
 `DATABASE_URL` e o removem no fim, para nunca tocar o que a suíte do Backoffice usa no mesmo
 Postgres (no CI, ao mesmo tempo); por isso o usuário precisa poder criar banco. A convivência
 com o Backoffice aplica a pasta `apps/backoffice/drizzle` por caminho de arquivo.
@@ -157,4 +176,4 @@ com o Backoffice aplica a pasta `apps/backoffice/drizzle` por caminho de arquivo
 ## Encerramento
 
 No `SIGTERM` (o `docker stop`) ou `SIGINT`, o servidor para de aceitar conexões, espera as
-respostas em andamento terminarem e o processo sai com 0.
+respostas em andamento terminarem, fecha o pool do banco e o processo sai com 0.
