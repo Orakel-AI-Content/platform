@@ -53,6 +53,28 @@ node src/bin/check-env.ts generator   # 0 ok · 1 ambiente inválido · 2 servi�
 A primeira subida em produção é feita pelo dono (`docs/guides/vps-setup.md`, seção 16). Antes
 dela, o deploy não cria o motor.
 
+## Banco
+
+Schema próprio `generator` no Postgres do Backoffice (ADR 0034), com migrações próprias em
+`drizzle/` e o controle delas em `generator.__drizzle_migrations`: nada no `public` nem no
+schema `drizzle` do Backoffice, e as duas migrações rodam em qualquer ordem. A primeira tabela é
+`generator.executions`, uma linha por execução de receita: site e conteúdo (opcionais, sem
+chave estrangeira), receita e versão, entradas, prompt, modelo, tokens, custo em dólares
+(`numeric`, nulo quando desconhecido), duração, desfecho (`succeeded` ou `failed`) e motivo da
+falha, que um `check` exige na falha e só nela. Migrações só aditivas.
+
+```sh
+pnpm db:generate   # nova migração a partir de src/db/schema.ts
+pnpm db:migrate    # aplica o que falta; idempotente (lê DATABASE_URL)
+DATABASE_URL=postgres://… pnpm test:contract
+```
+
+`DATABASE_URL` é lida só pelo `src/bin/migrate.ts` e pelos testes de contrato: o servidor ainda
+não usa o banco. Os testes de contrato criam um banco descartável por teste no servidor de
+`DATABASE_URL` e o removem no fim, para nunca tocar o que a suíte do Backoffice usa no mesmo
+Postgres (no CI, ao mesmo tempo); por isso o usuário precisa poder criar banco. A convivência
+com o Backoffice aplica a pasta `apps/backoffice/drizzle` por caminho de arquivo.
+
 ## Encerramento
 
 No `SIGTERM` (o `docker stop`) ou `SIGINT`, o servidor para de aceitar conexões, espera as

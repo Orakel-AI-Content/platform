@@ -11,6 +11,7 @@ gerais no `CLAUDE.md` da raiz.
 - Conferir o ambiente (o que o deploy roda): `node src/bin/check-env.ts generator`
 - Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
+- Banco: `pnpm db:generate` (migração nova) · `pnpm db:migrate` · `pnpm test:contract` (exige `DATABASE_URL`)
 
 ## Regras invioláveis
 
@@ -24,9 +25,14 @@ gerais no `CLAUDE.md` da raiz.
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.
 - Nunca importe `apps/backoffice`: o que os dois compartilham vira pacote.
+- Toda tabela do motor fica no schema `generator` (`generator.table`), com o controle das
+  migrações em `generator.__drizzle_migrations`; nada no `public` nem chave estrangeira para o
+  Backoffice. Migrações só aditivas.
+- Teste de contrato só toca banco descartável próprio (`test/contract/helpers.ts`): o CI roda o
+  do Backoffice no mesmo Postgres, ao mesmo tempo.
 
 ## Documentação (leia sob demanda)
 
-- `README.md` – rotas, variáveis e encerramento
+- `README.md` – rotas, variáveis, banco e encerramento
 - `docs/decisions/0034-motor-de-geracao-como-servico-proprio.md` (raiz) – por que é assim
 - `packages/generator-contract/README.md` – os schemas
