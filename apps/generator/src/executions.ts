@@ -34,18 +34,20 @@ export type OpenExecution = {
   startedAt: Date;
 };
 
-export type CloseExecution = {
+/** Como a execução terminou: desfecho, modelo, uso e custo. */
+export type ExecutionEnd = {
   /** O modelo que respondeu, ou o configurado quando não houve resposta. */
   model: string;
   /** `null` quando o provedor não informou o uso: desconhecido, não zero. */
   usage: TokenUsage | null;
   /** `null` quando desconhecido (sem uso ou modelo fora da tabela de preços). */
   costUsd: number | null;
-  finishedAt: Date;
 } & (
   | { outcome: Extract<FinishedOutcome, 'succeeded'> }
   | { outcome: Extract<FinishedOutcome, 'failed'>; reason: FailureReason }
 );
+
+export type CloseExecution = ExecutionEnd & { finishedAt: Date };
 
 export interface ExecutionLog {
   /** Grava a linha `running` e devolve o id opaco dela (o `runId` da resposta). */
