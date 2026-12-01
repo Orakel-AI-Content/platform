@@ -269,6 +269,21 @@ else
 fi
 teardown
 
+# Migrações do motor (generator-migrate) já instaladas: conferidas com o próprio check-env, na
+# fase a e fora da janela, como o backoffice-migrate (one-shot, sai por desenho).
+install
+FAKE_SERVICES="postgres backoffice-migrate backoffice-web backoffice-worker generator generator-migrate cloudflared"
+if ! run; then
+  fail "migrações do motor: falhou: $(cat "$work/err")"
+elif [ "$(grep -o 'run --rm --no-deps --no-TTY .*check-env.*' "$FAKE_LOG" | tail -n 2 | sed 's/.* --no-TTY //')" != "$(printf '%s node src/bin/check-env.ts %s\n' generator generator generator-migrate generator-migrate)" ]; then
+  fail "migrações do motor: conferência errada: $(cat "$FAKE_LOG")"
+elif ! grep -q -- "--file $release/compose.yaml --profile production up --detach --wait --wait-timeout 80 .*generator-migrate" "$FAKE_LOG"; then
+  fail "migrações do motor: não subiu na fase a: $(cat "$FAKE_LOG")"
+else
+  ok "migrações do motor: conferidas, na fase a e fora da janela"
+fi
+teardown
+
 # Motor ainda não instalado (antes da primeira subida, seção 16 do runbook): fora da conferência
 # e do up, como qualquer serviço que a instalação não criou.
 install
