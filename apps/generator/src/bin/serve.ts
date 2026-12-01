@@ -1,11 +1,13 @@
 // Entrypoint do motor: node src/bin/serve.ts. Única borda com process: valida o ambiente,
 // sobe o servidor e encerra limpo no SIGTERM/SIGINT (o docker stop manda SIGTERM).
 //
-// Ambiente inválido: sai com 1 e uma linha no log que cita a variável, nunca o valor.
+// Ambiente inválido (inclusive LLM_API_KEY ausente fora de fixture): sai com 1 e uma linha no
+// log que cita a variável, nunca o valor. O modelo do LLM é resolvido aqui, uma vez.
 // Encerramento: server.close() para de aceitar conexões e espera as respostas em andamento.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';
 import { EnvError, parseEnv } from '../env.ts';
+import { resolveModel } from '../llm/model.ts';
 import { createGeneratorServer } from '../server.ts';
 
 interface SignalSource {
@@ -17,7 +19,7 @@ export function createLogger(): Logger {
     name: 'generator',
     level: process.env.LOG_LEVEL ?? 'info',
     base: { service: 'generator' },
-    redact: ['authorization', '*.authorization', 'token', '*.token'],
+    redact: ['authorization', '*.authorization', 'token', '*.token', 'apiKey', '*.apiKey'],
   });
 }
 
@@ -48,13 +50,17 @@ export async function serve(
     logger.fatal(error.message);
     return 1;
   }
-  const server = createGeneratorServer(parsed, logger);
+  const model = resolveModel(parsed.LLM_MODEL, parsed.LLM_API_KEY);
+  const server = createGeneratorServer(parsed, model, logger);
   const closed = closeOnSignal(server, logger);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(parsed.GENERATOR_PORT, resolve);
   });
-  logger.info({ port: parsed.GENERATOR_PORT, version: parsed.GENERATOR_VERSION }, 'motor no ar');
+  logger.info(
+    { port: parsed.GENERATOR_PORT, version: parsed.GENERATOR_VERSION, model: model.id },
+    'motor no ar',
+  );
   await closed;
   logger.info('motor encerrado');
   return 0;
