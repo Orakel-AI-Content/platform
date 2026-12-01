@@ -358,6 +358,68 @@ export function getZoneCheckEnv(): ZoneCheckEnv {
   return parseZoneCheckEnv(process.env);
 }
 
+const slug = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]*$/i, 'Use o slug do Sentry (letras, números, - e _)');
+const httpsUrl = z.url({ protocol: /^https$/ });
+
+/**
+ * Só o backoffice-worker (platform#993): avisar no Slack problema novo ou que voltou no Sentry.
+ * Fora do `EnvSchema` para o web nunca receber o token nem o webhook. Todas opcionais: com
+ * qualquer uma das quatro primeiras vazia, o aviso fica desligado (`parseSentryAlertEnv`).
+ * `SENTRY_API_URL` é o host da região da conta (`https://de.sentry.io` na UE).
+ */
+export const SentryAlertEnvSchema = z.object({
+  SENTRY_API_TOKEN: optional(token),
+  SENTRY_ORG: optional(slug),
+  SENTRY_PROJECT: optional(slug),
+  SLACK_WEBHOOK_URL: optional(httpsUrl),
+  SENTRY_API_URL: optional(httpsUrl),
+});
+
+export const DEFAULT_SENTRY_API_URL = 'https://sentry.io';
+
+export type SentryAlertConfig = {
+  apiUrl: string;
+  token: string;
+  org: string;
+  project: string;
+  webhookUrl: string;
+};
+
+/** Configuração do aviso, ou `undefined` (desligado) quando falta alguma variável. */
+export function parseSentryAlertEnv(
+  source: Record<string, string | undefined>,
+): SentryAlertConfig | undefined {
+  const parsed = SentryAlertEnvSchema.safeParse(source);
+  if (!parsed.success) {
+    // Só o caminho e a mensagem do schema: nunca o valor (o token ou o webhook).
+    const lines = parsed.error.issues.map((issue) => `- ${issue.path.join('.')}: ${issue.message}`);
+    throw new Error(`Variáveis do aviso de erros no Slack inválidas:\n${lines.join('\n')}`);
+  }
+  const env = parsed.data;
+  if (
+    env.SENTRY_API_TOKEN === undefined ||
+    env.SENTRY_ORG === undefined ||
+    env.SENTRY_PROJECT === undefined ||
+    env.SLACK_WEBHOOK_URL === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    apiUrl: env.SENTRY_API_URL ?? DEFAULT_SENTRY_API_URL,
+    token: env.SENTRY_API_TOKEN,
+    org: env.SENTRY_ORG,
+    project: env.SENTRY_PROJECT,
+    webhookUrl: env.SLACK_WEBHOOK_URL,
+  };
+}
+
+/** Configuração do aviso de erros no Slack, lida sob demanda (só o worker). */
+export function getSentryAlertConfig(): SentryAlertConfig | undefined {
+  return parseSentryAlertEnv(process.env);
+}
+
 let cached: Env | undefined;
 
 export function getEnv(): Env {

@@ -6,6 +6,7 @@ import {
   parseBuildRunnerEnv,
   parseDatabaseEnv,
   parseEnv,
+  parseSentryAlertEnv,
   parseZoneCheckEnv,
 } from './env.ts';
 
@@ -434,6 +435,52 @@ describe('parseZoneCheckEnv (workspace#85)', () => {
   });
 
   it('o ambiente do app não exige nenhuma variável da zona', () => {
+    expect(() => parseEnv(valid)).not.toThrow();
+  });
+});
+
+describe('parseSentryAlertEnv (platform#993)', () => {
+  const full = {
+    SENTRY_API_TOKEN: 's'.repeat(64),
+    SENTRY_ORG: 'orakel',
+    SENTRY_PROJECT: 'backoffice',
+    SLACK_WEBHOOK_URL: 'https://hooks.slack.com/services/T0/B0/x',
+  };
+
+  it('com as quatro variáveis liga o aviso, no host padrão ou no da região', () => {
+    expect(parseSentryAlertEnv(full)).toEqual({
+      apiUrl: 'https://sentry.io',
+      token: full.SENTRY_API_TOKEN,
+      org: 'orakel',
+      project: 'backoffice',
+      webhookUrl: full.SLACK_WEBHOOK_URL,
+    });
+    expect(parseSentryAlertEnv({ ...full, SENTRY_API_URL: 'https://de.sentry.io' })).toMatchObject({
+      apiUrl: 'https://de.sentry.io',
+    });
+  });
+
+  it.each(Object.keys(full))('com %s vazia, o aviso fica desligado', (name) => {
+    expect(parseSentryAlertEnv({ ...full, [name]: '' })).toBeUndefined();
+  });
+
+  it('sem nenhuma variável, desligado e sem erro (o worker sobe)', () => {
+    expect(parseSentryAlertEnv({})).toBeUndefined();
+  });
+
+  it('valor inválido falha sem repetir o valor', () => {
+    const webhook = 'http://hooks.slack.com/services/segredo';
+    expect(() => parseSentryAlertEnv({ ...full, SLACK_WEBHOOK_URL: webhook })).toThrow(
+      /SLACK_WEBHOOK_URL/,
+    );
+    try {
+      parseSentryAlertEnv({ ...full, SLACK_WEBHOOK_URL: webhook });
+    } catch (error) {
+      expect(String(error)).not.toContain('segredo');
+    }
+  });
+
+  it('o ambiente do app não exige nenhuma variável do aviso', () => {
     expect(() => parseEnv(valid)).not.toThrow();
   });
 });
