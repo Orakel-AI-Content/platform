@@ -4,9 +4,7 @@ O Backoffice usa o template **Ecme** (`Orakel-AI-Content/design-reference`, ADR 
 design system. **Toda tela nova ou alterada parte deste guia e do template Ecme:** ache no
 template a peça equivalente e porte-a pelas regras de porte de `docs/migration/ecme.md`
 (origem anotada no topo do arquivo, `'use client'`, `next/link`, sem `window` no render). Aquele
-documento é o registro do porte; o padrão vigente é este. Até o go-live, polimento de UI e
-portes novos estão congelados: tela nova reaproveita os componentes já portados (ADR 0029 da
-raiz).
+documento é o registro do porte; o padrão vigente é este.
 
 Os temas dos sites são do `@orakel/tokens`; este guia é só da ferramenta interna. Meta de
 acessibilidade: `docs/design/accessibility.md` da raiz (WCAG 2.2 AA).

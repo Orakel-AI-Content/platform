@@ -4,10 +4,6 @@ Registro do porte do Backoffice para o template Ecme (decisão: ADR 0016): onde 
 o que foi avaliado, mapeado e decidido, e as regras de porte de uma peça nova. O padrão vigente de
 toda tela é `docs/design/design-system.md`.
 
-> **Portes congelados até o go-live (ADR 0029 da raiz).** Nenhuma peça nova do Ecme é portada e
-> não há polimento de UI; tela nova reaproveita os componentes já portados. As regras de porte
-> abaixo ficam como registro e voltam a valer depois do go-live.
-
 ## Onde está o template
 
 - Repositório: `Orakel-AI-Content/design-reference`, Ecme **v1.3.10** com a **stack modernizada**
