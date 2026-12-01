@@ -3,20 +3,24 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { EnvSchema } from '../env.ts';
+import { DatabaseEnvSchema, EnvSchema } from '../env.ts';
 import { checkEnv, EXIT_INVALID, EXIT_OK, EXIT_USAGE, SERVICE_SCHEMAS } from './check-env.ts';
 
 // Ambiente de produção: modelo real, chave e credencial do Backoffice.
 const generator = {
   GENERATOR_VERSION: 'abc123',
   GENERATOR_SERVICE_TOKEN: 's'.repeat(32),
+  DATABASE_URL: 'postgres://orakel:senha-do-banco@postgres:5432/orakel',
   LLM_MODEL: 'anthropic:claude-haiku-5-5',
   LLM_API_KEY: 'sk-ant-chave-do-motor-de-teste',
 };
 
 describe('checkEnv: ambiente do motor com o schema do boot', () => {
   it('o motor aplica o schema do próprio boot', () => {
-    expect(SERVICE_SCHEMAS).toEqual({ generator: [EnvSchema] });
+    expect(SERVICE_SCHEMAS).toEqual({
+      'generator-migrate': [DatabaseEnvSchema],
+      generator: [EnvSchema],
+    });
   });
 
   it('ambiente completo passa', () => {
@@ -41,6 +45,24 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
   });
 
   // O vazio é o que o compose repassa para uma variável não definida.
+  it.each(['generator', 'generator-migrate'])(
+    '%s: DATABASE_URL ausente ou vazia é nomeada',
+    (service) => {
+      for (const url of [undefined, '']) {
+        expect(checkEnv(service, { ...generator, DATABASE_URL: url })).toEqual({
+          kind: 'invalid',
+          lines: [expect.stringMatching(/^- DATABASE_URL: /)],
+        });
+      }
+    },
+  );
+
+  it('generator-migrate só exige a DATABASE_URL', () => {
+    expect(checkEnv('generator-migrate', { DATABASE_URL: generator.DATABASE_URL })).toEqual({
+      kind: 'ok',
+    });
+  });
+
   it('fora de fixture, a chave vazia conta como ausente', () => {
     expect(linesOf({ ...generator, LLM_API_KEY: '' })).toMatch(/^- LLM_API_KEY: /);
   });
@@ -101,6 +123,13 @@ describe('check-env.ts como entrypoint', () => {
     expect(output).toMatch(/GENERATOR_SERVICE_TOKEN/);
     expect(output).not.toContain(secret);
     expect(output).not.toContain(generator.LLM_API_KEY);
+  });
+
+  it('sem DATABASE_URL, generator-migrate sai com 1 e nomeia só a variável', () => {
+    const { status, output } = run(['generator-migrate'], { DATABASE_URL: 'senha-do-banco' });
+    expect(status).toBe(EXIT_INVALID);
+    expect(output).toMatch(/DATABASE_URL/);
+    expect(output).not.toContain('senha-do-banco');
   });
 
   it('sai com 2 com serviço desconhecido ou sem serviço', () => {

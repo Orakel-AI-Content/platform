@@ -9,6 +9,8 @@ import { closeOnSignal } from './serve.ts';
 
 const ENTRY = new URL('./serve.ts', import.meta.url).pathname;
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
+// O servidor ainda não abre conexão: a URL só precisa ser válida.
+const DATABASE_URL = 'postgres://orakel:senha-do-banco@127.0.0.1:1/orakel';
 const silent = pino({ level: 'silent' });
 
 async function freePort(): Promise<number> {
@@ -46,6 +48,7 @@ describe('node src/bin/serve.ts', () => {
       GENERATOR_PORT: String(port),
       GENERATOR_VERSION: '9.9.9',
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      DATABASE_URL,
       LLM_MODEL: 'fixture',
     });
     await motor.ready();
@@ -68,6 +71,12 @@ describe('node src/bin/serve.ts', () => {
     const semToken = start({});
     expect(await semToken.exited).not.toBe(0);
     expect(semToken.output()).toContain('GENERATOR_SERVICE_TOKEN');
+  });
+
+  it('sem DATABASE_URL não sobe e cita o nome', async () => {
+    const motor = start({ GENERATOR_SERVICE_TOKEN: TOKEN, LLM_MODEL: 'fixture' });
+    expect(await motor.exited).not.toBe(0);
+    expect(motor.output()).toContain('DATABASE_URL');
   });
 
   it('fora de fixture, sem LLM_API_KEY não sobe', async () => {

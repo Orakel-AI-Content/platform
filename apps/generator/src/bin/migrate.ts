@@ -2,8 +2,9 @@
 // o que falta de drizzle/ e sai; rodar de novo não muda nada. Tabelas e controle das migrações
 // (generator.__drizzle_migrations) no schema `generator`, nunca no do Backoffice (ADR 0034).
 //
-// DATABASE_URL é lida só aqui e nos testes de contrato: o servidor (serve.ts) ainda não usa o
-// banco. Sai com 1 e uma linha no log quando falta a variável ou a migração falha, sem a URL.
+// Valida só a DATABASE_URL (DatabaseEnvSchema, o mesmo do check-env generator-migrate). Sai com 1
+// e uma linha no log quando falta a variável ou a migração falha, sem a URL. Em produção roda
+// no serviço generator-migrate, antes do generator subir.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +12,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type { Logger } from 'pino';
 
 import { createDb, createPool, type Db } from '../db/client.ts';
+import { DatabaseEnvSchema } from '../env.ts';
 import { createLogger } from './serve.ts';
 
 export const MIGRATIONS_FOLDER = path.resolve(
@@ -28,12 +30,16 @@ export async function runMigrate(
   env: NodeJS.ProcessEnv = process.env,
   logger: Logger = createLogger(),
 ): Promise<number> {
-  const url = env.DATABASE_URL;
-  if (url === undefined || url === '') {
-    logger.fatal('DATABASE_URL: obrigatória para migrar o banco do motor');
+  const parsed = DatabaseEnvSchema.safeParse(env);
+  if (!parsed.success) {
+    // Só o caminho e a mensagem: `issue.input` traria a URL, com a senha.
+    const problems = parsed.error.issues.map(
+      (issue) => `${issue.path.join('.')}: ${issue.message}`,
+    );
+    logger.fatal(`Variáveis do motor inválidas — ${problems.join('; ')}`);
     return 1;
   }
-  const pool = createPool(url, logger);
+  const pool = createPool(parsed.data.DATABASE_URL, logger);
   try {
     await migrateGenerator(createDb(pool));
     logger.info('migrações do motor aplicadas');
