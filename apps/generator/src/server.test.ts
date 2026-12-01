@@ -1,8 +1,15 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { ErrorResponseSchema, HealthSchema } from '@orakel/generator-contract';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createGeneratorServer, hasBearer } from './server.ts';
+import {
+  ErrorResponseSchema,
+  HealthSchema,
+  TestCallResponseSchema,
+} from '@orakel/generator-contract';
+import { MockLanguageModelV4 } from 'ai/test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FIXTURE_USAGE, fixtureText } from './llm/fixture.ts';
+import { resolveModel } from './llm/model.ts';
+import { createGeneratorServer, hasBearer, MAX_BODY_BYTES } from './server.ts';
 
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
 
@@ -10,7 +17,10 @@ let server: Server;
 let base: string;
 
 beforeAll(async () => {
-  server = createGeneratorServer({ GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN });
+  server = createGeneratorServer(
+    { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+    resolveModel('fixture'),
+  );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -59,6 +69,92 @@ describe('demais rotas', () => {
     });
     expect(res.status).toBe(404);
     expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('not_found');
+  });
+});
+
+describe('POST /v1/test-call', () => {
+  /** O fetch real, guardado antes de a rede do processo ser bloqueada. */
+  const realFetch = globalThis.fetch;
+  const call = (body: string, authorization = `Bearer ${TOKEN}`) =>
+    realFetch(`${base}/v1/test-call`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body,
+    });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('em fixture, responde 200 no formato do contrato sem chamada de rede do motor', async () => {
+    const blocked = vi.fn(() => Promise.reject(new Error('rede bloqueada no teste')));
+    vi.stubGlobal('fetch', blocked);
+
+    const res = await call(JSON.stringify({ prompt: 'diga oi' }));
+
+    expect(res.status).toBe(200);
+    expect(TestCallResponseSchema.parse(await res.json())).toEqual({
+      text: fixtureText('diga oi'),
+      model: 'fixture',
+      usage: FIXTURE_USAGE,
+    });
+    expect(blocked).not.toHaveBeenCalled();
+  });
+
+  it('sem credencial, responde 401 sem chamar o modelo', async () => {
+    const res = await call(JSON.stringify({ prompt: 'oi' }), 'Bearer errado');
+    expect(res.status).toBe(401);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('unauthorized');
+  });
+
+  it.each([
+    ['JSON inválido', '{prompt'],
+    ['fora do schema', JSON.stringify({ texto: 'oi' })],
+    ['prompt vazio', JSON.stringify({ prompt: '' })],
+    ['corpo grande demais', JSON.stringify({ prompt: 'x'.repeat(MAX_BODY_BYTES) })],
+  ])('com %s, responde 400 bad_request', async (_, body) => {
+    const res = await call(body);
+    expect(res.status).toBe(400);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('bad_request');
+  });
+
+  it('com GET, responde 404', async () => {
+    const res = await realFetch(`${base}/v1/test-call`, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('POST /v1/test-call com o provedor sem responder', () => {
+  it('responde 503 provider_unavailable antes dos 4 s do cliente', async () => {
+    const hanging = new MockLanguageModelV4({
+      doGenerate: ({ abortSignal }) =>
+        new Promise<never>((_, reject) => {
+          abortSignal?.addEventListener('abort', () => reject(abortSignal.reason as Error));
+        }),
+    });
+    const slow = createGeneratorServer(
+      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      { id: 'anthropic:claude-haiku-5-5', provider: 'anthropic', languageModel: hanging },
+    );
+    await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+    const started = Date.now();
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${(slow.address() as AddressInfo).port}/v1/test-call`,
+        {
+          method: 'POST',
+          headers: { authorization: `Bearer ${TOKEN}` },
+          body: JSON.stringify({ prompt: 'oi' }),
+        },
+      );
+      expect(res.status).toBe(503);
+      expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('provider_unavailable');
+      expect(Date.now() - started).toBeLessThan(4000);
+    } finally {
+      await new Promise((resolve) => slow.close(resolve));
+    }
   });
 });
 
