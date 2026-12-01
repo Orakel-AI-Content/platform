@@ -150,6 +150,7 @@ o diff mostra só o que o modelo mudou. A chave não vai para o resultado nem pa
 
 Cada passo passa pelo mesmo `runRecipe` da rota, em processo, sem HTTP, token nem banco: avalia
 exatamente o pedido e a validação que o motor serve, e não registra execução.
+
 ## Consultas de execuções e de custo
 
 O Backoffice nunca lê `generator.executions`: pede ao motor (`src/routes/runs.ts`). Caminho e
