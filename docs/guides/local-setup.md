@@ -45,9 +45,12 @@ existe não é importado de novo, mas as imagens que faltam no bucket são grava
 para recriar o site, remova-o do banco (ou `pnpm local:reset`) e rode o seed de novo.
 
 Já tinha um `.env.local`? Compare com o `.env.example` e acrescente as variáveis novas
-(backoffice, Access local e o bloco "Ambiente local"); o compose avisa qual falta. Apague ou
-comente `BLOG_PREVIEW_UPSTREAM`: sem ela, `preview.orakel.localhost` vai para a prévia que o
-`build-runner` sobe (apelido `blog-preview`). No Linux, o `compose.sh` usa o gid do dono de
+(backoffice, Access local e o bloco "Ambiente local"). Antes de chamar o Docker, o `compose.sh`
+confere as obrigatórias do compose (`${VAR:?…}`, inclusive as do `cloudflared` de produção,
+que o Compose interpola mesmo com o perfil desligado): se alguma do `.env.example` faltar no
+arquivo, ele lista os nomes — nunca os valores — e sai; copie essas linhas do `.env.example`.
+Apague ou comente `BLOG_PREVIEW_UPSTREAM`: sem ela, `preview.orakel.localhost` vai para a
+prévia que o `build-runner` sobe (apelido `blog-preview`). No Linux, o `compose.sh` usa o gid do dono de
 `/var/run/docker.sock` como `DOCKER_SOCKET_GID` (o `0` do `.env.example` é o do Docker
 Desktop); outro valor só pelo shell.
 
