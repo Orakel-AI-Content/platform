@@ -2,11 +2,14 @@
 // sobe o servidor e encerra limpo no SIGTERM/SIGINT (o docker stop manda SIGTERM).
 //
 // Ambiente inválido (inclusive LLM_API_KEY ausente fora de fixture, ou DATABASE_URL ausente):
-// sai com 1 e uma linha no log que cita a variável, nunca o valor. A DATABASE_URL já é exigida,
-// mas o servidor ainda não abre conexão; as migrações rodam antes, no generator-migrate. O modelo do LLM é resolvido aqui, uma vez.
-// Encerramento: server.close() para de aceitar conexões e espera as respostas em andamento.
+// sai com 1 e uma linha no log que cita a variável, nunca o valor. O pool do banco abre aqui e
+// só conecta na primeira consulta (o boot não espera o Postgres); as migrações rodam antes, no
+// generator-migrate. O modelo do LLM é resolvido aqui, uma vez.
+// Encerramento: server.close() para de aceitar conexões e espera as respostas em andamento;
+// depois o pool fecha.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';
+import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
 import { resolveModel } from '../llm/model.ts';
 import { createGeneratorServer } from '../server.ts';
@@ -52,7 +55,8 @@ export async function serve(
     return 1;
   }
   const model = resolveModel(parsed.LLM_MODEL, parsed.LLM_API_KEY);
-  const server = createGeneratorServer(parsed, model, logger);
+  const pool = createPool(parsed.DATABASE_URL, logger);
+  const server = createGeneratorServer(parsed, model, createDb(pool), logger);
   const closed = closeOnSignal(server, logger);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -63,6 +67,7 @@ export async function serve(
     'motor no ar',
   );
   await closed;
+  await pool.end();
   logger.info('motor encerrado');
   return 0;
 }
