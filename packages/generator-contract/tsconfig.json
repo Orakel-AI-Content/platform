@@ -1,0 +1,8 @@
+{
+  "extends": "@orakel/tsconfig/library.json",
+  "compilerOptions": {
+    // Lido no Node 24: o motor (apps/generator) e o Backoffice.
+    "types": ["node"]
+  },
+  "include": ["src", "*.ts"]
+}
