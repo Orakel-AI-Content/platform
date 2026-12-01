@@ -6,7 +6,8 @@
 //   POST /v1/test-call   chamada de teste ao LLM (routes/test-call.ts)
 //   POST /v1/run-recipe  executar receita, geração e ajuste (routes/run-recipe.ts)
 //
-// O modelo do LLM chega resolvido do boot (llm/model.ts), e os testes injetam o fixture.
+// Os modelos do LLM chegam resolvidos do boot (llm/model.ts): a chamada de teste usa o padrão
+// e "executar receita", o da receita. Os testes injetam o fixture.
 // Toda resposta segue o @orakel/generator-contract, inclusive as de erro.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -19,7 +20,7 @@ import {
 } from '@orakel/generator-contract';
 import type { Logger } from 'pino';
 import type { Env } from './env.ts';
-import type { ResolvedModel } from './llm/model.ts';
+import type { ModelSet } from './llm/model.ts';
 import {
   RUN_MAX_BODY_BYTES,
   RUN_RECIPE_PATH,
@@ -125,10 +126,10 @@ async function readBody(
   }
 }
 
-type Context = { env: ServerEnv; model: ResolvedModel; logger: Logger | undefined };
+type Context = { env: ServerEnv; models: ModelSet; logger: Logger | undefined };
 
 async function route(
-  { env, model, logger }: Context,
+  { env, models, logger }: Context,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
@@ -149,7 +150,7 @@ async function route(
   if (pathname === TEST_CALL_PATH && req.method === 'POST') {
     const body = await readBody(req, res, MAX_BODY_BYTES);
     if (body === NO_BODY) return;
-    const result = await testCall(model, body, { logger });
+    const result = await testCall(models.default, body, { logger });
     if (result.ok) sendJson(res, 200, result.value);
     else sendError(res, result.code, result.message);
     return;
@@ -157,7 +158,7 @@ async function route(
   if (pathname === RUN_RECIPE_PATH && req.method === 'POST') {
     const body = await readBody(req, res, RUN_MAX_BODY_BYTES);
     if (body === NO_BODY) return;
-    const result = await runRecipe(model, body, { logger });
+    const result = await runRecipe(models, body, { logger });
     if (result.ok) sendJson(res, 200, result.value);
     else sendRunRecipeError(res, result);
     return;
@@ -165,13 +166,9 @@ async function route(
   sendError(res, 'not_found', 'Rota inexistente');
 }
 
-export function createGeneratorServer(
-  env: ServerEnv,
-  model: ResolvedModel,
-  logger?: Logger,
-): Server {
+export function createGeneratorServer(env: ServerEnv, models: ModelSet, logger?: Logger): Server {
   return createServer((req, res) => {
-    route({ env, model, logger }, req, res).catch((error: unknown) => {
+    route({ env, models, logger }, req, res).catch((error: unknown) => {
       logger?.error({ err: error, method: req.method, url: req.url }, 'falha ao responder');
       if (!res.headersSent) sendError(res, 'internal', 'Erro interno do motor');
       else res.destroy();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveModel } from './model.ts';
+import { resolveModel, resolveModels, singleModel } from './model.ts';
 
 describe('resolveModel', () => {
   it('fixture dispensa a chave', () => {
@@ -21,5 +21,39 @@ describe('resolveModel', () => {
 
   it.each(['openai:gpt-x', 'anthropic:', 'anthropic'])('recusa %s', (id) => {
     expect(() => resolveModel(id, 'chave')).toThrow(/não suportado/);
+  });
+});
+
+describe('resolveModels', () => {
+  const HAIKU = 'anthropic:claude-haiku-5-5';
+
+  it('a receita do mapa usa o modelo dela; a que ele não cita, o padrão', () => {
+    const models = resolveModels('fixture', { example: HAIKU }, 'chave-do-provedor');
+    expect(models.default.id).toBe('fixture');
+    expect(models.forRecipe('example').id).toBe(HAIKU);
+    expect(models.forRecipe('outra').id).toBe('fixture');
+  });
+
+  it('sem mapa, toda receita usa o padrão', () => {
+    const models = resolveModels(HAIKU, {}, 'chave-do-provedor');
+    expect(models.forRecipe('example')).toBe(models.default);
+  });
+
+  it('resolve uma vez o modelo repetido', () => {
+    const models = resolveModels(HAIKU, { example: HAIKU }, 'chave-do-provedor');
+    expect(models.forRecipe('example')).toBe(models.default);
+  });
+
+  it('modelo do mapa sem chave falha no boot, não na chamada', () => {
+    expect(() => resolveModels('fixture', { example: HAIKU })).toThrow(/LLM_API_KEY/);
+  });
+});
+
+describe('singleModel', () => {
+  it('devolve o mesmo modelo para qualquer receita', () => {
+    const model = resolveModel('fixture');
+    const models = singleModel(model);
+    expect(models.default).toBe(model);
+    expect(models.forRecipe('example')).toBe(model);
   });
 });

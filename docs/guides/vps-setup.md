@@ -808,6 +808,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `SLACK_WEBHOOK_URL`            | Slack, Incoming Webhook      | —        |
 | `SENTRY_API_URL`               | Vazio, ou `de.sentry.io`     | —        |
 | `HEARTBEAT_BASE_URL`           | Healthchecks.io, ping key    | —        |
+| `LLM_RECIPE_MODELS`            | Vazio, ou JSON (motor)       | —        |
 
 O que cada grupo exige:
 
@@ -840,6 +841,11 @@ O que cada grupo exige:
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
   `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e
   `HEARTBEAT_BASE_URL` vazias desligam os erros e os heartbeats.
+- **`LLM_RECIPE_MODELS` (motor):** vazia, toda receita usa o `LLM_MODEL`. Para dar a uma receita
+  um modelo próprio, use JSON com o id da receita e o modelo, no formato do `LLM_MODEL`:
+  `{"example":"anthropic:claude-haiku-5-5"}`. Receita inexistente ou modelo inválido barra o
+  deploy no `check-env`, que cita só o nome da variável. Modelo fora de `fixture` exige a
+  `GENERATOR_LLM_API_KEY`.
 - **Sinais no vigia (`HEARTBEAT_BASE_URL`):** além do `backoffice-worker` (a cada 5 minutos), o
   worker confere a cada minuto a página inicial de cada site publicado e, se ela responde 2xx,
   envia o sinal `site-<id do site>` (ex.: `site-exemplo-a`); quem avisa no Slack é o vigia, pela

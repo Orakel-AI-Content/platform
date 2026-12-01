@@ -91,6 +91,29 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     });
   });
 
+  it('com receita inexistente no LLM_RECIPE_MODELS, cita a variável e não o valor', () => {
+    const result = checkEnv('generator', {
+      ...generator,
+      LLM_RECIPE_MODELS: JSON.stringify({ 'receita-sigilosa': 'fixture' }),
+    });
+    expect(result).toEqual({
+      kind: 'invalid',
+      lines: [expect.stringMatching(/^- LLM_RECIPE_MODELS: /)],
+    });
+    expect(JSON.stringify(result)).not.toContain('sigilosa');
+  });
+
+  it('com LLM_MODEL=fixture e uma receita na Anthropic, sem a chave, acusa a chave', () => {
+    expect(
+      checkEnv('generator', {
+        ...generator,
+        LLM_MODEL: 'fixture',
+        LLM_RECIPE_MODELS: JSON.stringify({ example: 'anthropic:claude-haiku-5-5' }),
+        LLM_API_KEY: undefined,
+      }),
+    ).toEqual({ kind: 'invalid', lines: [expect.stringMatching(/^- LLM_API_KEY: /)] });
+  });
+
   it('serviço desconhecido ou ausente', () => {
     expect(checkEnv('backoffice-web', generator)).toEqual({ kind: 'unknown-service' });
     expect(checkEnv(undefined, generator)).toEqual({ kind: 'unknown-service' });

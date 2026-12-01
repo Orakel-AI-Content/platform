@@ -13,6 +13,7 @@ describe('parseEnv', () => {
       GENERATOR_SERVICE_TOKEN: TOKEN,
       DATABASE_URL,
       LLM_MODEL: 'fixture',
+      LLM_RECIPE_MODELS: {},
     });
   });
 
@@ -83,6 +84,61 @@ describe('parseEnv', () => {
     it('recusa provedor desconhecido sem repetir o valor', () => {
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).toThrow(/LLM_MODEL/);
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).not.toThrow(/gpt-x/);
+    });
+  });
+
+  describe('LLM_RECIPE_MODELS', () => {
+    const HAIKU = 'anthropic:claude-haiku-5-5';
+
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, vira mapa vazio', (_, value) => {
+      expect(parseEnv({ ...FIXTURE, LLM_RECIPE_MODELS: value }).LLM_RECIPE_MODELS).toEqual({});
+    });
+
+    it('lê o modelo de cada receita', () => {
+      const env = parseEnv({
+        ...FIXTURE,
+        LLM_RECIPE_MODELS: JSON.stringify({ example: HAIKU }),
+        LLM_API_KEY: 'chave-do-provedor',
+      });
+      expect(env.LLM_RECIPE_MODELS).toEqual({ example: HAIKU });
+    });
+
+    it.each([
+      ['JSON inválido', '{example:', /JSON válido/],
+      ['lista em vez de objeto', '["example"]', /objeto/],
+      ['receita inexistente', JSON.stringify({ 'receita-secreta': 'fixture' }), /fora do registro/],
+      ['modelo inválido', JSON.stringify({ example: 'openai:modelo-secreto' }), /modelo inválido/],
+      ['modelo que não é texto', JSON.stringify({ example: 42 }), /modelo inválido/],
+    ])('%s, barra citando o nome e não o valor', (_, value, reason) => {
+      let message = '';
+      try {
+        parseEnv({ ...FIXTURE, LLM_RECIPE_MODELS: value });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/LLM_RECIPE_MODELS: /);
+      expect(message).toMatch(reason);
+      expect(message).not.toMatch(/secret/);
+    });
+
+    it('com LLM_MODEL=fixture e uma receita na Anthropic, exige a chave', () => {
+      const env = { ...FIXTURE, LLM_RECIPE_MODELS: JSON.stringify({ example: HAIKU }) };
+      expect(() => parseEnv(env)).toThrow(/LLM_API_KEY/);
+    });
+
+    it('com tudo em fixture, dispensa a chave', () => {
+      const env = parseEnv({
+        ...FIXTURE,
+        LLM_RECIPE_MODELS: JSON.stringify({ example: 'fixture' }),
+      });
+      expect(env.LLM_API_KEY).toBeUndefined();
+    });
+
+    it('inválida, não acusa a chave pela regra cruzada', () => {
+      expect(() => parseEnv({ ...FIXTURE, LLM_RECIPE_MODELS: '{' })).not.toThrow(/LLM_API_KEY/);
     });
   });
 });

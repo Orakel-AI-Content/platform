@@ -3,12 +3,13 @@
 //
 // Ambiente inválido (inclusive LLM_API_KEY ausente fora de fixture, ou DATABASE_URL ausente):
 // sai com 1 e uma linha no log que cita a variável, nunca o valor. A DATABASE_URL já é exigida,
-// mas o servidor ainda não abre conexão; as migrações rodam antes, no generator-migrate. O modelo do LLM é resolvido aqui, uma vez.
+// mas o servidor ainda não abre conexão; as migrações rodam antes, no generator-migrate. Os
+// modelos do LLM (o padrão e o de cada receita) são resolvidos aqui, uma vez.
 // Encerramento: server.close() para de aceitar conexões e espera as respostas em andamento.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';
 import { EnvError, parseEnv } from '../env.ts';
-import { resolveModel } from '../llm/model.ts';
+import { resolveModels } from '../llm/model.ts';
 import { createGeneratorServer } from '../server.ts';
 
 interface SignalSource {
@@ -51,15 +52,20 @@ export async function serve(
     logger.fatal(error.message);
     return 1;
   }
-  const model = resolveModel(parsed.LLM_MODEL, parsed.LLM_API_KEY);
-  const server = createGeneratorServer(parsed, model, logger);
+  const models = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, parsed.LLM_API_KEY);
+  const server = createGeneratorServer(parsed, models, logger);
   const closed = closeOnSignal(server, logger);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(parsed.GENERATOR_PORT, resolve);
   });
   logger.info(
-    { port: parsed.GENERATOR_PORT, version: parsed.GENERATOR_VERSION, model: model.id },
+    {
+      port: parsed.GENERATOR_PORT,
+      version: parsed.GENERATOR_VERSION,
+      model: models.default.id,
+      recipeModels: parsed.LLM_RECIPE_MODELS,
+    },
     'motor no ar',
   );
   await closed;

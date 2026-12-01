@@ -1,7 +1,8 @@
 // Executar receita (workspace#184, R1 a R4): valida o pedido pelo contrato, resolve a receita,
 // barra seção exigida ausente antes de chamar o LLM e pede a saída no formato da receita (saída
 // estruturada do generateText). Devolve a saída com a receita e a versão que a produziram, o
-// modelo e o uso.
+// modelo e o uso. O modelo é o da receita (LLM_RECIPE_MODELS), ou o padrão (LLM_MODEL) quando
+// o mapa não a cita.
 //
 // Dois modos na mesma rota. Geração: a saída da receita, com resumo vazio. Ajuste por
 // comentário: recebe a proposta aberta, o comentário e o resumo dos ajustes anteriores, e pede
@@ -22,7 +23,7 @@ import {
 import { APICallError, generateText, NoObjectGeneratedError, Output } from 'ai';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
-import type { ResolvedModel } from '../llm/model.ts';
+import type { ModelSet, ResolvedModel } from '../llm/model.ts';
 import { buildAdjustPrompt, buildRecipePrompt, type RecipePrompt } from '../recipes/prompt.ts';
 import { adjustOutputSchema, missingSections, outputName } from '../recipes/recipe.ts';
 import { getRecipe } from '../recipes/registry.ts';
@@ -132,7 +133,7 @@ async function generate<Output>(
 }
 
 export async function runRecipe(
-  model: ResolvedModel,
+  models: ModelSet,
   body: unknown,
   { timeoutMs = RUN_PROVIDER_TIMEOUT_MS, logger }: RunRecipeOptions = {},
 ): Promise<RunRecipeResult> {
@@ -151,6 +152,7 @@ export async function runRecipe(
     return { ok: false, code: 'bad_request', message: `Receita desconhecida: ${found.recipeId}` };
   }
   const { recipe } = found;
+  const model = models.forRecipe(recipe.id);
 
   // O contrato aceita a proposta como `unknown`; quem sabe o formato dela é a receita.
   if (data.mode === 'adjust' && !recipe.outputSchema.safeParse(data.currentOutput).success) {

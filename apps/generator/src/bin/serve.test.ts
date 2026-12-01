@@ -79,6 +79,52 @@ describe('node src/bin/serve.ts', () => {
     expect(motor.output()).toContain('DATABASE_URL');
   });
 
+  it('loga o modelo padrão e o de cada receita ao subir', async () => {
+    const motor = start({
+      GENERATOR_PORT: String(await freePort()),
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      DATABASE_URL,
+      LLM_MODEL: 'fixture',
+      LLM_RECIPE_MODELS: JSON.stringify({ example: 'fixture' }),
+    });
+    await motor.ready();
+    const line = motor
+      .output()
+      .split('\n')
+      .find((entry) => entry.includes('motor no ar'));
+    expect(JSON.parse(line ?? '{}')).toMatchObject({
+      model: 'fixture',
+      recipeModels: { example: 'fixture' },
+    });
+    motor.child.kill('SIGTERM');
+    expect(await motor.exited).toBe(0);
+  });
+
+  it('com LLM_RECIPE_MODELS inválida, não sobe e cita o nome, nunca o valor', async () => {
+    const motor = start({
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      DATABASE_URL,
+      LLM_MODEL: 'fixture',
+      LLM_RECIPE_MODELS: JSON.stringify({ 'receita-sigilosa': 'fixture' }),
+    });
+    expect(await motor.exited).not.toBe(0);
+    expect(motor.output()).toContain('LLM_RECIPE_MODELS');
+    expect(motor.output()).not.toContain('sigilosa');
+    expect(motor.output()).not.toContain('motor no ar');
+  });
+
+  it('com LLM_MODEL=fixture e uma receita na Anthropic, sem LLM_API_KEY não sobe', async () => {
+    const motor = start({
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      DATABASE_URL,
+      LLM_MODEL: 'fixture',
+      LLM_RECIPE_MODELS: JSON.stringify({ example: 'anthropic:claude-haiku-5-5' }),
+    });
+    expect(await motor.exited).not.toBe(0);
+    expect(motor.output()).toContain('LLM_API_KEY');
+    expect(motor.output()).not.toContain('motor no ar');
+  });
+
   it('fora de fixture, sem LLM_API_KEY não sobe', async () => {
     const motor = start({
       GENERATOR_SERVICE_TOKEN: TOKEN,
