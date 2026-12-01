@@ -803,6 +803,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `SENTRY_PROJECT`               | `backoffice`                | —        |
 | `SLACK_WEBHOOK_URL`            | Slack, Incoming Webhook     | —        |
 | `SENTRY_API_URL`               | Vazio, ou `de.sentry.io`    | —        |
+| `HEARTBEAT_BASE_URL`           | Healthchecks.io, ping key   | —        |
 
 O que cada grupo exige:
 
@@ -825,8 +826,14 @@ O que cada grupo exige:
   `SENTRY_API_URL` fica vazio na região dos EUA e vale `https://de.sentry.io` na UE.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
-  `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e
-  `HEARTBEAT_BASE_URL` vazias desligam os erros e os heartbeats.
+  `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` vazia desliga os erros.
+- **Sinal de vida (`HEARTBEAT_BASE_URL`):** o endereço do projeto no Healthchecks.io, no
+  formato `https://hc-ping.com/<ping key>`, sem o nome do sinal no fim: o processo acrescenta
+  `/<nome>` a cada envio. O sinal `backoffice-worker` está configurado lá com período de 5
+  minutos e tolerância de 9; sem envio nesse prazo, o Healthchecks.io avisa. Vazia desliga o
+  envio, sem barrar o deploy. Em produção, só o `backoffice-worker` envia sinal: o agregador de
+  audiência (`aggregate-audience`) só envia quando as `AE_SQL_*` existem, e o `build-runner` não
+  envia.
 
 Nenhum desses valores é guardado em outro lugar, nem no gestor de senhas. Perdeu um? Decifre
 com a chave do dono: `sops decrypt infra/vps/production.env`.
