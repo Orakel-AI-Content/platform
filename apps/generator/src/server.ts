@@ -4,11 +4,13 @@
 //   GET /health          público, devolve HealthSchema (o Backoffice e o compose conferem)
 //   o resto              exige Authorization: Bearer <GENERATOR_SERVICE_TOKEN>; sem ele, 401
 //   POST /v1/test-call   chamada de teste ao LLM (routes/test-call.ts)
-//   POST /v1/run-recipe  executar receita, geração e ajuste (routes/run-recipe.ts)
+//   POST /v1/run-recipe  executar receita, geração e ajuste (routes/run-recipe.ts), com a
+//                        execução registrada (executions.ts)
 //   GET /v1/runs/:id, /v1/sites/:siteId/contents/:contentId/runs, /v1/sites/:siteId/cost
 //                        consultas de execuções e de custo (routes/runs.ts)
 //
-// O banco chega como Db já criado (bin/serve.ts abre o pool); nada aqui conecta sozinho.
+// O banco chega como Db já criado (bin/serve.ts abre o pool); nada aqui conecta sozinho. O
+// registro de execuções usa esse mesmo Db, e os testes podem trocá-lo por um em memória.
 // Os modelos do LLM chegam resolvidos do boot (llm/model.ts): a chamada de teste usa o padrão
 // e "executar receita", o da receita. Os testes injetam o fixture.
 // Toda resposta segue o @orakel/generator-contract, inclusive as de erro.
@@ -24,6 +26,7 @@ import {
 import type { Logger } from 'pino';
 import type { Db } from './db/client.ts';
 import type { Env } from './env.ts';
+import { createExecutionLog, type ExecutionLog } from './executions.ts';
 import type { ModelSet } from './llm/model.ts';
 import {
   RUN_MAX_BODY_BYTES,
@@ -131,10 +134,16 @@ async function readBody(
   }
 }
 
-type Context = { env: ServerEnv; models: ModelSet; db: Db; logger: Logger | undefined };
+type Context = {
+  env: ServerEnv;
+  models: ModelSet;
+  db: Db;
+  executions: ExecutionLog;
+  logger: Logger | undefined;
+};
 
 async function route(
-  { env, models, db, logger }: Context,
+  { env, models, db, executions, logger }: Context,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
@@ -163,7 +172,7 @@ async function route(
   if (pathname === RUN_RECIPE_PATH && req.method === 'POST') {
     const body = await readBody(req, res, RUN_MAX_BODY_BYTES);
     if (body === NO_BODY) return;
-    const result = await runRecipe(models, body, { logger });
+    const result = await runRecipe(models, executions, body, { logger });
     if (result.ok) sendJson(res, 200, result.value);
     else sendRunRecipeError(res, result);
     return;
@@ -182,14 +191,20 @@ async function route(
   sendError(res, 'not_found', 'Rota inexistente');
 }
 
+export type ServerOptions = {
+  /** Registro de execuções; por padrão, o do Postgres sobre o mesmo Db. */
+  executions?: ExecutionLog;
+};
+
 export function createGeneratorServer(
   env: ServerEnv,
   models: ModelSet,
   db: Db,
   logger?: Logger,
+  { executions = createExecutionLog(db) }: ServerOptions = {},
 ): Server {
   return createServer((req, res) => {
-    route({ env, models, db, logger }, req, res).catch((error: unknown) => {
+    route({ env, models, db, executions, logger }, req, res).catch((error: unknown) => {
       logger?.error({ err: error, method: req.method, url: req.url }, 'falha ao responder');
       if (!res.headersSent) sendError(res, 'internal', 'Erro interno do motor');
       else res.destroy();

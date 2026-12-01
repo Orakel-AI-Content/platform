@@ -9,6 +9,7 @@ import {
   RunRecipeResponseSchema,
   TestCallResponseSchema,
 } from '@orakel/generator-contract';
+import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb } from './db/client.ts';
@@ -22,6 +23,7 @@ import { resolveModel, singleModel } from './llm/model.ts';
 import pg from 'pg';
 import { exampleRecipe } from './recipes/example.ts';
 import { RUN_MAX_BODY_BYTES } from './routes/run-recipe.ts';
+import { memoryExecutionLog } from './testing/memory-executions.ts';
 import {
   createGeneratorServer,
   hasBearer,
@@ -39,12 +41,16 @@ let base: string;
 // ficam no test:contract (test/contract/runs.contract.test.ts).
 const pool = new pg.Pool({ connectionString: 'postgres://orakel:x@127.0.0.1:1/orakel', max: 1 });
 const db = createDb(pool);
+// O registro de execuções fica em memória; o do Postgres é testado no test:contract.
+const executions = memoryExecutionLog();
 
 beforeAll(async () => {
   server = createGeneratorServer(
     { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
     singleModel(resolveModel('fixture')),
     db,
+    undefined,
+    { executions },
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -255,7 +261,9 @@ describe('POST /v1/run-recipe', () => {
       model: 'fixture',
       usage: FIXTURE_USAGE,
       summary: '',
+      runId: expect.any(String) as string,
     });
+    expect(executions.rows.find((row) => row.id === body.runId)?.close?.outcome).toBe('succeeded');
     expect(exampleRecipe.outputSchema.safeParse(body.output).success).toBe(true);
     expect(blocked).not.toHaveBeenCalled();
   });
@@ -273,6 +281,7 @@ describe('POST /v1/run-recipe', () => {
       model: 'fixture',
       usage: FIXTURE_USAGE,
       summary: FIXTURE_ADJUST_SUMMARY,
+      runId: expect.any(String) as string,
     });
     expect(blocked).not.toHaveBeenCalled();
   });
@@ -334,6 +343,95 @@ describe('POST /v1/run-recipe', () => {
   });
 });
 
+describe('POST /v1/run-recipe e o registro da execução', () => {
+  const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
+  const BODY = JSON.stringify({
+    mode: 'generate',
+    recipeId: EXAMPLE_RECIPE_ID,
+    profile: { theme_audience: 'Receitas veganas.', editorial_style: 'Direto.' },
+    source: { siteId: 'exemplo-a', contentId: 7 },
+  });
+
+  async function withServer(
+    doGenerate: MockLanguageModelV4['doGenerate'],
+    options: Parameters<typeof createGeneratorServer>[4],
+    test: (post: () => Promise<Response>) => Promise<void>,
+  ): Promise<void> {
+    const model = {
+      id: 'anthropic:claude-haiku-5-5',
+      provider: 'anthropic' as const,
+      languageModel: new MockLanguageModelV4({ modelId: 'claude-haiku-5-5', doGenerate }),
+    };
+    const srv = createGeneratorServer(
+      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      singleModel(model),
+      db,
+      undefined,
+      options,
+    );
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/v1/run-recipe`;
+    try {
+      await test(() =>
+        fetch(url, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: BODY }),
+      );
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+  }
+
+  it('com o banco fora do ar, responde 500 internal sem chamar o LLM', async () => {
+    const doGenerate = vi.fn<MockLanguageModelV4['doGenerate']>();
+    // Sem registro injetado: o do Postgres, sobre o pool que aponta para uma porta fechada.
+    await withServer(doGenerate, {}, async (post) => {
+      const res = await post();
+      expect(res.status).toBe(500);
+      expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('internal');
+    });
+    expect(doGenerate).not.toHaveBeenCalled();
+  });
+
+  it('nenhuma coluna do registro tem o token de serviço nem a chave do provedor', async () => {
+    const log = memoryExecutionLog();
+    const answers = [
+      Promise.resolve({
+        content: [{ type: 'text' as const, text: JSON.stringify({ text: 'Apresentação.' }) }],
+        finishReason: { unified: 'stop' as const, raw: undefined },
+        usage: {
+          inputTokens: { total: 30, noCache: 30, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 12, text: 12, reasoning: undefined },
+        },
+        response: { modelId: 'claude-haiku-5-5' },
+        warnings: [],
+      }),
+      Promise.reject(
+        new APICallError({
+          message: `falha com x-api-key ${API_KEY} e Bearer ${TOKEN}`,
+          url: 'https://api.anthropic.com/v1/messages',
+          requestBodyValues: { apiKey: API_KEY },
+          statusCode: 401,
+          responseBody: `{"error":"${API_KEY}"}`,
+          isRetryable: false,
+        }),
+      ),
+    ];
+    answers[1]?.catch(() => undefined);
+    const doGenerate = vi.fn<MockLanguageModelV4['doGenerate']>(
+      () => answers.shift() ?? Promise.reject(new Error('sem resposta')),
+    );
+
+    await withServer(doGenerate, { executions: log }, async (post) => {
+      expect((await post()).status).toBe(200);
+      expect((await post()).status).toBe(503);
+    });
+
+    expect(log.rows.map((row) => row.close?.outcome)).toEqual(['succeeded', 'failed']);
+    const stored = JSON.stringify(log.rows);
+    expect(stored).not.toContain(TOKEN);
+    expect(stored).not.toContain(API_KEY);
+  });
+});
+
 describe('modelo por receita', () => {
   const realFetch = globalThis.fetch;
   const doGenerate = vi.fn(() =>
@@ -365,6 +463,8 @@ describe('modelo por receita', () => {
         forRecipe: (recipeId) => (recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture),
       },
       db,
+      undefined,
+      { executions },
     );
     await new Promise<void>((resolve) => mixed.listen(0, '127.0.0.1', resolve));
     mixedBase = `http://127.0.0.1:${(mixed.address() as AddressInfo).port}`;
