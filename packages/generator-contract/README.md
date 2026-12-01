@@ -18,8 +18,7 @@ const { text, model, usage } = TestCallResponseSchema.parse(body);
 | `TestCallResponseSchema` | motor → Backoffice | `text`, `model` usado e `usage` (`inputTokens`, `outputTokens`) |
 | `ErrorResponseSchema`    | motor → Backoffice | `error.code` (um de `ERROR_CODES`) e `error.message`            |
 
-O uso vem separado por tipo de token para o custo ser calculado depois. Execuções e custo
-entram de forma aditiva.
+O uso vem separado por tipo de token para o custo ser calculado depois.
 
 ## Executar receita
 
@@ -59,5 +58,32 @@ exporta o seu schema de saída aqui, e o motor e o Backoffice validam por ele. O
 tamanho são constantes: `PROFILE_SECTION_MAX_LENGTH`, `EXTRA_INSTRUCTIONS_MAX_LENGTH`,
 `COMMENT_MAX_LENGTH` e `SUMMARY_MAX_LENGTH`. O erro de seção ausente fica fora de `ERROR_CODES`
 para o erro comum seguir sem a lista.
+
+## Execuções e custo
+
+O motor registra cada execução de receita e serve as consultas; o Backoffice nunca lê as
+tabelas do motor. No pedido de "executar receita", `source` diz de qual site e conteúdo é a
+geração (os dois opcionais; conteúdo só dentro do site); a resposta traz `runId` quando a
+execução foi registrada. O custo é em dólares e é `null` quando desconhecido (modelo sem preço
+no motor), nunca 0: o total soma só o custo conhecido e conta à parte as execuções sem ele.
+Execução sem `source` (a tela de exemplo) não entra no total de nenhum site.
+
+```ts
+import { SiteCostSchema } from '@orakel/generator-contract';
+
+const { knownCostUsd, runCount, unknownCostRunCount } = SiteCostSchema.parse(body);
+```
+
+| Schema              | Sentido            | Conteúdo                                                                                                                                               |
+| ------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `RunSourceSchema`   | dentro do pedido   | `siteId` e `contentId` opcional (inteiro positivo, por site)                                                                                           |
+| `RunSchema`         | motor → Backoffice | `id`, `source` (ou `null`), `recipe`, `inputs` (as entradas do pedido, por `mode`), `model`, `usage`, `costUsd`, `durationMs`, `startedAt` e `outcome` |
+| `RunOutcomeSchema`  | dentro da execução | `status: 'succeeded'`, ou `status: 'failed'` com `reason` (obrigatório)                                                                                |
+| `ContentRunsSchema` | motor → Backoffice | `siteId`, `contentId`, `runs` (da mais antiga à mais recente) e os totais                                                                              |
+| `SiteCostSchema`    | motor → Backoffice | `siteId`, `from` e `to` (datas ISO, inclusivas, em UTC) e os totais                                                                                    |
+
+Totais: `knownCostUsd` (soma do custo conhecido), `runCount` (execuções) e
+`unknownCostRunCount` (execuções com custo desconhecido, nunca acima de `runCount`). Numa
+execução com falha, tokens e custo são os gastos até ela.
 
 Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`.

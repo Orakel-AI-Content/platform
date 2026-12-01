@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   COMMENT_MAX_LENGTH,
   CONTRACT_VERSION,
+  ContentRunsSchema,
   ERROR_CODES,
   EXAMPLE_RECIPE_ID,
   ErrorResponseSchema,
@@ -15,6 +16,8 @@ import {
   RunRecipeErrorResponseSchema,
   RunRecipeRequestSchema,
   RunRecipeResponseSchema,
+  RunSchema,
+  SiteCostSchema,
   SUMMARY_MAX_LENGTH,
   TestCallRequestSchema,
   TestCallResponseSchema,
@@ -269,5 +272,166 @@ describe('erro de seção ausente', () => {
 
   it('o erro comum não aceita o código de seção ausente', () => {
     expect(ErrorResponseSchema.safeParse(missing).success).toBe(false);
+  });
+});
+
+describe('origem e id da execução em executar receita', () => {
+  const generate = { mode: 'generate', recipeId: EXAMPLE_RECIPE_ID, profile };
+  const adjust = {
+    ...generate,
+    mode: 'adjust',
+    currentOutput: { text: 'Olá.' },
+    comment: 'Mais curto.',
+    summary: '',
+  };
+
+  it.each([generate, adjust])('aceita site e conteúdo, só site ou nenhum ($mode)', (request) => {
+    for (const source of [{ siteId: 'jardim', contentId: 7 }, { siteId: 'jardim' }, undefined]) {
+      const parsed = RunRecipeRequestSchema.parse({ ...request, source });
+      expect(parsed.source).toEqual(source);
+    }
+  });
+
+  it.each([generate, adjust])('recusa conteúdo sem site ou ids inválidos ($mode)', (request) => {
+    for (const source of [
+      { contentId: 7 },
+      { siteId: '', contentId: 7 },
+      { siteId: 'jardim', contentId: 0 },
+      { siteId: 'jardim', contentId: 1.5 },
+    ]) {
+      expect(RunRecipeRequestSchema.safeParse({ ...request, source }).success).toBe(false);
+    }
+  });
+
+  it('a resposta traz o id da execução, e ainda aceita resposta sem ele', () => {
+    const response = {
+      output: { text: 'Olá.' },
+      recipe: { id: EXAMPLE_RECIPE_ID, version: 1 },
+      model: 'claude-haiku-5-5',
+      usage,
+      summary: '',
+    };
+    expect(RunRecipeResponseSchema.parse({ ...response, runId: 'run-1' }).runId).toBe('run-1');
+    expect(RunRecipeResponseSchema.safeParse(response).success).toBe(true);
+    expect(RunRecipeResponseSchema.safeParse({ ...response, runId: '' }).success).toBe(false);
+  });
+});
+
+const run = {
+  id: 'run-1',
+  source: { siteId: 'jardim', contentId: 7 },
+  recipe: { id: EXAMPLE_RECIPE_ID, version: 1 },
+  inputs: { mode: 'generate', profile, extraInstructions: 'Tom leve.' },
+  model: 'claude-haiku-5-5',
+  usage,
+  costUsd: 0.0003,
+  durationMs: 1840,
+  startedAt: '2026-12-01T12:00:00.000Z',
+  outcome: { status: 'succeeded' },
+};
+
+describe('execução', () => {
+  it('aceita uma execução com sucesso, com origem e custo', () => {
+    expect(RunSchema.safeParse(run).success).toBe(true);
+  });
+
+  it('aceita custo nulo (desconhecido), sem origem e entradas de ajuste', () => {
+    const parsed = RunSchema.parse({
+      ...run,
+      source: null,
+      costUsd: null,
+      inputs: {
+        mode: 'adjust',
+        profile,
+        currentOutput: { text: 'Olá.' },
+        comment: 'Mais curto.',
+        summary: '',
+      },
+    });
+    expect(parsed.costUsd).toBeNull();
+    expect(parsed.source).toBeNull();
+  });
+
+  it.each(['recipe', 'inputs', 'model', 'usage', 'durationMs', 'outcome', 'costUsd'] as const)(
+    'exige %s',
+    (field) => {
+      const incomplete: Record<string, unknown> = { ...run };
+      delete incomplete[field];
+      expect(RunSchema.safeParse(incomplete).success).toBe(false);
+    },
+  );
+
+  it('a falha carrega o motivo, e o sucesso não aceita falha sem ele', () => {
+    const failed = RunSchema.parse({
+      ...run,
+      outcome: { status: 'failed', reason: 'provider_unavailable' },
+    });
+    expect(failed.outcome).toEqual({ status: 'failed', reason: 'provider_unavailable' });
+    expect(RunSchema.safeParse({ ...run, outcome: { status: 'failed' } }).success).toBe(false);
+    expect(RunSchema.safeParse({ ...run, outcome: { status: 'failed', reason: '' } }).success).toBe(
+      false,
+    );
+  });
+
+  it('recusa custo negativo, duração não inteira e data fora do ISO', () => {
+    expect(RunSchema.safeParse({ ...run, costUsd: -0.01 }).success).toBe(false);
+    expect(RunSchema.safeParse({ ...run, durationMs: 1.5 }).success).toBe(false);
+    expect(RunSchema.safeParse({ ...run, startedAt: '01/12/2026' }).success).toBe(false);
+  });
+});
+
+describe('execuções de um conteúdo', () => {
+  const content = {
+    siteId: 'jardim',
+    contentId: 7,
+    runs: [run, { ...run, id: 'run-2', costUsd: null }],
+    knownCostUsd: 0.0003,
+    runCount: 2,
+    unknownCostRunCount: 1,
+  };
+
+  it('aceita as execuções com o custo somado', () => {
+    expect(ContentRunsSchema.safeParse(content).success).toBe(true);
+    expect(
+      ContentRunsSchema.safeParse({
+        ...content,
+        runs: [],
+        knownCostUsd: 0,
+        runCount: 0,
+        unknownCostRunCount: 0,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('recusa contagem diferente da lista ou desconhecidas acima do total', () => {
+    expect(ContentRunsSchema.safeParse({ ...content, runCount: 3 }).success).toBe(false);
+    expect(ContentRunsSchema.safeParse({ ...content, unknownCostRunCount: 3 }).success).toBe(false);
+  });
+});
+
+describe('total de um site no período', () => {
+  const total = {
+    siteId: 'jardim',
+    from: '2026-11-01',
+    to: '2026-11-30',
+    knownCostUsd: 1.25,
+    runCount: 40,
+    unknownCostRunCount: 3,
+  };
+
+  it('traz a soma do custo conhecido, as execuções e as de custo desconhecido', () => {
+    expect(SiteCostSchema.parse(total)).toEqual(total);
+  });
+
+  it.each(['knownCostUsd', 'runCount', 'unknownCostRunCount'] as const)('exige %s', (field) => {
+    const incomplete: Record<string, unknown> = { ...total };
+    delete incomplete[field];
+    expect(SiteCostSchema.safeParse(incomplete).success).toBe(false);
+  });
+
+  it('recusa período invertido, data fora do ISO ou desconhecidas acima do total', () => {
+    expect(SiteCostSchema.safeParse({ ...total, from: '2026-12-01' }).success).toBe(false);
+    expect(SiteCostSchema.safeParse({ ...total, to: '30/11/2026' }).success).toBe(false);
+    expect(SiteCostSchema.safeParse({ ...total, unknownCostRunCount: 41 }).success).toBe(false);
   });
 });
