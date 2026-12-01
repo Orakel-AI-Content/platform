@@ -30,6 +30,11 @@ import { createCheckSiteInfraTask, type CheckSiteInfraTaskDeps } from './tasks/c
 import { createCorrectArticleTask } from './tasks/correct-article.ts';
 import { DEPLOY_PROBE_TASK, deployProbe } from './tasks/deploy-probe.ts';
 import {
+  createErrorTestTask,
+  ERROR_TEST_BUILD_RUNNER_TASK,
+  ERROR_TEST_WORKER_TASK,
+} from './tasks/error-test.ts';
+import {
   createGenerateArticleTask,
   type GenerateArticleTaskDeps,
 } from './tasks/generate-article.ts';
@@ -62,13 +67,15 @@ export type WorkerTaskDeps = MediaVariantsTaskDeps &
   Partial<Omit<AggregateAudienceTaskDeps, 'db'>>;
 
 /**
- * Jobs gerais do backoffice-worker. O agregador entra aqui, com o cron dele (ADR 0009 da raiz), e
- * a sonda do deploy, que prova que este processo pega jobs da fila (workspace#132).
+ * Jobs gerais do backoffice-worker. O agregador entra aqui, com o cron dele (ADR 0009 da raiz),
+ * a sonda do deploy, que prova que este processo pega jobs da fila (workspace#132), e o erro de
+ * teste do comando de diagnóstico (workspace#154).
  */
 export function workerTasks(deps: WorkerTaskDeps): TaskList {
   return {
     heartbeat,
     [DEPLOY_PROBE_TASK]: deployProbe,
+    [ERROR_TEST_WORKER_TASK]: createErrorTestTask('worker'),
     [INGEST_TASK]: createIngestMediaTask(deps),
     [VARIANTS_TASK]: createMediaVariantsTask(deps),
     [REPROCESS_TASK]: createMediaReprocessTask(deps),
@@ -101,7 +108,8 @@ export const WORKER_CRONTAB = [
  * jobs que falam com o Docker, e o run do release.yml, o único que usa a credencial do GitHub
  * (ADR 0022 da raiz), e o plano, o apply e a conferência da infra do site (fila `infra:<site>`,
  * ADR 0027 da raiz), os únicos que recebem os segredos de infra, e a remoção do Worker do site, o
- * primeiro elo da remoção da infra, com o token de deploy (ADR 0028 da raiz); concorrência 2.
+ * primeiro elo da remoção da infra, com o token de deploy (ADR 0028 da raiz), e o erro de teste do
+ * comando de diagnóstico (workspace#154); concorrência 2.
  */
 export function buildRunnerTasks(
   deps: BuildTaskDeps &
@@ -120,6 +128,7 @@ export function buildRunnerTasks(
     [INFRA_APPLY_TASK]: createInfraApplyTask(deps),
     [INFRA_CHECK_TASK]: createInfraCheckTask(deps),
     [INFRA_REMOVE_WORKER_TASK]: createInfraRemoveWorkerTask(deps),
+    [ERROR_TEST_BUILD_RUNNER_TASK]: createErrorTestTask('build-runner'),
   };
 }
 export const BUILD_RUNNER_CONCURRENCY = 2;
