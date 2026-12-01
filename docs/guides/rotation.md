@@ -82,19 +82,20 @@ Ao recriar um token, repita o que o original tinha:
 
 ## Fora dos 300 dias
 
-Vencem em novembro de 2027, cerca de dois meses depois do período pedido. Estão aqui para não
-se perderem: faça junto da 4ª rodada dos itens de 90 dias, **até 2027-11-15**.
+Vencem entre novembro e dezembro de 2027, dois meses ou mais depois do período pedido. Estão
+aqui para não se perderem: faça junto da 4ª rodada dos itens de 90 dias, **até 2027-11-15**.
 
-| Item                                             | Variáveis ou local                                                      | Criado em (aprox.) | Vence (aprox.) | Onde trocar                                                                                         | Seção do `vps-setup.md` |
-| ------------------------------------------------ | ----------------------------------------------------------------------- | ------------------ | -------------- | --------------------------------------------------------------------------------------------------- | ----------------------- |
-| PAT `orakel-vps-ghcr` (leitura do GHCR)          | `docker login` na VPS; não fica no `production.env`                     | 2026-11-23         | 2027-11-23     | GitHub → **Settings** → **Developer settings** → **Tokens (classic)**; depois refaça o login na VPS | 7.1 e 7.2               |
-| PAT `orakel-release` (botão "Gerar nova versão") | `GITHUB_RELEASE_TOKEN`                                                  | 2026-11-25         | 2027-11-25     | GitHub → **Settings** → **Developer settings** → **Fine-grained tokens**                            | 15.6                    |
-| Tokens internos                                  | `EXPORT_BUILD_TOKEN`, `EXPORT_PREVIEW_TOKEN`, `GENERATOR_TOKEN`         | 2026-11-23         | 2027-11-23     | `openssl rand -hex 32`, um para cada                                                                | 9.5                     |
-| Senha do Postgres                                | `POSTGRES_PASSWORD`                                                     | 2026-11-23         | 2027-11-23     | `openssl rand -hex 32`. Troque antes a senha dentro do Postgres, na VPS (`deploy.md`)               | 9.5                     |
-| Chave de deploy `orakel_deploy`                  | Secret do Environment `production` no GitHub e `authorized_keys` da VPS | 2026-11-24         | 2027-11-24     | Par novo na sua máquina; troque o secret e a linha do `authorized_keys`                             | 13.1, 13.3 e 13.4       |
-| OAuth App do GitHub (login do Access)            | Client secret, no Zero Trust da Cloudflare                              | 2026-11-23         | 2027-11-23     | GitHub → OAuth App → **Generate a new client secret**; cole no provedor de login do Zero Trust      | 5.2                     |
-| Senha de root (hPanel) e senha do `orakel`       | hPanel da Hostinger e a VPS                                             | 2026-11-23         | 2027-11-23     | hPanel → VPS → senha de root; na VPS, `passwd` para o `orakel`                                      | 2.5                     |
-| Admin do Easypanel (senha e 2FA)                 | Easypanel                                                               | 2026-11-23         | 2027-11-23     | Easypanel → **Settings** → **Server** → **Users**                                                   | 2.8                     |
+| Item                                             | Variáveis ou local                                                      | Criado em (aprox.) | Vence (aprox.) | Onde trocar                                                                                                                               | Seção do `vps-setup.md` |
+| ------------------------------------------------ | ----------------------------------------------------------------------- | ------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| PAT `orakel-vps-ghcr` (leitura do GHCR)          | `docker login` na VPS; não fica no `production.env`                     | 2026-11-23         | 2027-11-23     | GitHub → **Settings** → **Developer settings** → **Tokens (classic)**; depois refaça o login na VPS                                       | 7.1 e 7.2               |
+| PAT `orakel-release` (botão "Gerar nova versão") | `GITHUB_RELEASE_TOKEN`                                                  | 2026-11-25         | 2027-11-25     | GitHub → **Settings** → **Developer settings** → **Fine-grained tokens**                                                                  | 15.6                    |
+| Tokens internos                                  | `EXPORT_BUILD_TOKEN`, `EXPORT_PREVIEW_TOKEN`, `GENERATOR_TOKEN`         | 2026-11-23         | 2027-11-23     | `openssl rand -hex 32`, um para cada                                                                                                      | 9.5                     |
+| Senha do Postgres                                | `POSTGRES_PASSWORD`                                                     | 2026-11-23         | 2027-11-23     | `openssl rand -hex 32`. Troque antes a senha dentro do Postgres, na VPS (`deploy.md`)                                                     | 9.5                     |
+| Chave de deploy `orakel_deploy`                  | Secret do Environment `production` no GitHub e `authorized_keys` da VPS | 2026-11-24         | 2027-11-24     | Par novo na sua máquina; troque o secret e a linha do `authorized_keys`                                                                   | 13.1, 13.3 e 13.4       |
+| OAuth App do GitHub (login do Access)            | Client secret, no Zero Trust da Cloudflare                              | 2026-11-23         | 2027-11-23     | GitHub → OAuth App → **Generate a new client secret**; cole no provedor de login do Zero Trust                                            | 5.2                     |
+| Senha de root (hPanel) e senha do `orakel`       | hPanel da Hostinger e a VPS                                             | 2026-11-23         | 2027-11-23     | hPanel → VPS → senha de root; na VPS, `passwd` para o `orakel`                                                                            | 2.5                     |
+| Admin do Easypanel (senha e 2FA)                 | Easypanel                                                               | 2026-11-23         | 2027-11-23     | Easypanel → **Settings** → **Server** → **Users**                                                                                         | 2.8                     |
+| Token de leitura do Sentry (aviso no Slack)      | `SENTRY_API_TOKEN`                                                      | 2026-12-01         | 2027-12-01     | Sentry → **Settings** → **Developer Settings** → **Personal Tokens** ou **Organization Tokens**; permissões `event:read` e `project:read` | 9.6                     |
 
 ## Sem data de rotação
 
@@ -103,6 +104,8 @@ Só são trocados numa troca de máquina ou diante de suspeita de vazamento:
 - chave SSH `orakel_vps`;
 - chaves age da VPS e do dono (9.2);
 - `cert.pem` e credencial do Tunnel (seção 4);
+- URL do Incoming Webhook do Slack (`SLACK_WEBHOOK_URL`, 9.6): não expira. Diante de suspeita de
+  vazamento, gere um webhook novo no app do Slack, grave no `production.env` e remova o antigo;
 - **senha do estado do OpenTofu** (`TOFU_STATE_PASSPHRASE`, 15.5): não tem rotação e não pode ser
   recuperada. Sem ela, o estado dos sites não abre.
 
