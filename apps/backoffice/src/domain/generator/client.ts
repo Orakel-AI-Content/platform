@@ -4,6 +4,7 @@ import {
   TestCallResponseSchema,
   type TestCallResponse,
 } from '@orakel/generator-contract';
+import type { z } from 'zod';
 
 // Cliente do motor de geração (apps/generator), no sentido Backoffice → motor, pela rede
 // interna (workspace#182). Toda resposta passa pelo @orakel/generator-contract antes de ser
@@ -52,14 +53,26 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-/** Pede ao motor a chamada de teste ao LLM e devolve texto, modelo e uso já validados. */
-export async function testCall(
+type PostOptions<T> = {
+  path: string;
+  body: unknown;
+  defaultTimeoutMs: number;
+  success: z.ZodType<T>;
+  /** Traduz um erro que não é de credencial; o padrão é `commonError`. */
+  onError?: (status: string, payload: unknown) => GeneratorResult<never>;
+};
+
+/**
+ * POST ao motor com a credencial no cabeçalho e prazo próprio. Traduz rede e prazo em
+ * `unreachable`, 401 ou `code` `unauthorized` em `unauthorized` e corpo fora do contrato em
+ * `contract`. O erro do contrato vai para `onError`, que decide pelo `code`.
+ */
+async function post<T>(
   options: GeneratorClientOptions,
-  prompt: string,
-): Promise<GeneratorResult<TestCallResponse>> {
-  const { baseUrl, token, timeoutMs = GENERATOR_TIMEOUT_MS, fetch: doFetch = fetch } = options;
-  const body = TestCallRequestSchema.parse({ prompt });
-  const url = new URL(TEST_CALL_PATH, baseUrl);
+  { path, body, defaultTimeoutMs, success, onError = commonError }: PostOptions<T>,
+): Promise<GeneratorResult<T>> {
+  const { baseUrl, token, timeoutMs = defaultTimeoutMs, fetch: doFetch = fetch } = options;
+  const url = new URL(path, baseUrl);
 
   let response: Response;
   let payload: unknown;
@@ -83,18 +96,37 @@ export async function testCall(
 
   const status = `HTTP ${String(response.status)}`;
   if (response.ok) {
-    const parsed = TestCallResponseSchema.safeParse(payload);
+    const parsed = success.safeParse(payload);
     if (parsed.success) return { ok: true, value: parsed.data };
     return fail('contract', `o motor respondeu fora do contrato (${status})`);
   }
 
-  const parsed = ErrorResponseSchema.safeParse(payload);
-  if (response.status === 401 || (parsed.success && parsed.data.error.code === 'unauthorized')) {
+  const common = ErrorResponseSchema.safeParse(payload);
+  if (response.status === 401 || (common.success && common.data.error.code === 'unauthorized')) {
     return fail('unauthorized', `o motor recusou a credencial do Backoffice (${status})`);
   }
+  return onError(status, payload);
+}
+
+/** Erro comum do contrato vira `generator`, com o código; o resto vira `contract`. */
+function commonError(status: string, payload: unknown): GeneratorResult<never> {
+  const parsed = ErrorResponseSchema.safeParse(payload);
   if (!parsed.success) {
     return fail('contract', `o motor respondeu com erro fora do contrato (${status})`);
   }
   const { code, message } = parsed.data.error;
   return fail('generator', `o motor respondeu com erro ${code} (${status}): ${message}`);
+}
+
+/** Pede ao motor a chamada de teste ao LLM e devolve texto, modelo e uso já validados. */
+export async function testCall(
+  options: GeneratorClientOptions,
+  prompt: string,
+): Promise<GeneratorResult<TestCallResponse>> {
+  return post(options, {
+    path: TEST_CALL_PATH,
+    body: TestCallRequestSchema.parse({ prompt }),
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: TestCallResponseSchema,
+  });
 }
