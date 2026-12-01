@@ -25,6 +25,7 @@ import type { WorkerRemover, ZoneChecker } from '../lib/cloudflare.ts';
 import { DEPLOY_PROBE_TASK } from './tasks/deploy-probe.ts';
 import { ERROR_TEST_BUILD_RUNNER_TASK, ERROR_TEST_WORKER_TASK } from './tasks/error-test.ts';
 import { NOTIFY_NEW_ISSUES_TASK } from './tasks/notify-new-issues.ts';
+import { WEEKLY_ISSUES_SUMMARY_TASK } from './tasks/weekly-issues-summary.ts';
 import {
   BUILD_RUNNER_CRONTAB,
   buildRunnerTasks,
@@ -63,6 +64,36 @@ describe('backoffice-worker', () => {
       zones: {} as ZoneChecker,
     });
     expect(tasks[NOTIFY_NEW_ISSUES_TASK]).toBeTypeOf('function');
+  });
+
+  it('o cron manda o resumo semanal dos erros segunda às 9h de São Paulo, mesmo sem variáveis', () => {
+    const item = parseCrontab(WORKER_CRONTAB).find((i) => i.task === WEEKLY_ISSUES_SUMMARY_TASK);
+
+    expect(WORKER_CRONTAB.split('\n')).toContain('0 12 * * 1 weekly-issues-summary ?max=5&fill=6h');
+    expect(item?.options.maxAttempts).toBe(5);
+    expect(item?.options.backfillPeriod).toBe(6 * 60 * 60 * 1000);
+    // Segunda 12h UTC = 9h em São Paulo; o Graphile avalia o cron em UTC.
+    const at = (iso: string) => {
+      const d = new Date(iso);
+      return item?.match({
+        min: d.getUTCMinutes(),
+        hour: d.getUTCHours(),
+        date: d.getUTCDate(),
+        month: d.getUTCMonth() + 1,
+        dow: d.getUTCDay(),
+      });
+    };
+    expect(at('2026-12-07T12:00:00Z')).toBe(true);
+    expect(at('2026-12-07T09:00:00Z')).toBe(false);
+    expect(at('2026-12-08T12:00:00Z')).toBe(false);
+    const tasks = workerTasks({
+      db: {} as Db,
+      store: {} as ObjectStore,
+      generation: { model: resolveModel('fixture'), pricing: {} },
+      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
+      zones: {} as ZoneChecker,
+    });
+    expect(tasks[WEEKLY_ISSUES_SUMMARY_TASK]).toBeTypeOf('function');
   });
 
   it('registra a task aggregate-audience, sem montar o cliente do AE na partida', () => {
