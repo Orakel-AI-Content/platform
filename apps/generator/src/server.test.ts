@@ -11,6 +11,7 @@ import {
 } from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createDb } from './db/client.ts';
 import {
   FIXTURE_ADJUST_SUMMARY,
   FIXTURE_RECIPE_OUTPUTS,
@@ -18,6 +19,7 @@ import {
   fixtureText,
 } from './llm/fixture.ts';
 import { resolveModel, singleModel } from './llm/model.ts';
+import pg from 'pg';
 import { exampleRecipe } from './recipes/example.ts';
 import { RUN_MAX_BODY_BYTES } from './routes/run-recipe.ts';
 import {
@@ -32,10 +34,17 @@ const TOKEN = 'token-do-backoffice-para-o-motor-0001';
 let server: Server;
 let base: string;
 
+// Sem Postgres: o pool aponta para uma porta fechada e só tenta conectar na primeira consulta.
+// Os testes daqui param antes do banco (credencial, caminho, período); as consultas de verdade
+// ficam no test:contract (test/contract/runs.contract.test.ts).
+const pool = new pg.Pool({ connectionString: 'postgres://orakel:x@127.0.0.1:1/orakel', max: 1 });
+const db = createDb(pool);
+
 beforeAll(async () => {
   server = createGeneratorServer(
     { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
     singleModel(resolveModel('fixture')),
+    db,
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -43,6 +52,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
+  await pool.end();
 });
 
 describe('GET /health', () => {
@@ -85,6 +95,69 @@ describe('demais rotas', () => {
     });
     expect(res.status).toBe(404);
     expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('not_found');
+  });
+});
+
+describe('consultas de execuções e de custo', () => {
+  const get = (path: string, authorization: string | null = `Bearer ${TOKEN}`) =>
+    fetch(`${base}${path}`, { headers: authorization === null ? {} : { authorization } });
+
+  it.each([
+    '/v1/runs/1',
+    '/v1/sites/exemplo/contents/7/runs',
+    '/v1/sites/exemplo/cost?from=2026-12-01&to=2026-12-31',
+  ])('sem credencial, %s responde 401 sem consultar o banco', async (path) => {
+    const res = await get(path, null);
+    expect(res.status).toBe(401);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('unauthorized');
+  });
+
+  it.each([
+    ['sem período', '/v1/sites/exemplo/cost'],
+    ['sem fim', '/v1/sites/exemplo/cost?from=2026-12-01'],
+    ['com fim antes do início', '/v1/sites/exemplo/cost?from=2026-12-02&to=2026-12-01'],
+    ['com data malformada', '/v1/sites/exemplo/cost?from=01/12/2026&to=2026-12-31'],
+    ['com dia inexistente', '/v1/sites/exemplo/cost?from=2026-02-30&to=2026-03-01'],
+    ['com data e hora', '/v1/sites/exemplo/cost?from=2026-12-01T00:00:00Z&to=2026-12-31'],
+    ['com site longo demais', `/v1/sites/${'s'.repeat(101)}/cost?from=2026-12-01&to=2026-12-01`],
+    ['com conteúdo zero', '/v1/sites/exemplo/contents/0/runs'],
+    ['com conteúdo não numérico', '/v1/sites/exemplo/contents/abc/runs'],
+    ['com conteúdo acima do integer', '/v1/sites/exemplo/contents/2147483648/runs'],
+    ['com codificação inválida', '/v1/sites/%E0%A4%A/cost?from=2026-12-01&to=2026-12-01'],
+  ])('%s, responde 400 sem consultar o banco', async (_, path) => {
+    const res = await get(path);
+    expect(res.status).toBe(400);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('bad_request');
+  });
+
+  it.each(['abc', '0', '-1', '1.5', '1234567890123456'])(
+    'id %s fora do formato responde 404 sem consultar o banco',
+    async (id) => {
+      const res = await get(`/v1/runs/${id}`);
+      expect(res.status).toBe(404);
+      expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('not_found');
+    },
+  );
+
+  it.each([
+    ['POST', '/v1/runs/1'],
+    ['GET', '/v1/runs/1/extra'],
+    ['GET', '/v1/sites/exemplo'],
+    ['GET', '/v1/sites/exemplo/contents/7'],
+  ])('%s %s responde 404', async (method, path) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it('com o banco fora do ar, responde 500 internal sem detalhe da conexão', async () => {
+    const res = await get('/v1/runs/1');
+    expect(res.status).toBe(500);
+    const body = ErrorResponseSchema.parse(await res.json());
+    expect(body.error.code).toBe('internal');
+    expect(JSON.stringify(body)).not.toContain('127.0.0.1');
   });
 });
 
@@ -291,6 +364,7 @@ describe('modelo por receita', () => {
         default: fixture,
         forRecipe: (recipeId) => (recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture),
       },
+      db,
     );
     await new Promise<void>((resolve) => mixed.listen(0, '127.0.0.1', resolve));
     mixedBase = `http://127.0.0.1:${(mixed.address() as AddressInfo).port}`;
@@ -343,6 +417,7 @@ describe('POST /v1/test-call com o provedor sem responder', () => {
         provider: 'anthropic',
         languageModel: hanging,
       }),
+      db,
     );
     await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
     const started = Date.now();

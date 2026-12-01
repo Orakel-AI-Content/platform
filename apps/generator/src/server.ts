@@ -5,7 +5,10 @@
 //   o resto              exige Authorization: Bearer <GENERATOR_SERVICE_TOKEN>; sem ele, 401
 //   POST /v1/test-call   chamada de teste ao LLM (routes/test-call.ts)
 //   POST /v1/run-recipe  executar receita, geração e ajuste (routes/run-recipe.ts)
+//   GET /v1/runs/:id, /v1/sites/:siteId/contents/:contentId/runs, /v1/sites/:siteId/cost
+//                        consultas de execuções e de custo (routes/runs.ts)
 //
+// O banco chega como Db já criado (bin/serve.ts abre o pool); nada aqui conecta sozinho.
 // Os modelos do LLM chegam resolvidos do boot (llm/model.ts): a chamada de teste usa o padrão
 // e "executar receita", o da receita. Os testes injetam o fixture.
 // Toda resposta segue o @orakel/generator-contract, inclusive as de erro.
@@ -19,6 +22,7 @@ import {
   type MissingSectionsError,
 } from '@orakel/generator-contract';
 import type { Logger } from 'pino';
+import type { Db } from './db/client.ts';
 import type { Env } from './env.ts';
 import type { ModelSet } from './llm/model.ts';
 import {
@@ -27,6 +31,7 @@ import {
   runRecipe,
   type RunRecipeFailure,
 } from './routes/run-recipe.ts';
+import { matchQueryRoute, runQuery } from './routes/runs.ts';
 import { TEST_CALL_PATH, testCall } from './routes/test-call.ts';
 
 export type ServerEnv = Pick<Env, 'GENERATOR_VERSION' | 'GENERATOR_SERVICE_TOKEN'>;
@@ -126,14 +131,14 @@ async function readBody(
   }
 }
 
-type Context = { env: ServerEnv; models: ModelSet; logger: Logger | undefined };
+type Context = { env: ServerEnv; models: ModelSet; db: Db; logger: Logger | undefined };
 
 async function route(
-  { env, models, logger }: Context,
+  { env, models, db, logger }: Context,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const { pathname } = new URL(req.url ?? '/', 'http://generator');
+  const { pathname, searchParams } = new URL(req.url ?? '/', 'http://generator');
   if (pathname === '/health' && req.method === 'GET') {
     const health = HealthSchema.parse({
       status: 'ok',
@@ -163,12 +168,28 @@ async function route(
     else sendRunRecipeError(res, result);
     return;
   }
+  const query = req.method === 'GET' ? matchQueryRoute(pathname) : null;
+  if (query === 'bad_request') {
+    sendError(res, 'bad_request', 'Caminho com codificação inválida');
+    return;
+  }
+  if (query !== null) {
+    const result = await runQuery(db, query, searchParams);
+    if (result.ok) sendJson(res, 200, result.value);
+    else sendError(res, result.code, result.message);
+    return;
+  }
   sendError(res, 'not_found', 'Rota inexistente');
 }
 
-export function createGeneratorServer(env: ServerEnv, models: ModelSet, logger?: Logger): Server {
+export function createGeneratorServer(
+  env: ServerEnv,
+  models: ModelSet,
+  db: Db,
+  logger?: Logger,
+): Server {
   return createServer((req, res) => {
-    route({ env, models, logger }, req, res).catch((error: unknown) => {
+    route({ env, models, db, logger }, req, res).catch((error: unknown) => {
       logger?.error({ err: error, method: req.method, url: req.url }, 'falha ao responder');
       if (!res.headersSent) sendError(res, 'internal', 'Erro interno do motor');
       else res.destroy();

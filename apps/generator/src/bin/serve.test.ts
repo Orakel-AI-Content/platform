@@ -9,7 +9,7 @@ import { closeOnSignal } from './serve.ts';
 
 const ENTRY = new URL('./serve.ts', import.meta.url).pathname;
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
-// O servidor ainda não abre conexão: a URL só precisa ser válida.
+// O pool só conecta na primeira consulta, e estes testes não consultam: a URL só precisa ser válida.
 const DATABASE_URL = 'postgres://orakel:senha-do-banco@127.0.0.1:1/orakel';
 const silent = pino({ level: 'silent' });
 
