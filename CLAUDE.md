@@ -32,6 +32,7 @@ Geradas:
 - `apps/blog/worker` – Worker de borda `/_e/*`: valida pageviews e grava no Analytics Engine
 - `apps/backoffice` – Next.js: UI (layout e componentes do Ecme), API de exportação; processos worker (jobs e agregador) e build-runner (task `build`: render e publish pelo `docker-socket-proxy`)
 - `packages/build-contract` – contrato do volume `/build` (`result.json`, `publish.json`), só Zod
+- `packages/generator-contract` – contrato HTTP entre o Backoffice e o motor de geração (saúde, chamada de teste, erro), só Zod
 - `tooling/build-site` – entrypoints `render`, `publish` e `ssr` da imagem `site-builder`
 - `infra/local/edge-local` – substituto local do deploy: um Worker por site, versões, rollback e `ae-sim`
 - `infra/site` – raiz OpenTofu por site (estado próprio, cifrado) e módulo `infra/modules/site`: zona, DNS e e-mail (ADR 0027); embutidos na imagem `docker/infra-runner` (`plan` e `apply`)
