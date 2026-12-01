@@ -798,6 +798,11 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `TOFU_STATE_PASSPHRASE`        | 15.5                        | —        |
 | `INFRA_EMAIL_FORWARD_TO`       | 15.5                        | —        |
 | `DOCKER_SOCKET_GID`            | 15.7                        | —        |
+| `SENTRY_API_TOKEN`             | Sentry, token de leitura    | 12 meses |
+| `SENTRY_ORG`                   | Sentry, slug da organização | —        |
+| `SENTRY_PROJECT`               | `backoffice`                | —        |
+| `SLACK_WEBHOOK_URL`            | Slack, Incoming Webhook     | —        |
+| `SENTRY_API_URL`               | Vazio, ou `de.sentry.io`    | —        |
 
 O que cada grupo exige:
 
@@ -814,6 +819,10 @@ O que cada grupo exige:
   trocá-la deixa o estado de cada site sem abrir.
 - **`DOCKER_SOCKET_GID`:** o padrão `0` do compose é errado na VPS. Sem o gid certo, o
   `docker-socket-proxy` não abre o socket e todo build falha.
+- **Aviso de erros no Slack (`backoffice-worker`):** `SENTRY_API_TOKEN` (token de leitura, com
+  `event:read` e `project:read`), `SENTRY_ORG`, `SENTRY_PROJECT` e `SLACK_WEBHOOK_URL` (Incoming
+  Webhook do canal). Qualquer uma delas vazia desliga o aviso, sem barrar o deploy. O
+  `SENTRY_API_URL` fica vazio na região dos EUA e vale `https://de.sentry.io` na UE.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
   `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e

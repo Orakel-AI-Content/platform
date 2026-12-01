@@ -3,7 +3,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { BuildRunnerEnvSchema, EnvSchema, ZoneCheckEnvSchema } from '../env.ts';
+import {
+  BuildRunnerEnvSchema,
+  EnvSchema,
+  SentryAlertEnvSchema,
+  ZoneCheckEnvSchema,
+} from '../env.ts';
 import { checkEnv, EXIT_INVALID, EXIT_OK, EXIT_USAGE, SERVICE_SCHEMAS } from './check-env.ts';
 
 // Ambiente de produção (DEPLOY_TARGET=cloudflare, release pelo GitHub, infra pelo tofu).
@@ -51,7 +56,7 @@ describe('checkEnv: ambiente de cada serviço com os schemas do boot', () => {
     expect(SERVICE_SCHEMAS).toEqual({
       'backoffice-migrate': [EnvSchema],
       'backoffice-web': [EnvSchema],
-      'backoffice-worker': [EnvSchema, ZoneCheckEnvSchema],
+      'backoffice-worker': [EnvSchema, ZoneCheckEnvSchema, SentryAlertEnvSchema],
       'build-runner': [EnvSchema, BuildRunnerEnvSchema],
     });
   });

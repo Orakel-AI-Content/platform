@@ -23,6 +23,7 @@ import { LINK_CHECK_TASK } from '../domain/reviews/link-checks.ts';
 import { REVIEW_OPINION_TASK } from '../domain/reviews/opinions.ts';
 import type { WorkerRemover, ZoneChecker } from '../lib/cloudflare.ts';
 import { DEPLOY_PROBE_TASK } from './tasks/deploy-probe.ts';
+import { NOTIFY_NEW_ISSUES_TASK } from './tasks/notify-new-issues.ts';
 import {
   BUILD_RUNNER_CRONTAB,
   buildRunnerTasks,
@@ -46,6 +47,21 @@ describe('backoffice-worker', () => {
     expect(item).toBeDefined();
     expect(item?.options.maxAttempts).toBe(1);
     expect(WORKER_CRONTAB.split('\n')).toContain('*/5 * * * * check-site-infra ?max=1');
+  });
+
+  it('o cron avisa erros novos no Slack a cada 5 minutos, mesmo sem variáveis', () => {
+    const item = parseCrontab(WORKER_CRONTAB).find((i) => i.task === NOTIFY_NEW_ISSUES_TASK);
+
+    expect(item?.options.maxAttempts).toBe(1);
+    expect(WORKER_CRONTAB.split('\n')).toContain('*/5 * * * * notify-new-issues ?max=1');
+    const tasks = workerTasks({
+      db: {} as Db,
+      store: {} as ObjectStore,
+      generation: { model: resolveModel('fixture'), pricing: {} },
+      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
+      zones: {} as ZoneChecker,
+    });
+    expect(tasks[NOTIFY_NEW_ISSUES_TASK]).toBeTypeOf('function');
   });
 
   it('registra a task aggregate-audience, sem montar o cliente do AE na partida', () => {

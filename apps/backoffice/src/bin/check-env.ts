@@ -1,6 +1,11 @@
 import type * as z from 'zod';
 
-import { BuildRunnerEnvSchema, EnvSchema, ZoneCheckEnvSchema } from '../env.ts';
+import {
+  BuildRunnerEnvSchema,
+  EnvSchema,
+  SentryAlertEnvSchema,
+  ZoneCheckEnvSchema,
+} from '../env.ts';
 
 // Conferência do ambiente de um serviço do compose (workspace#132, CA2): o deploy.sh a roda com
 // a imagem da versão nova antes da troca, para barrar a versão que exige uma variável ausente.
@@ -15,8 +20,8 @@ export const SERVICE_SCHEMAS = {
   'backoffice-migrate': [EnvSchema],
   /** src/instrumentation.ts. */
   'backoffice-web': [EnvSchema],
-  /** src/bin/worker.ts: runProcess e a conferência da zona. */
-  'backoffice-worker': [EnvSchema, ZoneCheckEnvSchema],
+  /** src/bin/worker.ts: runProcess, a conferência da zona e o aviso de erros no Slack. */
+  'backoffice-worker': [EnvSchema, ZoneCheckEnvSchema, SentryAlertEnvSchema],
   /** src/bin/build-runner.ts. */
   'build-runner': [EnvSchema, BuildRunnerEnvSchema],
 } satisfies Record<string, readonly z.ZodType[]>;

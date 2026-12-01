@@ -64,6 +64,7 @@ const TABLES = [
   'audience_daily_site',
   'builds',
   'preview_state',
+  'sentry_alert_state',
   'site_events',
   'infra_runs',
   'infra_batches',
