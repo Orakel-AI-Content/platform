@@ -20,7 +20,8 @@ test(
     await page.goto('/teste-de-geracao');
     await page.getByLabel('Tema e público').fill('Café especial para quem está começando.');
     await page.getByLabel('Linha editorial e estilo').fill('Didático e próximo.');
-    const field = page.getByLabel('Apresentação do site');
+    // Exato: o nome da gaveta ("Gerar apresentação do site") também contém o rótulo.
+    const field = page.getByLabel('Apresentação do site', { exact: true });
     await field.fill('Valor anterior');
 
     await page.getByRole('button', { name: 'Gerar com IA' }).click();

@@ -71,6 +71,12 @@ services:
   backoffice-web:
     <<: *backoffice
     command: ['node', '.next/standalone/apps/backoffice/server.js']
+    environment:
+      <<: *backoffice-env
+      # Chamadas ao motor (ADR 0034) pela tela de geração assistida (server action), pela rede
+      # internal. Mesmo par do backoffice-worker e sem depends_on do motor, pelo mesmo motivo.
+      GENERATOR_SERVICE_URL: http://generator:3100
+      GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
     networks: [internal, export]
     depends_on:
       backoffice-migrate:
@@ -102,10 +108,11 @@ services:
       SENTRY_PROJECT: ${SENTRY_PROJECT:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       SENTRY_API_URL: ${SENTRY_API_URL:-}
-      # Chamadas ao motor (ADR 0034), pela rede internal: só este serviço por enquanto. Sem
-      # depends_on do motor de propósito: um `up backoffice-worker` criaria o motor numa VPS
-      # que ainda não o instalou (vps-setup.md, seção 16), e o cliente já falha com mensagem
-      # clara com o motor fora do ar.
+      # Chamadas ao motor (ADR 0034) pelos jobs, pela rede internal: este serviço e o
+      # backoffice-web, nunca a âncora backoffice-env (o migrate e o build-runner não chamam o
+      # motor). Sem depends_on do motor de propósito: um `up backoffice-worker` criaria o motor
+      # numa VPS que ainda não o instalou (vps-setup.md, seção 16), e o cliente já falha com
+      # mensagem clara com o motor fora do ar.
       GENERATOR_SERVICE_URL: http://generator:3100
       GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
     depends_on:

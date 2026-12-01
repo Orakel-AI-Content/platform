@@ -814,7 +814,9 @@ O que cada grupo exige:
 
 - **As 17 primeiras** são obrigatórias no `compose.yaml` (`:?`). Sem uma delas, o Compose não
   sobe nada. O `GENERATOR_SERVICE_TOKEN` é a credencial com que o Backoffice chama o motor
-  (seção 16), diferente do `GENERATOR_TOKEN`, que é a do sentido contrário.
+  (seção 16), diferente do `GENERATOR_TOKEN`, que é a do sentido contrário. Ele chega ao motor,
+  ao `backoffice-web` (tela de geração assistida) e ao `backoffice-worker` (jobs), e a nenhum
+  outro serviço.
 - **`DATABASE_URL` não entra no arquivo:** o `compose.yaml` a monta de `POSTGRES_USER` e
   `POSTGRES_PASSWORD` para o Backoffice e para o motor (`generator` e `generator-migrate`), que
   usam o mesmo usuário do Postgres; os dados do motor ficam no schema `generator`. O motor não
@@ -1593,7 +1595,8 @@ caminho à mão da infra continua no `infra/site/README.md`.
 ## 16. Motor de geração
 
 O motor (`generator`, ADR 0034) é o único serviço que fala com o LLM. Só o Backoffice o chama,
-pela rede `internal`. Ele não tem porta publicada nem hostname, e nenhum endereço público o
+pela rede `internal`: o `backoffice-web`, na tela de geração assistida, e o `backoffice-worker`,
+nos jobs. Os dois recebem a mesma credencial. Ele não tem porta publicada nem hostname, e nenhum endereço público o
 alcança. A imagem é publicada a cada merge, com o mesmo SHA do Backoffice.
 
 São quatro momentos, todos do dono, nesta ordem:
@@ -1748,10 +1751,10 @@ generator ok` e `código 0`. Senão, a lista nomeia as variáveis, sem os valore
   do deploy verde, repita a partir do passo 1.
 - O passo 3 mostra `o motor não respondeu em http://generator:3100`: veja
   `docker compose logs generator`. Sem `motor no ar`, o ambiente foi recusado (passo 1).
-- O passo 3 mostra `o motor recusou a credencial do Backoffice (401)`: os dois containers
-  foram criados com valores diferentes de `GENERATOR_SERVICE_TOKEN` (um deles é anterior a uma
-  troca do valor). Recrie os dois com o `.env` atual e repita o passo 3:
-  `docker compose --profile production up -d --wait backoffice-worker generator`.
+- O passo 3 mostra `o motor recusou a credencial do Backoffice (401)`: os containers foram
+  criados com valores diferentes de `GENERATOR_SERVICE_TOKEN` (um deles é anterior a uma troca
+  do valor). Recrie os três com o `.env` atual e repita o passo 3:
+  `docker compose --profile production up -d --wait backoffice-web backoffice-worker generator`.
 - O passo 3 mostra `o motor respondeu com erro provider_unavailable`: confira no Console da Anthropic se a chave
   `orakel-motor` está ativa e se o workspace tem saldo.
 
