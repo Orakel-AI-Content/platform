@@ -136,7 +136,7 @@ export const RunRecipeResponseSchema = z.object({
   usage: UsageSchema,
   /** Resumo atualizado dos ajustes; numa geração pode vir vazio. */
   summary: SummarySchema,
-  /** Execução registrada; ausente enquanto o motor não registra execuções. */
+  /** Execução registrada pelo motor; opcional para o contrato seguir aditivo na versão 1. */
   runId: RunIdSchema.optional(),
 });
 export type RunRecipeResponse = z.infer<typeof RunRecipeResponseSchema>;
