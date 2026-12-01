@@ -1,0 +1,122 @@
+{
+  "recipe": {
+    "id": "example",
+    "version": 1
+  },
+  "cases": [
+    {
+      "name": "base",
+      "check": "Um parágrafo de 2 a 4 frases, em português do Brasil, que diz do que o site trata e para quem é, sem inventar números, nomes nem fontes.",
+      "input": {
+        "profile": {
+          "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+          "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+        }
+      },
+      "steps": [
+        {
+          "output": {
+            "text": "Bem-vindo! Este site reúne receitas veganas rápidas, feitas para ficar prontas em até 30 minutos. Ele foi pensado para você que trabalha fora e cozinha à noite, sem tempo sobrando para pratos complicados. Aqui, você encontra ideias simples e práticas para comer bem no seu dia a dia."
+          },
+          "summary": "",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 545,
+            "outputTokens": 127
+          }
+        }
+      ]
+    },
+    {
+      "name": "instrucao-extra",
+      "check": "A saída termina com a frase exata \"Bom apetite!\", pedida na instrução extra, e continua um parágrafo de 2 a 4 frases.",
+      "input": {
+        "profile": {
+          "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+          "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+        },
+        "extraInstructions": "Termine o parágrafo com a frase exata: Bom apetite!"
+      },
+      "steps": [
+        {
+          "output": {
+            "text": "Você trabalha o dia todo e chega em casa com pouca vontade de cozinhar? Este site reúne receitas veganas rápidas, de até 30 minutos, pensadas para quem trabalha fora e cozinha à noite. A linha é direta e acolhedora, falando com você de forma simples, sem jargão de nutrição e sem promessas de saúde. Aqui você encontra ideias práticas para transformar um jantar corrido em uma refeição gostosa. Bom apetite!"
+          },
+          "summary": "",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 651,
+            "outputTokens": 175
+          }
+        }
+      ]
+    },
+    {
+      "name": "dois-ajustes",
+      "check": "No passo 2 o texto fala \"a gente\" no lugar de \"você\"; no passo 3 cita o tempo de até 30 minutos e continua sem \"você\" (o segundo ajuste não desfaz o primeiro), e o resumo registra os dois ajustes.",
+      "input": {
+        "profile": {
+          "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+          "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+        }
+      },
+      "steps": [
+        {
+          "output": {
+            "text": "Bem-vindo! Este site reúne receitas veganas rápidas, feitas em até 30 minutos, pensadas para quem trabalha fora e precisa cozinhar à noite. Aqui você encontra ideias práticas e descomplicadas para montar refeições sem complicação. A proposta é simples: ajudar você a comer bem no dia a dia, sem tempo sobrando."
+          },
+          "summary": "",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 545,
+            "outputTokens": 139
+          }
+        },
+        {
+          "comment": "Troque a segunda pessoa por \"a gente\": não use \"você\" em nenhuma frase.",
+          "output": {
+            "text": "Bem-vindo! Este site reúne receitas veganas rápidas, feitas em até 30 minutos, pensadas para quem trabalha fora e precisa cozinhar à noite. Aqui a gente encontra ideias práticas e descomplicadas para montar refeições sem complicação. A proposta é simples: ajudar a gente a comer bem no dia a dia, sem tempo sobrando."
+          },
+          "summary": "Ajuste aplicado: a segunda pessoa (você) foi trocada por \"a gente\" em todas as frases do parágrafo de apresentação, sem uso de \"você\". Mantidos: tema (receitas veganas rápidas, até 30 minutos, para quem trabalha fora e cozinha à noite), tom direto e acolhedor, sem jargão de nutrição nem promessas de saúde, e o parágrafo de 2 a 4 frases em português do Brasil. Nenhum ajuste anterior havia sido registrado.",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 1061,
+            "outputTokens": 337
+          }
+        },
+        {
+          "comment": "Acrescente uma frase que diga que as receitas ficam prontas em até 30 minutos.",
+          "output": {
+            "text": "Bem-vindo! Este site reúne receitas veganas rápidas, pensadas para quem trabalha fora e precisa cozinhar à noite. Aqui a gente encontra ideias práticas e descomplicadas, e cada receita fica pronta em até 30 minutos. A proposta é simples: ajudar a gente a comer bem no dia a dia, sem tempo sobrando."
+          },
+          "summary": "Ajustes mantidos: a segunda pessoa (você) foi trocada por \"a gente\" em todo o parágrafo de apresentação, sem uso de \"você\"; tema (receitas veganas rápidas, até 30 minutos, para quem trabalha fora e cozinha à noite); tom direto e acolhedor, sem jargão de nutrição nem promessas de saúde; parágrafo de 2 a 4 frases em português do Brasil. Ajuste novo: acrescentada a informação de que as receitas ficam prontas em até 30 minutos. Para manter o limite de 4 frases, essa informação foi colocada na frase sobre as ideias práticas, e a frase sobre o tempo de preparo saiu da descrição inicial do site.",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 1233,
+            "outputTokens": 1216
+          }
+        }
+      ]
+    }
+  ]
+}
