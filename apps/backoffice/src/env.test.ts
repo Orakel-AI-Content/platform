@@ -100,6 +100,29 @@ describe('parseEnv: geração (LLM_*)', () => {
     );
   });
 
+  it('o endereço e a credencial do motor são opcionais e validados quando presentes', () => {
+    for (const env of [
+      parseEnv(valid),
+      parseEnv({ ...valid, GENERATOR_SERVICE_URL: '', GENERATOR_SERVICE_TOKEN: '' }),
+    ]) {
+      expect(env.GENERATOR_SERVICE_URL).toBeUndefined();
+      expect(env.GENERATOR_SERVICE_TOKEN).toBeUndefined();
+    }
+    expect(
+      parseEnv({
+        ...valid,
+        GENERATOR_SERVICE_URL: 'http://generator:8080',
+        GENERATOR_SERVICE_TOKEN: 's'.repeat(32),
+      }),
+    ).toMatchObject({ GENERATOR_SERVICE_URL: 'http://generator:8080' });
+    expect(() => parseEnv({ ...valid, GENERATOR_SERVICE_URL: 'nao-e-url' })).toThrow(
+      /GENERATOR_SERVICE_URL/,
+    );
+    expect(() => parseEnv({ ...valid, GENERATOR_SERVICE_TOKEN: 'curto' })).toThrow(
+      /GENERATOR_SERVICE_TOKEN/,
+    );
+  });
+
   it('lê a tabela de preços em JSON e recusa JSON ou preço inválido', () => {
     const pricing = '{"anthropic:claude-haiku-5-5":{"input":0.1,"output":0.5}}';
     expect(parseEnv({ ...valid, LLM_PRICING: pricing }).LLM_PRICING).toEqual({
