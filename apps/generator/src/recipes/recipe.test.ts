@@ -1,7 +1,13 @@
-import { PROFILE_SECTION_IDS } from '@orakel/generator-contract';
+import { PROFILE_SECTION_IDS, SUMMARY_MAX_LENGTH } from '@orakel/generator-contract';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { SECTION_LABELS, missingSections, type Recipe } from './recipe.ts';
+import {
+  SECTION_LABELS,
+  adjustOutputSchema,
+  missingSections,
+  outputName,
+  type Recipe,
+} from './recipe.ts';
 
 const recipe: Recipe = {
   id: 'teste',
@@ -32,5 +38,40 @@ describe('missingSections', () => {
 describe('SECTION_LABELS', () => {
   it('tem um rótulo para cada seção do contrato', () => {
     expect(Object.keys(SECTION_LABELS).sort()).toEqual([...PROFILE_SECTION_IDS].sort());
+  });
+});
+
+describe('adjustOutputSchema', () => {
+  const schema = adjustOutputSchema(recipe);
+
+  it('aceita a proposta no formato da receita com o resumo', () => {
+    expect(schema.safeParse({ output: { text: 'novo' }, summary: 'Encurtado.' }).success).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['proposta fora do formato da receita', { output: { titulo: 'x' }, summary: 'ok' }],
+    ['sem resumo', { output: { text: 'novo' } }],
+    ['resumo vazio', { output: { text: 'novo' }, summary: '   ' }],
+    [
+      'resumo acima do teto do contrato',
+      { output: { text: 'novo' }, summary: 'a'.repeat(SUMMARY_MAX_LENGTH + 1) },
+    ],
+  ])('recusa %s', (_, value) => {
+    expect(schema.safeParse(value).success).toBe(false);
+  });
+
+  it('aceita o resumo exatamente no teto do contrato', () => {
+    const summary = 'a'.repeat(SUMMARY_MAX_LENGTH);
+    expect(schema.safeParse({ output: { text: 'novo' }, summary }).success).toBe(true);
+  });
+});
+
+describe('outputName', () => {
+  it('usa o id da receita na geração e um nome próprio no ajuste', () => {
+    expect(outputName('teste', 'generate')).toBe('teste');
+    expect(outputName('teste', 'adjust')).toBe('teste_adjust');
+    expect(outputName('teste', 'adjust')).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 });
