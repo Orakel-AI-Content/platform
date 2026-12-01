@@ -12,8 +12,8 @@
 #    estavam. Com o build-runner instalado, baixa também a infra-runner:<sha>, que não é serviço
 #    do compose e que o build-runner não baixa sozinho (o pacote no GHCR é privado). A
 #    conferência roda o entrypoint check-env da imagem nova (`compose run --rm --no-deps`) para
-#    cada serviço instalado que usa a imagem backoffice e lista só os nomes das variáveis que
-#    faltam, nunca os valores.
+#    cada serviço instalado que usa a imagem backoffice ou a do motor (generator, que tem o
+#    próprio check-env) e lista só os nomes das variáveis que faltam, nunca os valores.
 # 3. Guarda o .env atual e põe o candidato no lugar. Sobe os serviços já instalados com
 #    `up -d --wait`, em duas fases, para o Backoffice não esperar o build de site em andamento:
 #    a. tudo menos o build-runner e o docker-socket-proxy, com prazo (WAIT_TIMEOUT_S): o
@@ -35,7 +35,8 @@
 # migrações são só aditivas e os dados ficam. A versão revertida não é tentada de novo.
 #
 # Sobem só os serviços que já têm container no projeto `orakel`: o que a instalação (seção 10 do
-# runbook) ainda não criou, como o build-runner antes da workspace#108, fica de fora. Nada fora do
+# runbook) ainda não criou, como o build-runner antes da workspace#108 e o motor antes da seção 16
+# do runbook, fica de fora. Nada fora do
 # projeto é tocado. Nenhum passo tenta de novo: a próxima tentativa é um novo deploy.
 #
 # Códigos de saída (lidos pelo deploy.yml):
@@ -154,7 +155,7 @@ fi
 # Conferência do ambiente: todos os serviços antes de barrar, para um deploy mostrar tudo o que
 # falta. O check-env sai 1 com o ambiente inválido (a lista vai direto para a saída de erro);
 # qualquer outro código é chamada errada ou erro do Docker, não barra.
-checks="$(echo "$services" | grep -x -e backoffice-migrate -e backoffice-web -e backoffice-worker -e build-runner || true)"
+checks="$(echo "$services" | grep -x -e backoffice-migrate -e backoffice-web -e backoffice-worker -e build-runner -e generator || true)"
 invalid=""
 for service in $checks; do
   echo "deploy: conferindo o ambiente de $service"
