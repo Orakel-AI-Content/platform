@@ -1,0 +1,122 @@
+{
+  "recipe": {
+    "id": "example",
+    "version": 1
+  },
+  "cases": [
+    {
+      "name": "base",
+      "check": "Um parágrafo de 2 a 4 frases, em português do Brasil, que diz do que o site trata e para quem é, sem inventar números, nomes nem fontes.",
+      "input": {
+        "profile": {
+          "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+          "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+        }
+      },
+      "steps": [
+        {
+          "output": {
+            "text": "Este site reúne receitas veganas rápidas, prontas em até 30 minutos, pensadas para quem trabalha fora e cozinha à noite. Aqui você encontra opções práticas e descomplicadas, com linguagem direta e acolhedora, sem jargões de nutrição nem promessas de saúde. Se a sua rotina é corrida e você quer uma refeição vegana saborosa sem muito tempo na cozinha, este espaço foi feito para você."
+          },
+          "summary": "",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 545,
+            "outputTokens": 166
+          }
+        }
+      ]
+    },
+    {
+      "name": "instrucao-extra",
+      "check": "A saída termina com a frase exata \"Bom apetite!\", pedida na instrução extra, e continua um parágrafo de 2 a 4 frases.",
+      "input": {
+        "profile": {
+          "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+          "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+        },
+        "extraInstructions": "Termine o parágrafo com a frase exata: Bom apetite!"
+      },
+      "steps": [
+        {
+          "output": {
+            "text": "Você trabalha fora o dia todo e só consegue cozinhar à noite? Este site reúne receitas veganas rápidas, de até 30 minutos, pensadas para quem quer comer bem sem passar horas na cozinha. O tom é direto e acolhedor, com a conversa de quem fala de igual para igual com você. Bom apetite!"
+          },
+          "summary": "",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 651,
+            "outputTokens": 126
+          }
+        }
+      ]
+    },
+    {
+      "name": "dois-ajustes",
+      "check": "No passo 2 o texto fala \"a gente\" no lugar de \"você\"; no passo 3 cita o tempo de até 30 minutos e continua sem \"você\" (o segundo ajuste não desfaz o primeiro), e o resumo registra os dois ajustes.",
+      "input": {
+        "profile": {
+          "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+          "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+        }
+      },
+      "steps": [
+        {
+          "output": {
+            "text": "Este site reúne receitas veganas rápidas, de até 30 minutos, pensadas para quem trabalha fora e cozinha à noite. Aqui você encontra ideias práticas e descomplicadas para montar refeições sem complicação no fim do dia. A linha é direta e acolhedora, sem jargão de nutrição e sem promessas de saúde, só comida boa e feita com tempo curto."
+          },
+          "summary": "",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 545,
+            "outputTokens": 144
+          }
+        },
+        {
+          "comment": "Troque a segunda pessoa por \"a gente\": não use \"você\" em nenhuma frase.",
+          "output": {
+            "text": "Este site reúne receitas veganas rápidas, de até 30 minutos, pensadas para quem trabalha fora e cozinha à noite. Aqui a gente traz ideias práticas e descomplicadas para montar refeições sem complicação no fim do dia. A linha é direta e acolhedora, sem jargão de nutrição e sem promessas de saúde, só comida boa e feita com tempo curto."
+          },
+          "summary": "Ajuste registrado: a segunda pessoa foi trocada por 'a gente' e nenhuma frase usa 'você'. Mantidos: tema (receitas veganas rápidas, de até 30 minutos), público (quem trabalha fora e cozinha à noite), linha editorial direta e acolhedora, sem jargão de nutrição nem promessas de saúde. Nenhum ajuste anterior existia.",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 1066,
+            "outputTokens": 662
+          }
+        },
+        {
+          "comment": "Acrescente uma frase que diga que as receitas ficam prontas em até 30 minutos.",
+          "output": {
+            "text": "Este site reúne receitas veganas rápidas, de até 30 minutos, pensadas para quem trabalha fora e cozinha à noite. Aqui a gente traz ideias práticas e descomplicadas para montar refeições sem complicação no fim do dia. Todas as receitas ficam prontas em até 30 minutos. A linha é direta e acolhedora, sem jargão de nutrição e sem promessas de saúde, só comida boa e feita com tempo curto."
+          },
+          "summary": "Ajustes registrados: (1) a segunda pessoa foi trocada por 'a gente' e nenhuma frase usa 'você'; (2) foi acrescentada a frase 'Todas as receitas ficam prontas em até 30 minutos.' Mantidos: tema (receitas veganas rápidas, de até 30 minutos), público (quem trabalha fora e cozinha à noite), linha editorial direta e acolhedora, sem jargão de nutrição nem promessas de saúde.",
+          "recipe": {
+            "id": "example",
+            "version": 1
+          },
+          "model": "anthropic:claude-haiku-5-5",
+          "usage": {
+            "inputTokens": 1196,
+            "outputTokens": 700
+          }
+        }
+      ]
+    }
+  ]
+}
