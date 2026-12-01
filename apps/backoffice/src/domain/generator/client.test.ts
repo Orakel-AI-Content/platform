@@ -7,8 +7,13 @@ import {
   GENERATOR_TIMEOUT_MS,
   RUN_RECIPE_PATH,
   TEST_CALL_PATH,
+  getContentRuns,
+  getRun,
+  getSiteCost,
   runRecipe,
   testCall,
+  type GeneratorClientOptions,
+  type GeneratorResult,
 } from './client.ts';
 
 const TOKEN = 't'.repeat(32);
@@ -247,6 +252,155 @@ describe('runRecipe', () => {
     const { doFetch, call } = recipeClient(json(200, done));
     const invalid = { ...adjust, comment: '   ' };
     await expect(call(invalid)).rejects.toThrow();
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('consultas de execuções e de custo', () => {
+  const run = {
+    id: '42',
+    source: { siteId: 'jardim', contentId: 7 },
+    recipe: { id: 'example', version: 1 },
+    inputs: { mode: 'generate', profile: { theme_audience: 'Jardinagem.' } },
+    model: 'fixture',
+    usage: { inputTokens: 10, outputTokens: 4 },
+    costUsd: null,
+    durationMs: 1200,
+    startedAt: '2026-11-30T12:00:00.000Z',
+    outcome: { status: 'succeeded' },
+  };
+  const contentRuns = {
+    siteId: 'jardim',
+    contentId: 7,
+    runs: [run],
+    knownCostUsd: 0,
+    runCount: 1,
+    unknownCostRunCount: 1,
+  };
+  const siteCost = {
+    siteId: 'jardim',
+    from: '2026-11-01',
+    to: '2026-11-30',
+    knownCostUsd: 0.0123,
+    runCount: 3,
+    unknownCostRunCount: 1,
+  };
+
+  type Query = (options: GeneratorClientOptions) => Promise<GeneratorResult<unknown>>;
+  const queries: [string, Query, string, unknown][] = [
+    ['getRun', (o) => getRun(o, '42'), '/v1/runs/42', run],
+    [
+      'getContentRuns',
+      (o) => getContentRuns(o, 'jardim', 7),
+      '/v1/sites/jardim/contents/7/runs',
+      contentRuns,
+    ],
+    [
+      'getSiteCost',
+      (o) => getSiteCost(o, 'jardim', { from: '2026-11-01', to: '2026-11-30' }),
+      '/v1/sites/jardim/cost?from=2026-11-01&to=2026-11-30',
+      siteCost,
+    ],
+  ];
+
+  function queryClient(response: Response | Error) {
+    const doFetch = vi.fn<typeof fetch>(() =>
+      response instanceof Error ? Promise.reject(response) : Promise.resolve(response),
+    );
+    return { doFetch, options: { baseUrl: 'http://generator:8080', token: TOKEN, fetch: doFetch } };
+  }
+
+  describe.each(queries)('%s', (_, query, path, body) => {
+    it('faz GET com a credencial só no cabeçalho e devolve a resposta validada', async () => {
+      const { doFetch, options } = queryClient(json(200, body));
+      expect(await query(options)).toEqual({ ok: true, value: body });
+
+      const [url, init] = doFetch.mock.calls[0] ?? [];
+      expect(url).toEqual(new URL(`http://generator:8080${path}`));
+      expect(init?.method).toBe('GET');
+      expect(init?.body).toBeUndefined();
+      expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+      expect((url as URL).href).not.toContain(TOKEN);
+    });
+
+    it('usa o prazo curto da chamada de teste', async () => {
+      const spy = vi.spyOn(AbortSignal, 'timeout');
+      await query(queryClient(json(200, body)).options);
+      expect(spy.mock.calls).toEqual([[GENERATOR_TIMEOUT_MS]]);
+      spy.mockRestore();
+    });
+
+    it.each([
+      ['rede recusada', new TypeError('fetch failed')],
+      ['prazo esgotado', new DOMException('aborted due to timeout', 'TimeoutError')],
+    ])('%s vira unreachable, sem a credencial', async (_, error) => {
+      const result = await query(queryClient(error).options);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+      expect(JSON.stringify(result)).not.toContain(TOKEN);
+    });
+
+    it.each([
+      ['401 sem corpo', new Response(null, { status: 401 })],
+      ['código unauthorized', json(403, { error: { code: 'unauthorized', message: 'não' } })],
+    ])('credencial recusada (%s) vira unauthorized', async (_, response) => {
+      const result = await query(queryClient(response).options);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+      expect(JSON.stringify(result)).not.toContain(TOKEN);
+    });
+
+    it.each([
+      ['200 fora do contrato', json(200, { ...(body as object), runCount: -1, id: '' })],
+      ['200 que não é JSON', new Response('<html>', { status: 200 })],
+      ['erro fora do contrato', json(500, { message: 'oops' })],
+    ])('%s vira contract', async (_, response) => {
+      const result = await query(queryClient(response).options);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'contract' } });
+    });
+
+    it.each(['not_found', 'bad_request', 'internal'])(
+      'erro %s do contrato vira falha do motor, com o código',
+      async (code) => {
+        const result = await query(
+          queryClient(json(404, { error: { code, message: 'x' } })).options,
+        );
+        expect(result).toEqual({
+          ok: false,
+          error: { kind: 'generator', message: `o motor respondeu com erro ${code} (HTTP 404): x` },
+        });
+      },
+    );
+  });
+
+  it('custo desconhecido segue nulo, não vira zero', async () => {
+    const result = await getRun(queryClient(json(200, run)).options, '42');
+    expect(result.ok && result.value.costUsd).toBeNull();
+  });
+
+  it('codifica os segmentos do caminho', async () => {
+    const { doFetch, options } = queryClient(json(200, { ...siteCost, siteId: 'a/b ç' }));
+    await getSiteCost(options, 'a/b ç', { from: '2026-11-01', to: '2026-11-30' });
+    const [url] = doFetch.mock.calls[0] ?? [];
+    expect((url as URL).href).toBe(
+      'http://generator:8080/v1/sites/a%2Fb%20%C3%A7/cost?from=2026-11-01&to=2026-11-30',
+    );
+  });
+
+  it.each([
+    ['id vazio', (o: GeneratorClientOptions) => getRun(o, '')],
+    ['conteúdo não positivo', (o: GeneratorClientOptions) => getContentRuns(o, 'jardim', 0)],
+    [
+      'data fora do formato',
+      (o: GeneratorClientOptions) =>
+        getSiteCost(o, 'jardim', { from: '1/11/2026', to: '2026-11-30' }),
+    ],
+    [
+      'início depois do fim',
+      (o: GeneratorClientOptions) =>
+        getSiteCost(o, 'jardim', { from: '2026-12-01', to: '2026-11-30' }),
+    ],
+  ])('%s é erro de programação, não chega ao motor', async (_, query) => {
+    const { doFetch, options } = queryClient(json(200, {}));
+    await expect(query(options)).rejects.toThrow();
     expect(doFetch).not.toHaveBeenCalled();
   });
 });

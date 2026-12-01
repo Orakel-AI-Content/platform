@@ -1,16 +1,24 @@
 import {
+  ContentRunsSchema,
   ErrorResponseSchema,
   MissingSectionsErrorSchema,
+  RunIdSchema,
   RunRecipeRequestSchema,
   RunRecipeResponseSchema,
+  RunSchema,
+  RunSourceSchema,
+  SiteCostSchema,
   TestCallRequestSchema,
   TestCallResponseSchema,
+  type ContentRuns,
   type ProfileSectionId,
+  type Run,
   type RunRecipeRequest,
   type RunRecipeResponse,
+  type SiteCost,
   type TestCallResponse,
 } from '@orakel/generator-contract';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 // Cliente do motor de geração (apps/generator), no sentido Backoffice → motor, pela rede
 // interna (workspace#182). Toda resposta passa pelo @orakel/generator-contract antes de ser
@@ -34,6 +42,10 @@ export const RUN_RECIPE_PATH = '/v1/run-recipe';
  * provedor no motor fica abaixo deste, para o motor responder `provider_unavailable` antes.
  */
 export const GENERATOR_RUN_TIMEOUT_MS = 90_000;
+
+/** Prefixos das consultas de execuções e de custo no motor (#1036 serve as mesmas). */
+export const RUNS_PATH = '/v1/runs';
+export const SITES_PATH = '/v1/sites';
 
 export type GeneratorClientOptions = {
   baseUrl: string;
@@ -72,9 +84,10 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-type PostOptions<T> = {
+type SendOptions<T> = {
   path: string;
-  body: unknown;
+  /** Ausente num GET: vai sem corpo e sem `content-type`. */
+  body?: unknown;
   defaultTimeoutMs: number;
   success: z.ZodType<T>;
   /** Traduz um erro que não é de credencial; o padrão é `commonError`. */
@@ -82,13 +95,13 @@ type PostOptions<T> = {
 };
 
 /**
- * POST ao motor com a credencial no cabeçalho e prazo próprio. Traduz rede e prazo em
+ * POST (com corpo) ou GET (sem) ao motor, com a credencial no cabeçalho e prazo próprio. Traduz rede e prazo em
  * `unreachable`, 401 ou `code` `unauthorized` em `unauthorized` e corpo fora do contrato em
  * `contract`. O erro do contrato vai para `onError`, que decide pelo `code`.
  */
-async function post<T>(
+async function send<T>(
   options: GeneratorClientOptions,
-  { path, body, defaultTimeoutMs, success, onError = commonError }: PostOptions<T>,
+  { path, body, defaultTimeoutMs, success, onError = commonError }: SendOptions<T>,
 ): Promise<GeneratorResult<T>> {
   const { baseUrl, token, timeoutMs = defaultTimeoutMs, fetch: doFetch = fetch } = options;
   const url = new URL(path, baseUrl);
@@ -96,12 +109,19 @@ async function post<T>(
   let response: Response;
   let payload: unknown;
   try {
-    response = await doFetch(url, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const signal = AbortSignal.timeout(timeoutMs);
+    const authorization = `Bearer ${token}`;
+    response = await doFetch(
+      url,
+      body === undefined
+        ? { method: 'GET', headers: { authorization }, signal }
+        : {
+            method: 'POST',
+            headers: { authorization, 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+            signal,
+          },
+    );
     payload = await readJson(response);
   } catch (error) {
     const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
@@ -142,7 +162,7 @@ export async function testCall(
   options: GeneratorClientOptions,
   prompt: string,
 ): Promise<GeneratorResult<TestCallResponse>> {
-  return post(options, {
+  return send(options, {
     path: TEST_CALL_PATH,
     body: TestCallRequestSchema.parse({ prompt }),
     defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
@@ -159,7 +179,7 @@ export async function runRecipe(
   options: GeneratorClientOptions,
   request: RunRecipeRequest,
 ): Promise<GeneratorResult<RunRecipeResponse>> {
-  return post(options, {
+  return send(options, {
     path: RUN_RECIPE_PATH,
     body: RunRecipeRequestSchema.parse(request),
     defaultTimeoutMs: GENERATOR_RUN_TIMEOUT_MS,
@@ -177,5 +197,62 @@ export async function runRecipe(
         },
       };
     },
+  });
+}
+
+/** Período de datas inclusivas, em UTC (`AAAA-MM-DD`), como o motor soma. */
+export type CostPeriod = { from: string; to: string };
+
+const PeriodSchema = z
+  .object({ from: z.iso.date(), to: z.iso.date() })
+  .refine((period) => period.from <= period.to, 'período com início depois do fim');
+const SiteIdSchema = RunSourceSchema.shape.siteId;
+const ContentIdSchema = z.number().int().positive();
+
+const segment = (value: string | number) => encodeURIComponent(String(value));
+
+// Consultas de execuções e de custo (workspace#185, R3): o Backoffice nunca lê as tabelas do
+// motor, pede a ele. Argumento fora do formato é erro de programação e não chega ao motor, como
+// o pedido inválido das chamadas acima. Execução inexistente volta como `generator` (not_found).
+
+/** Uma execução registrada pelo motor: receita e versão, modelo, entradas, custo e duração. */
+export async function getRun(
+  options: GeneratorClientOptions,
+  runId: string,
+): Promise<GeneratorResult<Run>> {
+  return send(options, {
+    path: `${RUNS_PATH}/${segment(RunIdSchema.parse(runId))}`,
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: RunSchema,
+  });
+}
+
+/** As execuções de um conteúdo de um site, da mais antiga à mais recente, com o custo somado. */
+export async function getContentRuns(
+  options: GeneratorClientOptions,
+  siteId: string,
+  contentId: number,
+): Promise<GeneratorResult<ContentRuns>> {
+  const site = segment(SiteIdSchema.parse(siteId));
+  const content = segment(ContentIdSchema.parse(contentId));
+  return send(options, {
+    path: `${SITES_PATH}/${site}/contents/${content}/runs`,
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: ContentRunsSchema,
+  });
+}
+
+/** O custo conhecido de um site num período e quantas execuções ficaram com custo desconhecido. */
+export async function getSiteCost(
+  options: GeneratorClientOptions,
+  siteId: string,
+  period: CostPeriod,
+): Promise<GeneratorResult<SiteCost>> {
+  const site = segment(SiteIdSchema.parse(siteId));
+  const query = new URLSearchParams(PeriodSchema.parse(period));
+  return send(options, {
+    path: `${SITES_PATH}/${site}/cost?${query.toString()}`,
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: SiteCostSchema,
   });
 }

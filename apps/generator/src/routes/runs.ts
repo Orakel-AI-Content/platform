@@ -8,6 +8,8 @@
 // Caminho e período são validados antes de qualquer consulta. Os totais saem do SQL (o
 // `numeric` soma exato), nunca de uma soma em JS: custo nulo é desconhecido, fica fora da soma
 // e é contado à parte. O prompt gravado não sai em nenhuma rota (o contrato não o tem).
+// Execução ainda aberta (`running`, platform#1035) não aparece nem soma: o contrato só conhece
+// desfechos, e ela entra quando a rota de executar receita a fecha.
 import {
   ContentRunsSchema,
   RunInputsSchema,
@@ -19,7 +21,7 @@ import {
   type Run,
   type SiteCost,
 } from '@orakel/generator-contract';
-import { and, asc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.ts';
 import { executions } from '../db/schema.ts';
@@ -99,6 +101,9 @@ export function periodBounds({ from, to }: Period): { start: Date; end: Date } {
 
 type ExecutionRow = typeof executions.$inferSelect;
 
+/** Só execuções com desfecho; a aberta não existe para as consultas. */
+const finished = ne(executions.outcome, 'running');
+
 /**
  * A linha no formato do contrato. Tokens nulos (falha antes da chamada ao modelo) viram 0: na
  * falha, o contrato conta o que foi gasto até ela. As entradas passam pelo RunInputsSchema, que
@@ -136,7 +141,7 @@ export async function getRun(db: Db, rawId: string): Promise<QueryResult<Run>> {
   const [row] = await db
     .select()
     .from(executions)
-    .where(eq(executions.id, Number(rawId)))
+    .where(and(eq(executions.id, Number(rawId)), finished))
     .limit(1);
   return row === undefined ? notFound : { ok: true, value: toRun(row) };
 }
@@ -161,7 +166,9 @@ export async function getContentRuns(
       unknownCostRunCount: sql<number>`(count(*) filter (where ${executions.costUsd} is null) over ())::int`,
     })
     .from(executions)
-    .where(and(eq(executions.siteId, siteId.data), eq(executions.contentId, contentId.data)))
+    .where(
+      and(eq(executions.siteId, siteId.data), eq(executions.contentId, contentId.data), finished),
+    )
     .orderBy(asc(executions.startedAt), asc(executions.id));
   const totals = rows[0];
   return {
@@ -201,6 +208,7 @@ export async function getSiteCost(
         eq(executions.siteId, siteId.data),
         gte(executions.startedAt, start),
         lt(executions.startedAt, end),
+        finished,
       ),
     );
   return {

@@ -8,6 +8,13 @@
       "when": 1796159295785,
       "tag": "0000_execucoes",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796162550831,
+      "tag": "0001_registro_aberto",
+      "breakpoints": true
     }
   ]
 }
