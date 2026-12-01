@@ -64,6 +64,14 @@ const EnvObjectSchema = z.object({
    * rota interna, com o GENERATOR_TOKEN (contrato motor → Backoffice), na rede `internal`.
    */
   GENERATOR_API_URL: blankAsUndefined(z.url().default('http://backoffice-web:3000')),
+  /**
+   * Motor de geração (apps/generator) visto pelo Backoffice, no sentido Backoffice → motor:
+   * endereço e credencial do Backoffice no motor. Opcionais até o motor entrar no compose; quem
+   * chama o motor (src/bin/generator-test.ts) as exige. Não confundir com GENERATOR_API_URL e
+   * GENERATOR_TOKEN, do sentido motor → Backoffice.
+   */
+  GENERATOR_SERVICE_URL: optional(z.url()),
+  GENERATOR_SERVICE_TOKEN: optional(token),
 });
 
 export const EnvSchema = EnvObjectSchema.refine(

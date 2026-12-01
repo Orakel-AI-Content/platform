@@ -299,6 +299,9 @@ importers:
       '@orakel/events':
         specifier: workspace:*
         version: link:../../packages/events
+      '@orakel/generator-contract':
+        specifier: workspace:*
+        version: link:../../packages/generator-contract
       '@orakel/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens

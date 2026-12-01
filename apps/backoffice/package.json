@@ -32,6 +32,7 @@
     "@orakel/content-model": "workspace:*",
     "@orakel/core": "workspace:*",
     "@orakel/events": "workspace:*",
+    "@orakel/generator-contract": "workspace:*",
     "@orakel/tokens": "workspace:*",
     "@sentry/nextjs": "catalog:",
     "@sentry/node": "catalog:",
