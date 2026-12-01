@@ -792,8 +792,8 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `CLOUDFLARED_CREDENTIALS_FILE` | Seção 4                      | —        |
 | `CLOUDFLARE_ACCOUNT_ID`        | 3.2                          | —        |
 | `CLOUDFLARE_ZONE_READ_TOKEN`   | 3.3                          | 90 dias  |
-| `LLM_API_KEY`                  | Seção 8                      | 90 dias  |
-| `GENERATOR_LLM_API_KEY`        | 16.1                         | 90 dias  |
+| `LLM_API_KEY`                  | Seção 8                      | 12 meses |
+| `GENERATOR_LLM_API_KEY`        | 16.1                         | 12 meses |
 | `CLOUDFLARE_API_TOKEN`         | 15.4                         | 90 dias  |
 | `GITHUB_RELEASE_TOKEN`         | 15.6                         | 12 meses |
 | `CLOUDFLARE_INFRA_TOKEN`       | 15.5                         | 90 dias  |
@@ -1048,7 +1048,7 @@ o gestor guarda só as datas. As chaves age são a única cópia offline de segr
 | Token R2 `orakel-media`                    | 90 dias             |
 | Token `orakel-zone-read`                   | 90 dias             |
 | PAT `orakel-vps-ghcr`                      | 12 meses            |
-| Chave da Anthropic                         | 90 dias             |
+| Chave da Anthropic                         | 12 meses            |
 | Tokens internos e senha do Postgres        | 12 meses            |
 | Token `orakel-sites-deploy` (15.4)         | 90 dias             |
 | Token `orakel-sites-infra` (15.5)          | 90 dias             |
