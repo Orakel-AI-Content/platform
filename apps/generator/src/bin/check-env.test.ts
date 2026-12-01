@@ -45,6 +45,30 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     expect(linesOf({ ...generator, LLM_API_KEY: '' })).toMatch(/^- LLM_API_KEY: /);
   });
 
+  // platform#1020: a regra da chave cruza variáveis e roda mesmo com outro campo inválido. Sem o
+  // `when`, um campo ausente (issue que aborta, ao contrário de `min`) a fazia ser pulada.
+  it.each([
+    ['ausente', undefined],
+    ['curta', 'curto'],
+  ])('lista numa rodada a credencial %s e a chave que falta', (_, token) => {
+    expect(
+      checkEnv('generator', { ...generator, GENERATOR_SERVICE_TOKEN: token, LLM_API_KEY: '' }),
+    ).toEqual({
+      kind: 'invalid',
+      lines: [
+        expect.stringMatching(/^- GENERATOR_SERVICE_TOKEN: /),
+        expect.stringMatching(/^- LLM_API_KEY: /),
+      ],
+    });
+  });
+
+  it('com o modelo inválido, só o modelo, sem acusar a chave pela regra cruzada', () => {
+    expect(checkEnv('generator', { ...generator, LLM_MODEL: 'gpt', LLM_API_KEY: '' })).toEqual({
+      kind: 'invalid',
+      lines: [expect.stringMatching(/^- LLM_MODEL: /)],
+    });
+  });
+
   it('serviço desconhecido ou ausente', () => {
     expect(checkEnv('backoffice-web', generator)).toEqual({ kind: 'unknown-service' });
     expect(checkEnv(undefined, generator)).toEqual({ kind: 'unknown-service' });

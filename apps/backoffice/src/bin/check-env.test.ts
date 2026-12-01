@@ -101,6 +101,60 @@ describe('checkEnv: ambiente de cada serviço com os schemas do boot', () => {
     );
   });
 
+  // platform#1020: as regras cruzadas rodam mesmo com outro campo do schema inválido. Sem o `when`,
+  // um campo ausente (issue que aborta, ao contrário de `min` ou `regex`) as fazia ser puladas.
+  describe('lista numa rodada o campo inválido e o que a regra cruzada exige', () => {
+    it('web: a URL do banco ausente e a chave do provedor', () => {
+      expect(
+        checkEnv('backoffice-web', { ...app, DATABASE_URL: undefined, LLM_API_KEY: undefined }),
+      ).toEqual({
+        kind: 'invalid',
+        lines: [
+          expect.stringMatching(/^- DATABASE_URL: /),
+          expect.stringMatching(/^- LLM_API_KEY: /),
+        ],
+      });
+    });
+
+    it('build-runner: o DOCKER_HOST ausente e um segredo do tofu', () => {
+      expect(
+        checkEnv('build-runner', {
+          ...buildRunner,
+          DOCKER_HOST: undefined,
+          TOFU_STATE_PASSPHRASE: undefined,
+        }),
+      ).toEqual({
+        kind: 'invalid',
+        lines: [
+          expect.stringMatching(/^- DOCKER_HOST: /),
+          expect.stringMatching(/^- TOFU_STATE_PASSPHRASE: /),
+        ],
+      });
+    });
+
+    it('worker: o token da zona curto e o EDGE_LOCAL_URL do deploy local', () => {
+      expect(
+        checkEnv('backoffice-worker', {
+          ...worker,
+          DEPLOY_TARGET: 'local',
+          CLOUDFLARE_ZONE_READ_TOKEN: 'curto',
+        }),
+      ).toEqual({
+        kind: 'invalid',
+        lines: [
+          expect.stringMatching(/^- CLOUDFLARE_ZONE_READ_TOKEN: /),
+          expect.stringMatching(/^- EDGE_LOCAL_URL: /),
+        ],
+      });
+    });
+  });
+
+  it('com a condição da regra cruzada inválida, só ela, sem o que a regra exigiria', () => {
+    expect(
+      checkEnv('backoffice-web', { ...app, LLM_MODEL: 'gpt', LLM_API_KEY: undefined }),
+    ).toEqual({ kind: 'invalid', lines: [expect.stringMatching(/^- LLM_MODEL: /)] });
+  });
+
   it('o web não exige o que só o worker usa', () => {
     expect(checkEnv('backoffice-web', { ...app, DEPLOY_TARGET: 'cloudflare' })).toEqual({
       kind: 'ok',
