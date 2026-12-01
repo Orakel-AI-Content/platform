@@ -27,6 +27,7 @@ flowchart LR
     BO --- PG
     W --- PG
     AG --- PG
+    GEN ---|schema generator| PG
     BO --- S3
     BO -->|HTTP interno, Bearer| GEN
   end
@@ -52,7 +53,10 @@ flowchart LR
 
 - **Conteúdo:** o Backoffice é um monolito modular. Uma única imagem atende três
   comandos: web, `backoffice-worker` (jobs gerais e agregador, ADR 0009) e `build-runner`. É dono do schema
-  do Postgres e das migrações.
+  `public` do Postgres e das migrações dele. O motor de geração tem schema próprio no mesmo
+  Postgres (`generator`, com o controle `generator.__drizzle_migrations`) e migrações próprias
+  (`apps/generator/drizzle`, `pnpm db:migrate` da unidade), sem chave estrangeira para o
+  Backoffice: as duas migrações rodam em qualquer ordem (ADR 0034).
 - **Entrega:** a imagem `site-builder` lê a API de exportação e gera o site estático de
   cada `SITE_ID`; o `wrangler.jsonc` de cada site é gerado pelo `build-site`. O SSR do
   `apps/blog` existe só para a visualização no Backoffice: a prévia, um container que o

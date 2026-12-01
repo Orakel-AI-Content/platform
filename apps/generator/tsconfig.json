@@ -3,5 +3,5 @@
   "compilerOptions": {
     // Processo rodado pelo Node 24 direto do .ts (node src/bin/serve.ts).
   },
-  "include": ["src", "*.ts"]
+  "include": ["src", "test", "*.ts"]
 }
