@@ -2,18 +2,21 @@
 
 Motor de geração de conteúdo: serviço HTTP interno, chamado pelo Backoffice, único lugar da
 plataforma que fala com o LLM (ADR 0034). Nesta versão tem saúde, credencial, ambiente
-validado no boot, encerramento limpo e a chamada de teste ao LLM, com o modo `fixture`.
+validado no boot, encerramento limpo, a chamada de teste ao LLM e "executar receita" no modo
+geração, todos com o modo `fixture`.
 
 ## Rotas
 
-| Rota                 | Credencial | Resposta                                                                                                                                                                  |
-| -------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`        | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)                                                                                                              |
-| `POST /v1/test-call` | Bearer     | 200, `TestCallResponseSchema` (`text`, `model`, `usage`); corpo fora do `TestCallRequestSchema`: 400 `bad_request`; erro ou prazo do provedor: 503 `provider_unavailable` |
-| qualquer outra       | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                  |
+| Rota                  | Credencial | Resposta                                                                                                                                                                                                                                                                                                                                  |
+| --------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`         | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)                                                                                                                                                                                                                                                                              |
+| `POST /v1/test-call`  | Bearer     | 200, `TestCallResponseSchema` (`text`, `model`, `usage`); corpo fora do `TestCallRequestSchema`: 400 `bad_request`; erro ou prazo do provedor: 503 `provider_unavailable`                                                                                                                                                                 |
+| `POST /v1/run-recipe` | Bearer     | 200, `RunRecipeResponseSchema` (`output` no formato da receita, `recipe` com id e versão, `model`, `usage`, `summary` vazio); seção exigida ausente: 422 `MissingSectionsErrorSchema`; corpo fora do contrato, receita desconhecida ou modo `adjust`: 400 `bad_request`; erro, prazo ou saída fora do formato: 503 `provider_unavailable` |
+| qualquer outra        | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                                                                                                                                                                                  |
 
-Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract`; quem chama decide pelo
-`error.code`, nunca pela mensagem.
+Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract` (o de seção ausente, o
+`MissingSectionsErrorSchema`); quem chama decide pelo `error.code`, nunca pela mensagem. Teto
+de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acima dele, 400.
 
 ## Variáveis
 
@@ -66,6 +69,19 @@ Backoffice usa) e `instructions` (texto de base). Por enquanto só há a receita
 Precedência: a receita prevalece no estrutural (formato da saída, uso dos fatos, regras de
 segurança); a instrução extra prevalece no resto (tom, estilo, ênfase, conteúdo). O bloco da
 instrução extra traz essa regra escrita, e sem instrução extra ele não aparece.
+
+## Executar receita
+
+`POST /v1/run-recipe` (`src/routes/run-recipe.ts`), no modo `generate`: valida o pedido pelo
+`RunRecipeRequestSchema`, resolve a receita no registro e, se falta seção exigida, responde
+422 com a lista sem chamar o LLM. Senão monta o pedido com `buildRecipePrompt` e chama o
+`generateText` com `Output.object` (schema de saída da receita, nomeado com o id dela). Uma
+tentativa só, até 4000 tokens de saída e prazo de 80 s, abaixo dos 90 s do cliente do
+Backoffice. Saída que não passa no schema da receita vira `provider_unavailable`; nem ela nem a
+mensagem do provedor vão para a resposta ou o log. O modo `adjust` responde `bad_request` até
+a #1024. Em `fixture`, o modelo simulado devolve a saída fixa da receita
+(`FIXTURE_RECIPE_OUTPUTS`, em `src/llm/fixture.ts`), sem rede: receita nova precisa de uma
+entrada ali. Nada é gravado: o registro da execução entra na #1035.
 
 ## Imagem e deploy
 

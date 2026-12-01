@@ -1,12 +1,28 @@
 // Modo `fixture` (workspace#182, R4): o modelo simulado do AI SDK no lugar do provedor, sem
 // rede e determinístico. Mesmo molde do fixture do Backoffice, copiado porque um app não
-// importa o outro; aqui a resposta é texto, não um artigo.
+// importa o outro.
+//
+// Pedido de texto (chamada de teste): devolve fixtureText do prompt. Pedido de saída
+// estruturada (executar receita): a rota nomeia a saída com o id da receita, e o fixture
+// devolve a saída fixa dela em FIXTURE_RECIPE_OUTPUTS, já no formato da receita.
+import { EXAMPLE_RECIPE_ID, type ExampleRecipeOutput } from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
 
 /** Tokens fixos de cada chamada do fixture, para o uso ser reproduzível nos testes. */
 export const FIXTURE_USAGE = { inputTokens: 10, outputTokens: 20 } as const;
 
-type Prompt = Parameters<MockLanguageModelV4['doGenerate']>[0]['prompt'];
+type CallOptions = Parameters<MockLanguageModelV4['doGenerate']>[0];
+type Prompt = CallOptions['prompt'];
+
+/**
+ * Saída fixa de cada receita, válida pelo schema de saída dela. Receita nova sem entrada aqui
+ * quebra o teste do fixture, que percorre RECIPES.
+ */
+export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
+  [EXAMPLE_RECIPE_ID]: {
+    text: 'Texto de teste do modo fixture: um site de exemplo para quem chega pela primeira vez.',
+  } satisfies ExampleRecipeOutput,
+};
 
 function userText(prompt: Prompt): string {
   return prompt
@@ -20,13 +36,25 @@ export function fixtureText(prompt: string): string {
   return `Resposta de teste do modo fixture para: ${prompt}`;
 }
 
+/** O texto da resposta: a saída da receita nomeada, em JSON, ou o eco do prompt. */
+function responseText({ prompt, responseFormat }: CallOptions): string {
+  if (responseFormat?.type === 'json') {
+    const output = FIXTURE_RECIPE_OUTPUTS[responseFormat.name ?? ''];
+    if (output === undefined) {
+      throw new Error(`Fixture sem saída para a receita ${responseFormat.name ?? '(sem nome)'}`);
+    }
+    return JSON.stringify(output);
+  }
+  return fixtureText(userText(prompt));
+}
+
 export function fixtureModel(): MockLanguageModelV4 {
   return new MockLanguageModelV4({
     provider: 'fixture',
     modelId: 'fixture',
-    doGenerate: ({ prompt }) =>
+    doGenerate: (options) =>
       Promise.resolve({
-        content: [{ type: 'text', text: fixtureText(userText(prompt)) }],
+        content: [{ type: 'text', text: responseText(options) }],
         finishReason: { unified: 'stop', raw: undefined },
         usage: {
           inputTokens: {

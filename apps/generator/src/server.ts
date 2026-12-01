@@ -4,6 +4,7 @@
 //   GET /health          público, devolve HealthSchema (o Backoffice e o compose conferem)
 //   o resto              exige Authorization: Bearer <GENERATOR_SERVICE_TOKEN>; sem ele, 401
 //   POST /v1/test-call   chamada de teste ao LLM (routes/test-call.ts)
+//   POST /v1/run-recipe  executar receita, modo geração (routes/run-recipe.ts)
 //
 // O modelo do LLM chega resolvido do boot (llm/model.ts), e os testes injetam o fixture.
 // Toda resposta segue o @orakel/generator-contract, inclusive as de erro.
@@ -14,10 +15,17 @@ import {
   HealthSchema,
   type ErrorCode,
   type ErrorResponse,
+  type MissingSectionsError,
 } from '@orakel/generator-contract';
 import type { Logger } from 'pino';
 import type { Env } from './env.ts';
 import type { ResolvedModel } from './llm/model.ts';
+import {
+  RUN_MAX_BODY_BYTES,
+  RUN_RECIPE_PATH,
+  runRecipe,
+  type RunRecipeFailure,
+} from './routes/run-recipe.ts';
 import { TEST_CALL_PATH, testCall } from './routes/test-call.ts';
 
 export type ServerEnv = Pick<Env, 'GENERATOR_VERSION' | 'GENERATOR_SERVICE_TOKEN'>;
@@ -58,24 +66,62 @@ function sendError(res: ServerResponse, code: ErrorCode, message: string): void 
   sendJson(res, STATUS[code], body);
 }
 
-/** Teto do corpo: o prompt do contrato tem até 4000 caracteres. */
+/**
+ * Seção exigida ausente: 422, para não se confundir com o bad_request. O Backoffice decide
+ * pelo corpo (MissingSectionsErrorSchema), não pelo status.
+ */
+export const MISSING_SECTIONS_STATUS = 422;
+
+function sendRunRecipeError(res: ServerResponse, failure: RunRecipeFailure): void {
+  if (failure.code !== 'missing_profile_sections') {
+    sendError(res, failure.code, failure.message);
+    return;
+  }
+  const body: MissingSectionsError = {
+    error: {
+      code: failure.code,
+      message: failure.message,
+      missingSections: failure.missingSections,
+    },
+  };
+  sendJson(res, MISSING_SECTIONS_STATUS, body);
+}
+
+/** Teto do corpo da chamada de teste: o prompt do contrato tem até 4000 caracteres. */
 export const MAX_BODY_BYTES = 64 * 1024;
 
 class BodyError extends Error {}
 
-/** Lê o corpo JSON; corpo grande demais ou JSON inválido vira BodyError (bad_request). */
-async function readJson(req: IncomingMessage): Promise<unknown> {
+/** Lê o corpo JSON; corpo acima do teto ou JSON inválido vira BodyError (bad_request). */
+async function readJson(req: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new BodyError('Corpo grande demais');
+    if (size > maxBytes) throw new BodyError('Corpo grande demais');
     chunks.push(chunk);
   }
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
   } catch {
     throw new BodyError('Corpo não é JSON válido');
+  }
+}
+
+const NO_BODY = Symbol('sem corpo');
+
+/** Lê o corpo da rota; se ele não serve, já responde bad_request e devolve NO_BODY. */
+async function readBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBytes: number,
+): Promise<unknown> {
+  try {
+    return await readJson(req, maxBytes);
+  } catch (error) {
+    if (!(error instanceof BodyError)) throw error;
+    sendError(res, 'bad_request', error.message);
+    return NO_BODY;
   }
 }
 
@@ -101,17 +147,19 @@ async function route(
     return;
   }
   if (pathname === TEST_CALL_PATH && req.method === 'POST') {
-    let body: unknown;
-    try {
-      body = await readJson(req);
-    } catch (error) {
-      if (!(error instanceof BodyError)) throw error;
-      sendError(res, 'bad_request', error.message);
-      return;
-    }
+    const body = await readBody(req, res, MAX_BODY_BYTES);
+    if (body === NO_BODY) return;
     const result = await testCall(model, body, { logger });
     if (result.ok) sendJson(res, 200, result.value);
     else sendError(res, result.code, result.message);
+    return;
+  }
+  if (pathname === RUN_RECIPE_PATH && req.method === 'POST') {
+    const body = await readBody(req, res, RUN_MAX_BODY_BYTES);
+    if (body === NO_BODY) return;
+    const result = await runRecipe(model, body, { logger });
+    if (result.ok) sendJson(res, 200, result.value);
+    else sendRunRecipeError(res, result);
     return;
   }
   sendError(res, 'not_found', 'Rota inexistente');
