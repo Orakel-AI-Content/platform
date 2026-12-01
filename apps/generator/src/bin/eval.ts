@@ -26,6 +26,7 @@ import {
 } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { EvalEnvSchema } from '../env.ts';
+import type { ExecutionLog } from '../executions.ts';
 import { resolveModel, singleModel, type ResolvedModel } from '../llm/model.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import { getRecipe, RECIPES } from '../recipes/registry.ts';
@@ -132,6 +133,15 @@ function toStep(comment: string | undefined, result: RunRecipeResult): EvalStep 
   return { ...head, error };
 }
 
+/**
+ * A avaliação não registra execução (não há banco): o registro aceita abrir e fechar e descarta
+ * tudo. O `runId` que ele devolve não entra no resultado (`toStep` não o copia).
+ */
+const discardExecutions: ExecutionLog = {
+  open: () => Promise.resolve('eval'),
+  close: () => Promise.resolve(),
+};
+
 export type RunCasesOptions = {
   timeoutMs?: number;
   log?: (line: string) => void;
@@ -153,12 +163,18 @@ export async function runCases(
         ? { profile: evalCase.profile }
         : { profile: evalCase.profile, extraInstructions: evalCase.extraInstructions };
     const base = { recipeId: recipe.id, ...input };
-    let previous = await runRecipe(models, { mode: 'generate', ...base }, options);
+    let previous = await runRecipe(
+      models,
+      discardExecutions,
+      { mode: 'generate', ...base },
+      options,
+    );
     const steps = [toStep(undefined, previous)];
     for (const comment of evalCase.adjustments) {
       if (!previous.ok) break;
       previous = await runRecipe(
         models,
+        discardExecutions,
         {
           mode: 'adjust',
           ...base,

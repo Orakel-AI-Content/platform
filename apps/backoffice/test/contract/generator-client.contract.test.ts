@@ -2,15 +2,27 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 import {
+  ContentRunsSchema,
   ErrorResponseSchema,
+  RunSchema,
+  SiteCostSchema,
   TestCallRequestSchema,
   TestCallResponseSchema,
+  type ContentRuns,
   type ErrorResponse,
+  type Run,
+  type SiteCost,
   type TestCallResponse,
 } from '@orakel/generator-contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { TEST_CALL_PATH, testCall } from '../../src/domain/generator/client.ts';
+import {
+  TEST_CALL_PATH,
+  getContentRuns,
+  getRun,
+  getSiteCost,
+  testCall,
+} from '../../src/domain/generator/client.ts';
 
 // Cliente do motor contra um servidor HTTP de verdade que responde pelo
 // @orakel/generator-contract: o servidor valida o pedido e a própria resposta com os mesmos
@@ -36,7 +48,65 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(raw) as unknown;
 }
 
+const run: Run = {
+  id: '42',
+  source: { siteId: 'jardim', contentId: 7 },
+  recipe: { id: 'example', version: 1 },
+  inputs: { mode: 'generate', profile: { theme_audience: 'Jardinagem.' } },
+  model: 'fixture',
+  usage: { inputTokens: 10, outputTokens: 4 },
+  costUsd: null,
+  durationMs: 1200,
+  startedAt: '2026-11-30T12:00:00.000Z',
+  outcome: { status: 'succeeded' },
+};
+
+/** As consultas do motor (routes/runs.ts), com as respostas validadas pelo contrato. */
+function handleQuery(url: URL, res: ServerResponse): boolean {
+  const { pathname, searchParams } = url;
+  if (pathname === '/v1/runs/42') {
+    send(res, 200, RunSchema.parse(run));
+  } else if (pathname.startsWith('/v1/runs/')) {
+    sendError(res, 404, { code: 'not_found', message: 'Execução inexistente' });
+  } else if (pathname === '/v1/sites/jardim/contents/7/runs') {
+    const body: ContentRuns = {
+      siteId: 'jardim',
+      contentId: 7,
+      runs: [run, { ...run, id: '43', costUsd: 0.002 }],
+      knownCostUsd: 0.002,
+      runCount: 2,
+      unknownCostRunCount: 1,
+    };
+    send(res, 200, ContentRunsSchema.parse(body));
+  } else if (pathname === '/v1/sites/jardim/cost') {
+    const body: SiteCost = {
+      siteId: 'jardim',
+      from: searchParams.get('from') ?? '',
+      to: searchParams.get('to') ?? '',
+      knownCostUsd: 0.0123,
+      runCount: 3,
+      unknownCostRunCount: 1,
+    };
+    send(res, 200, SiteCostSchema.parse(body));
+  } else {
+    return false;
+  }
+  return true;
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method === 'GET') {
+    if (req.headers.authorization !== `Bearer ${TOKEN}`) {
+      sendError(res, 401, { code: 'unauthorized', message: 'credencial inválida' });
+      return;
+    }
+    if (mode === 'slow') return;
+    if (mode === 'off-contract') {
+      send(res, 200, { id: '42' });
+      return;
+    }
+    if (handleQuery(new URL(req.url ?? '/', 'http://generator'), res)) return;
+  }
   if (req.method !== 'POST' || req.url !== TEST_CALL_PATH) {
     sendError(res, 404, { code: 'not_found', message: 'rota desconhecida' });
     return;
@@ -130,5 +200,70 @@ describe('cliente do motor contra servidor no contrato', () => {
       'Diga olá.',
     );
     expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+  });
+
+  describe('consultas de execuções e de custo', () => {
+    it('uma execução: receita, modelo, entradas, custo desconhecido e duração', async () => {
+      mode = 'ok';
+      expect(await getRun({ baseUrl, token: TOKEN }, '42')).toEqual({ ok: true, value: run });
+    });
+
+    it('execução inexistente: falha do motor com not_found', async () => {
+      mode = 'ok';
+      expect(await getRun({ baseUrl, token: TOKEN }, '99')).toMatchObject({
+        ok: false,
+        error: { kind: 'generator', message: expect.stringContaining('not_found') as string },
+      });
+    });
+
+    it('execuções de um conteúdo, com o custo somado', async () => {
+      mode = 'ok';
+      const result = await getContentRuns({ baseUrl, token: TOKEN }, 'jardim', 7);
+      expect(result).toMatchObject({
+        ok: true,
+        value: { runCount: 2, unknownCostRunCount: 1, knownCostUsd: 0.002 },
+      });
+    });
+
+    it('total de um site num período', async () => {
+      mode = 'ok';
+      const period = { from: '2026-11-01', to: '2026-11-30' };
+      expect(await getSiteCost({ baseUrl, token: TOKEN }, 'jardim', period)).toEqual({
+        ok: true,
+        value: {
+          siteId: 'jardim',
+          ...period,
+          knownCostUsd: 0.0123,
+          runCount: 3,
+          unknownCostRunCount: 1,
+        },
+      });
+    });
+
+    it('credencial errada vira unauthorized, sem o valor', async () => {
+      mode = 'ok';
+      const wrong = 'x'.repeat(32);
+      const result = await getRun({ baseUrl, token: wrong }, '42');
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+      expect(JSON.stringify(result)).not.toContain(wrong);
+    });
+
+    it('resposta fora do contrato vira contract', async () => {
+      mode = 'off-contract';
+      expect(await getRun({ baseUrl, token: TOKEN }, '42')).toMatchObject({
+        ok: false,
+        error: { kind: 'contract' },
+      });
+    });
+
+    it('motor que não responde vira unreachable dentro do prazo', async () => {
+      mode = 'slow';
+      const period = { from: '2026-11-01', to: '2026-11-30' };
+      const options = { baseUrl, token: TOKEN, timeoutMs: 300 };
+      expect(await getSiteCost(options, 'jardim', period)).toMatchObject({
+        ok: false,
+        error: { kind: 'unreachable' },
+      });
+    });
   });
 });

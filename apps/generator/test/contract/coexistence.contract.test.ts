@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTempDatabase,
   describeSchema,
+  generatorMigrationCount,
   migrationRows,
   runMigrateCommand,
   type TempDatabase,
@@ -70,7 +71,7 @@ describe('motor e Backoffice no mesmo banco', () => {
         expected.applied?.map((row) => row.split(' ').at(-1)),
       );
 
-      expect(await migrationRows(shared.pool, 'generator')).toHaveLength(1);
+      expect(await migrationRows(shared.pool, 'generator')).toHaveLength(generatorMigrationCount());
       const generatorTables = await describeSchema(shared.pool, 'generator');
       expect(generatorTables.some((line) => line.startsWith('__drizzle_migrations.'))).toBe(true);
       expect(generatorTables.some((line) => line.startsWith('executions.'))).toBe(true);
