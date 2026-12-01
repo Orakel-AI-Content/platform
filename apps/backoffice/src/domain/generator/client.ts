@@ -1,7 +1,13 @@
 import {
   ErrorResponseSchema,
+  MissingSectionsErrorSchema,
+  RunRecipeRequestSchema,
+  RunRecipeResponseSchema,
   TestCallRequestSchema,
   TestCallResponseSchema,
+  type ProfileSectionId,
+  type RunRecipeRequest,
+  type RunRecipeResponse,
   type TestCallResponse,
 } from '@orakel/generator-contract';
 import type { z } from 'zod';
@@ -20,6 +26,15 @@ export const TEST_CALL_PATH = '/v1/test-call';
  */
 export const GENERATOR_TIMEOUT_MS = 4000;
 
+/** Rota de "executar receita" no motor, para geração e ajuste (#1023 serve a mesma). */
+export const RUN_RECIPE_PATH = '/v1/run-recipe';
+
+/**
+ * Prazo de "executar receita": uma geração leva bem mais que a chamada de teste. O prazo do
+ * provedor no motor fica abaixo deste, para o motor responder `provider_unavailable` antes.
+ */
+export const GENERATOR_RUN_TIMEOUT_MS = 90_000;
+
 export type GeneratorClientOptions = {
   baseUrl: string;
   token: string;
@@ -32,11 +47,15 @@ export type GeneratorClientOptions = {
  * - `unreachable`: rede recusada, nome não resolvido ou prazo esgotado;
  * - `unauthorized`: o motor recusou a credencial;
  * - `contract`: a resposta não segue o contrato (inclusive em 2xx);
- * - `generator`: o motor respondeu com um erro do contrato (provedor fora do ar, interno…).
+ * - `generator`: o motor respondeu com um erro do contrato (provedor fora do ar, interno…);
+ * - `missing_sections`: a receita exige seções do perfil ausentes ou vazias, listadas em
+ *   `missingSections` (só em "executar receita").
  */
 export type GeneratorFailureKind = 'unreachable' | 'unauthorized' | 'contract' | 'generator';
 
-export type GeneratorFailure = { kind: GeneratorFailureKind; message: string };
+export type GeneratorFailure =
+  | { kind: GeneratorFailureKind; message: string }
+  | { kind: 'missing_sections'; message: string; missingSections: ProfileSectionId[] };
 
 export type GeneratorResult<T> = { ok: true; value: T } | { ok: false; error: GeneratorFailure };
 
@@ -128,5 +147,35 @@ export async function testCall(
     body: TestCallRequestSchema.parse({ prompt }),
     defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
     success: TestCallResponseSchema,
+  });
+}
+
+/**
+ * Executa uma receita no motor, em geração ou ajuste (o `mode` do pedido decide), e devolve a
+ * saída com receita, versão, modelo, uso e resumo já validados pelo contrato. A saída segue
+ * `unknown`: quem consome a valida pelo schema de saída da receita.
+ */
+export async function runRecipe(
+  options: GeneratorClientOptions,
+  request: RunRecipeRequest,
+): Promise<GeneratorResult<RunRecipeResponse>> {
+  return post(options, {
+    path: RUN_RECIPE_PATH,
+    body: RunRecipeRequestSchema.parse(request),
+    defaultTimeoutMs: GENERATOR_RUN_TIMEOUT_MS,
+    success: RunRecipeResponseSchema,
+    onError: (status, payload) => {
+      const missing = MissingSectionsErrorSchema.safeParse(payload);
+      if (!missing.success) return commonError(status, payload);
+      const { missingSections } = missing.data.error;
+      return {
+        ok: false,
+        error: {
+          kind: 'missing_sections',
+          message: `o perfil não tem as seções exigidas pela receita (${status}): ${missingSections.join(', ')}`,
+          missingSections,
+        },
+      };
+    },
   });
 }
