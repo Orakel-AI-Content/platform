@@ -102,6 +102,17 @@ export type Env = z.infer<typeof EnvSchema>;
  */
 export const DatabaseEnvSchema = EnvObjectSchema.pick({ DATABASE_URL: true });
 
+/**
+ * Só o que a avaliação de receitas (src/bin/eval.ts) lê: roda à mão, fora do motor, e não
+ * precisa do token nem do banco. A recusa de `fixture` e de chave ausente fica no próprio bin.
+ */
+export const EvalEnvSchema = EnvObjectSchema.pick({
+  LLM_MODEL: true,
+  LLM_RECIPE_MODELS: true,
+  LLM_API_KEY: true,
+});
+export type EvalEnv = z.infer<typeof EvalEnvSchema>;
+
 export class EnvError extends Error {
   override name = 'EnvError';
 }

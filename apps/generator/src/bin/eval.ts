@@ -1,0 +1,283 @@
+// Avaliação de receita (workspace#184, R6): roda os casos de uma receita com o modelo real e
+// grava o resultado em evals/<receita>/result.json, versionado, para a comparação com a rodada
+// anterior aparecer no diff do PR que muda a receita. Roda à mão, com a chave de quem roda; fica
+// fora do pnpm test e do CI. A nota é de quem revisa: não há juiz nem nota automática.
+//
+// Cada passo passa pelo runRecipe em processo (a mesma validação e o mesmo pedido da rota), sem
+// HTTP, token nem banco. O modelo é o da receita, como na rota (LLM_RECIPE_MODELS, senão
+// LLM_MODEL), e `fixture` é recusado. Os ajustes de um caso são encadeados como a tela faz: cada
+// um leva a proposta e o resumo devolvidos pelo passo anterior.
+//
+// Resultado em ordem fixa e sem carimbo de hora (o git log diz quando): duas rodadas com as
+// mesmas saídas gravam o mesmo arquivo. A chave não vai para o resultado nem para o log, que só
+// leva nomes, códigos e mensagens do contrato (sem a mensagem do provedor).
+//
+//   pnpm eval <receita>   0 ok · 1 ambiente ou casos inválidos, ou passo com falha · 2 uso
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  COMMENT_MAX_LENGTH,
+  EXTRA_INSTRUCTIONS_MAX_LENGTH,
+  ProfileSchema,
+  type Profile,
+  type ProfileSectionId,
+  type RecipeRef,
+  type Usage,
+} from '@orakel/generator-contract';
+import { z } from 'zod';
+import { EvalEnvSchema } from '../env.ts';
+import { resolveModel, singleModel, type ResolvedModel } from '../llm/model.ts';
+import type { Recipe } from '../recipes/recipe.ts';
+import { getRecipe, RECIPES } from '../recipes/registry.ts';
+import { runRecipe, type RunRecipeResult } from '../routes/run-recipe.ts';
+
+export const EXIT_OK = 0;
+export const EXIT_INVALID = 1;
+export const EXIT_USAGE = 2;
+
+/** Pasta dos casos e dos resultados, uma subpasta por receita. */
+export const EVALS_DIR = path.join(import.meta.dirname, '..', '..', 'evals');
+export const CASES_FILE = 'cases.json';
+export const RESULT_FILE = 'result.json';
+
+/** Um caso: a geração e, opcionalmente, ajustes por comentário em sequência. */
+export const EvalCaseSchema = z.strictObject({
+  /** Identifica o caso no resultado e no log. */
+  name: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use letras minúsculas, dígitos e hífen'),
+  /** O que quem revisa confere na saída; a comparação é humana. */
+  check: z.string().trim().min(1),
+  profile: ProfileSchema,
+  extraInstructions: z.string().trim().min(1).max(EXTRA_INSTRUCTIONS_MAX_LENGTH).optional(),
+  /** Comentários de ajuste, aplicados em ordem sobre a proposta anterior. */
+  adjustments: z.array(z.string().trim().min(1).max(COMMENT_MAX_LENGTH)).default([]),
+});
+export type EvalCase = z.infer<typeof EvalCaseSchema>;
+
+export const EvalCasesSchema = z
+  .strictObject({ cases: z.array(EvalCaseSchema).min(1) })
+  .refine(({ cases }) => new Set(cases.map((c) => c.name)).size === cases.length, {
+    message: 'Há nome de caso repetido',
+    path: ['cases'],
+  });
+export type EvalCases = z.infer<typeof EvalCasesSchema>;
+
+type StepError = {
+  code: string;
+  message: string;
+  missingSections?: ProfileSectionId[];
+};
+
+/** Um passo do caso: a geração (sem `comment`) ou um ajuste, com a saída ou o erro. */
+export type EvalStep =
+  | {
+      comment?: string;
+      output: unknown;
+      summary: string;
+      recipe: RecipeRef;
+      model: string;
+      usage: Usage;
+    }
+  | { comment?: string; error: StepError };
+
+export type EvalCaseResult = {
+  name: string;
+  check: string;
+  input: { profile: Profile; extraInstructions?: string };
+  steps: EvalStep[];
+};
+
+export type EvalResult = { recipe: RecipeRef; cases: EvalCaseResult[] };
+
+export type EvalModelResult = { ok: true; model: ResolvedModel } | { ok: false; message: string };
+
+/**
+ * O modelo real da receita, pela mesma regra da rota. Recusa `fixture` e chave ausente; as
+ * mensagens citam a variável, nunca o valor.
+ */
+export function resolveEvalModel(
+  source: Record<string, string | undefined>,
+  recipeId: string,
+): EvalModelResult {
+  const parsed = EvalEnvSchema.safeParse(source);
+  if (!parsed.success) {
+    const problems = parsed.error.issues
+      .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+      .join('; ');
+    return { ok: false, message: `Variáveis inválidas — ${problems}` };
+  }
+  const env = parsed.data;
+  const fromMap = env.LLM_RECIPE_MODELS[recipeId];
+  const id = fromMap ?? env.LLM_MODEL;
+  if (id === 'fixture') {
+    const variable = fromMap === undefined ? 'LLM_MODEL' : 'LLM_RECIPE_MODELS';
+    return {
+      ok: false,
+      message: `${variable} usa fixture para a receita ${recipeId}; a avaliação só roda com o modelo real (anthropic:<modelo>)`,
+    };
+  }
+  if (env.LLM_API_KEY === undefined) {
+    return { ok: false, message: `Defina LLM_API_KEY: a avaliação roda com o modelo real (${id})` };
+  }
+  return { ok: true, model: resolveModel(id, env.LLM_API_KEY) };
+}
+
+function toStep(comment: string | undefined, result: RunRecipeResult): EvalStep {
+  const head = comment === undefined ? {} : { comment };
+  if (result.ok) {
+    const { output, summary, recipe, model, usage } = result.value;
+    return { ...head, output, summary, recipe, model, usage };
+  }
+  const error: StepError = { code: result.code, message: result.message };
+  if ('missingSections' in result) error.missingSections = result.missingSections;
+  return { ...head, error };
+}
+
+export type RunCasesOptions = {
+  timeoutMs?: number;
+  log?: (line: string) => void;
+};
+
+/** Roda os casos em sequência; um passo com falha encerra o caso, e a falha fica no resultado. */
+export async function runCases(
+  model: ResolvedModel,
+  recipe: Recipe,
+  { cases }: EvalCases,
+  { timeoutMs, log = () => undefined }: RunCasesOptions = {},
+): Promise<EvalResult> {
+  const models = singleModel(model);
+  const options = timeoutMs === undefined ? {} : { timeoutMs };
+  const results: EvalCaseResult[] = [];
+  for (const evalCase of cases) {
+    const input =
+      evalCase.extraInstructions === undefined
+        ? { profile: evalCase.profile }
+        : { profile: evalCase.profile, extraInstructions: evalCase.extraInstructions };
+    const base = { recipeId: recipe.id, ...input };
+    let previous = await runRecipe(models, { mode: 'generate', ...base }, options);
+    const steps = [toStep(undefined, previous)];
+    for (const comment of evalCase.adjustments) {
+      if (!previous.ok) break;
+      previous = await runRecipe(
+        models,
+        {
+          mode: 'adjust',
+          ...base,
+          currentOutput: previous.value.output,
+          comment,
+          summary: previous.value.summary,
+        },
+        options,
+      );
+      steps.push(toStep(comment, previous));
+    }
+    const failed = steps.find((step) => 'error' in step);
+    log(
+      failed !== undefined && 'error' in failed
+        ? `${evalCase.name}: falhou no passo ${String(steps.length)} de ${String(evalCase.adjustments.length + 1)} — ${failed.error.code}: ${failed.error.message}`
+        : `${evalCase.name}: ok (${String(steps.length)} ${steps.length === 1 ? 'passo' : 'passos'})`,
+    );
+    results.push({ name: evalCase.name, check: evalCase.check, input, steps });
+  }
+  return { recipe: { id: recipe.id, version: recipe.version }, cases: results };
+}
+
+/** O arquivo de resultado: JSON indentado, na ordem em que o resultado foi montado. */
+export function formatResult(result: EvalResult): string {
+  return `${JSON.stringify(result, null, 2)}\n`;
+}
+
+export function hasFailure(result: EvalResult): boolean {
+  return result.cases.some((evalCase) => evalCase.steps.some((step) => 'error' in step));
+}
+
+export type EvaluateOptions = {
+  recipeId: string | undefined;
+  env: Record<string, string | undefined>;
+  dir?: string;
+  log?: (line: string) => void;
+  error?: (line: string) => void;
+  /** Troca a resolução do modelo nos testes, que nunca chamam o provedor. */
+  resolve?: typeof resolveEvalModel;
+  timeoutMs?: number;
+};
+
+async function readCases(
+  file: string,
+): Promise<{ ok: true; cases: EvalCases } | { ok: false; message: string }> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch {
+    return { ok: false, message: `Sem casos de avaliação em ${file}` };
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, message: `${file} não é um JSON válido` };
+  }
+  const parsed = EvalCasesSchema.safeParse(json);
+  if (parsed.success) return { ok: true, cases: parsed.data };
+  const problems = parsed.error.issues
+    .map((issue) => `- ${issue.path.join('.')}: ${issue.message}`)
+    .join('\n');
+  return { ok: false, message: `Casos inválidos em ${file}:\n${problems}` };
+}
+
+/** Lê os casos da receita, roda-os com o modelo real e grava o resultado. Devolve o exit code. */
+export async function evaluate({
+  recipeId,
+  env,
+  dir = EVALS_DIR,
+  log = () => undefined,
+  error = () => undefined,
+  resolve = resolveEvalModel,
+  timeoutMs,
+}: EvaluateOptions): Promise<number> {
+  const found = recipeId === undefined ? undefined : getRecipe(recipeId);
+  if (found === undefined || !found.ok) {
+    const known = RECIPES.map((recipe) => recipe.id).join(', ');
+    error(`Receita desconhecida: ${recipeId ?? '(nenhuma)'}. Use: pnpm eval <receita> (${known})`);
+    return EXIT_USAGE;
+  }
+  const { recipe } = found;
+
+  const resolved = resolve(env, recipe.id);
+  if (!resolved.ok) {
+    error(resolved.message);
+    return EXIT_INVALID;
+  }
+
+  const read = await readCases(path.join(dir, recipe.id, CASES_FILE));
+  if (!read.ok) {
+    error(read.message);
+    return EXIT_INVALID;
+  }
+
+  log(
+    `Avaliando ${recipe.id} v${String(recipe.version)} com ${resolved.model.id}: ${String(read.cases.cases.length)} casos`,
+  );
+  const result = await runCases(
+    resolved.model,
+    recipe,
+    read.cases,
+    timeoutMs === undefined ? { log } : { log, timeoutMs },
+  );
+  const resultFile = path.join(dir, recipe.id, RESULT_FILE);
+  await writeFile(resultFile, formatResult(result));
+  log(`Resultado em ${resultFile}; compare com a rodada anterior pelo git diff`);
+  return hasFailure(result) ? EXIT_INVALID : EXIT_OK;
+}
+
+if (import.meta.main) {
+  process.exitCode = await evaluate({
+    recipeId: process.argv[2],
+    env: process.env,
+    log: (line) => {
+      console.log(line);
+    },
+    error: (line) => {
+      console.error(line);
+    },
+  });
+}

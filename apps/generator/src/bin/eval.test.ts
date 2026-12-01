@@ -1,0 +1,365 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { EXAMPLE_RECIPE_ID } from '@orakel/generator-contract';
+import { APICallError } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveModel, type ResolvedModel } from '../llm/model.ts';
+import { exampleRecipe } from '../recipes/example.ts';
+import { getRecipe } from '../recipes/registry.ts';
+import {
+  CASES_FILE,
+  EVALS_DIR,
+  EvalCasesSchema,
+  EXIT_INVALID,
+  EXIT_OK,
+  EXIT_USAGE,
+  evaluate,
+  formatResult,
+  RESULT_FILE,
+  resolveEvalModel,
+  runCases,
+  type EvalCases,
+} from './eval.ts';
+
+const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
+const REAL = { LLM_MODEL: 'anthropic:claude-haiku-5-5', LLM_API_KEY: API_KEY };
+
+const PROFILE = {
+  theme_audience: 'Receitas veganas rápidas para quem trabalha fora.',
+  editorial_style: 'Direto, acolhedor, sem jargão.',
+};
+
+const CASES: EvalCases = EvalCasesSchema.parse({
+  cases: [
+    { name: 'base', check: 'Apresenta o site.', profile: PROFILE },
+    {
+      name: 'dois-ajustes',
+      check: 'Mantém "a gente" depois do segundo ajuste.',
+      profile: PROFILE,
+      extraInstructions: 'Termine com "Bom apetite!".',
+      adjustments: ['Use "a gente" em vez de "você".', 'Cite o tempo de preparo.'],
+    },
+  ],
+});
+
+type DoGenerate = MockLanguageModelV4['doGenerate'];
+type CallOptions = Parameters<Extract<DoGenerate, (...args: never[]) => unknown>>[0];
+
+/** Modelo que responde em ordem, como o provedor faria, e guarda o prompt de cada chamada. */
+function scriptedModel(answers: string[]) {
+  const prompts: string[] = [];
+  let call = 0;
+  const model: ResolvedModel = {
+    id: 'anthropic:claude-haiku-5-5',
+    provider: 'anthropic',
+    languageModel: new MockLanguageModelV4({
+      provider: 'anthropic.messages',
+      modelId: 'claude-haiku-5-5',
+      doGenerate: (options: CallOptions) => {
+        prompts.push(JSON.stringify(options.prompt));
+        const text = answers[call++] ?? '{}';
+        return Promise.resolve({
+          content: [{ type: 'text', text }],
+          finishReason: { unified: 'stop', raw: undefined },
+          usage: {
+            inputTokens: { total: 30, noCache: 30, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 12, text: 12, reasoning: undefined },
+          },
+          response: { modelId: 'claude-haiku-5-5-20261001' },
+          warnings: [],
+        });
+      },
+    }),
+  };
+  return { model, prompts };
+}
+
+const ANSWERS = [
+  JSON.stringify({ text: 'Um site de receitas.' }),
+  JSON.stringify({ text: 'Receitas veganas. Bom apetite!' }),
+  JSON.stringify({
+    output: { text: 'A gente cozinha vegano. Bom apetite!' },
+    summary: 'Trocou "você" por "a gente".',
+  }),
+  JSON.stringify({
+    output: { text: 'A gente cozinha vegano em 20 minutos. Bom apetite!' },
+    summary: 'Trocou "você" por "a gente"; citou o tempo de preparo.',
+  }),
+];
+
+const fetchSpy = vi.fn(() => Promise.reject(new Error('rede bloqueada no teste')));
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchSpy);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  fetchSpy.mockClear();
+});
+
+/** A mensagem da recusa, ou falha o teste quando o modelo foi aceito. */
+function refusal(result: ReturnType<typeof resolveEvalModel>): string {
+  if (result.ok) throw new Error(`modelo aceito: ${result.model.id}`);
+  return result.message;
+}
+
+describe('resolveEvalModel: só o modelo real', () => {
+  it('sem LLM_API_KEY, recusa citando a variável', () => {
+    const result = resolveEvalModel({ LLM_MODEL: REAL.LLM_MODEL }, EXAMPLE_RECIPE_ID);
+    expect(refusal(result)).toContain('LLM_API_KEY');
+  });
+
+  it('LLM_API_KEY vazia conta como ausente', () => {
+    const result = resolveEvalModel({ ...REAL, LLM_API_KEY: '' }, EXAMPLE_RECIPE_ID);
+    expect(refusal(result)).toContain('LLM_API_KEY');
+  });
+
+  it('com LLM_MODEL=fixture, recusa citando a variável, mesmo com a chave', () => {
+    const result = resolveEvalModel({ ...REAL, LLM_MODEL: 'fixture' }, EXAMPLE_RECIPE_ID);
+    expect(refusal(result)).toContain('LLM_MODEL');
+  });
+
+  it('com fixture para a receita no LLM_RECIPE_MODELS, recusa citando essa variável', () => {
+    const result = resolveEvalModel(
+      { ...REAL, LLM_RECIPE_MODELS: JSON.stringify({ [EXAMPLE_RECIPE_ID]: 'fixture' }) },
+      EXAMPLE_RECIPE_ID,
+    );
+    expect(refusal(result)).toContain('LLM_RECIPE_MODELS');
+  });
+
+  it('usa o modelo da receita no LLM_RECIPE_MODELS, como a rota', () => {
+    const result = resolveEvalModel(
+      {
+        ...REAL,
+        LLM_MODEL: 'fixture',
+        LLM_RECIPE_MODELS: JSON.stringify({ [EXAMPLE_RECIPE_ID]: 'anthropic:claude-sonnet-5-5' }),
+      },
+      EXAMPLE_RECIPE_ID,
+    );
+    expect(result.ok && result.model.id).toBe('anthropic:claude-sonnet-5-5');
+  });
+
+  it('sem LLM_MODEL, usa o padrão do motor', () => {
+    const result = resolveEvalModel({ LLM_API_KEY: API_KEY }, EXAMPLE_RECIPE_ID);
+    expect(result.ok && result.model.id).toBe('anthropic:claude-haiku-5-5');
+  });
+
+  it('variável inválida cita o nome e nunca o valor nem a chave', () => {
+    const result = resolveEvalModel({ ...REAL, LLM_MODEL: 'openai:segredo' }, EXAMPLE_RECIPE_ID);
+    expect(result.ok).toBe(false);
+    const message = result.ok ? '' : result.message;
+    expect(message).toContain('LLM_MODEL');
+    expect(message).not.toContain('segredo');
+    expect(message).not.toContain(API_KEY);
+  });
+});
+
+describe('runCases', () => {
+  it('grava por caso a entrada e, por passo, a saída, a receita e a versão, o modelo e o uso', async () => {
+    const { model } = scriptedModel(ANSWERS);
+    const result = await runCases(model, exampleRecipe, CASES);
+
+    expect(result.recipe).toEqual({ id: EXAMPLE_RECIPE_ID, version: exampleRecipe.version });
+    const [base, adjusted] = result.cases;
+    expect(base).toEqual({
+      name: 'base',
+      check: 'Apresenta o site.',
+      input: { profile: PROFILE },
+      steps: [
+        {
+          output: { text: 'Um site de receitas.' },
+          summary: '',
+          recipe: { id: EXAMPLE_RECIPE_ID, version: exampleRecipe.version },
+          model: 'anthropic:claude-haiku-5-5-20261001',
+          usage: { inputTokens: 30, outputTokens: 12 },
+        },
+      ],
+    });
+    expect(adjusted?.input).toEqual({
+      profile: PROFILE,
+      extraInstructions: 'Termine com "Bom apetite!".',
+    });
+    expect(adjusted?.steps.map((step) => step.comment)).toEqual([
+      undefined,
+      'Use "a gente" em vez de "você".',
+      'Cite o tempo de preparo.',
+    ]);
+  });
+
+  it('encadeia a proposta e o resumo do passo anterior em cada ajuste', async () => {
+    const { model, prompts } = scriptedModel(ANSWERS);
+    await runCases(model, exampleRecipe, CASES);
+
+    expect(prompts).toHaveLength(4);
+    const [, , firstAdjust, secondAdjust] = prompts;
+    expect(firstAdjust).toContain('Receitas veganas. Bom apetite!');
+    expect(secondAdjust).toContain('A gente cozinha vegano. Bom apetite!');
+    expect(secondAdjust).toContain('Trocou \\"você\\" por \\"a gente\\".');
+  });
+
+  it('passo com falha fica no resultado com o código e encerra o caso', async () => {
+    const failing: ResolvedModel = {
+      id: 'anthropic:claude-haiku-5-5',
+      provider: 'anthropic',
+      languageModel: new MockLanguageModelV4({
+        doGenerate: () =>
+          Promise.reject(
+            new APICallError({
+              message: `invalid x-api-key ${API_KEY}`,
+              url: 'https://api.anthropic.com/v1/messages',
+              requestBodyValues: {},
+              statusCode: 401,
+            }),
+          ),
+      }),
+    };
+    const lines: string[] = [];
+    const result = await runCases(failing, exampleRecipe, CASES, { log: (l) => lines.push(l) });
+
+    expect(result.cases[1]?.steps).toEqual([
+      { error: { code: 'provider_unavailable', message: 'O provedor recusou a chamada (401)' } },
+    ]);
+    expect(formatResult(result)).not.toContain(API_KEY);
+    expect(lines.join('\n')).not.toContain(API_KEY);
+    expect(lines[1]).toContain('dois-ajustes: falhou no passo 1 de 3');
+  });
+
+  it('seção exigida ausente fica no resultado com as seções que faltam', async () => {
+    const { model, prompts } = scriptedModel(ANSWERS);
+    const cases = EvalCasesSchema.parse({
+      cases: [{ name: 'sem-estilo', check: 'Barra.', profile: { theme_audience: 'Tema.' } }],
+    });
+    const result = await runCases(model, exampleRecipe, cases);
+
+    expect(prompts).toHaveLength(0);
+    expect(result.cases[0]?.steps[0]).toEqual({
+      error: {
+        code: 'missing_profile_sections',
+        message: 'O perfil não tem as seções exigidas pela receita',
+        missingSections: ['editorial_style'],
+      },
+    });
+  });
+
+  it('duas rodadas com as mesmas saídas gravam arquivos idênticos', async () => {
+    const first = formatResult(await runCases(scriptedModel(ANSWERS).model, exampleRecipe, CASES));
+    const second = formatResult(await runCases(scriptedModel(ANSWERS).model, exampleRecipe, CASES));
+    expect(second).toBe(first);
+    expect(first.endsWith('}\n')).toBe(true);
+  });
+});
+
+describe('EvalCasesSchema', () => {
+  it('recusa nome de caso repetido', () => {
+    const repeated = { name: 'a', check: 'x', profile: PROFILE };
+    expect(EvalCasesSchema.safeParse({ cases: [repeated, repeated] }).success).toBe(false);
+  });
+
+  it('recusa campo desconhecido', () => {
+    const extra = { name: 'a', check: 'x', profile: PROFILE, expected: 'y' };
+    expect(EvalCasesSchema.safeParse({ cases: [extra] }).success).toBe(false);
+  });
+
+  it('os casos de cada receita do registro são válidos', async () => {
+    const text = await readFile(path.join(EVALS_DIR, EXAMPLE_RECIPE_ID, CASES_FILE), 'utf8');
+    expect(EvalCasesSchema.safeParse(JSON.parse(text)).success).toBe(true);
+  });
+});
+
+describe('evaluate', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'generator-eval-'));
+    await mkdir(path.join(dir, EXAMPLE_RECIPE_ID));
+    await writeFile(path.join(dir, EXAMPLE_RECIPE_ID, CASES_FILE), JSON.stringify(CASES));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  function capture() {
+    const lines: string[] = [];
+    return { lines, push: (line: string) => lines.push(line) };
+  }
+
+  it('roda os casos e grava o resultado sem a chave, nem no arquivo nem no log', async () => {
+    const out = capture();
+    const { model } = scriptedModel(ANSWERS);
+    const code = await evaluate({
+      recipeId: EXAMPLE_RECIPE_ID,
+      env: REAL,
+      dir,
+      log: out.push,
+      error: out.push,
+      resolve: (env, recipeId) => {
+        const real = resolveEvalModel(env, recipeId);
+        return real.ok ? { ok: true, model } : real;
+      },
+    });
+
+    expect(code).toBe(EXIT_OK);
+    const written = await readFile(path.join(dir, EXAMPLE_RECIPE_ID, RESULT_FILE), 'utf8');
+    expect(JSON.parse(written)).toMatchObject({ recipe: { id: EXAMPLE_RECIPE_ID } });
+    expect(written).not.toContain(API_KEY);
+    expect(out.lines.join('\n')).not.toContain(API_KEY);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('sem a chave, recusa antes de ler os casos e não grava nada', async () => {
+    const out = capture();
+    const code = await evaluate({
+      recipeId: EXAMPLE_RECIPE_ID,
+      env: { LLM_MODEL: 'fixture' },
+      dir,
+      error: out.push,
+    });
+
+    expect(code).toBe(EXIT_INVALID);
+    expect(out.lines.join('\n')).toContain('LLM_MODEL');
+    await expect(readFile(path.join(dir, EXAMPLE_RECIPE_ID, RESULT_FILE))).rejects.toThrow();
+  });
+
+  it('receita desconhecida ou ausente é erro de uso', async () => {
+    const out = capture();
+    expect(await evaluate({ recipeId: 'nao-existe', env: REAL, dir, error: out.push })).toBe(
+      EXIT_USAGE,
+    );
+    expect(await evaluate({ recipeId: undefined, env: REAL, dir, error: out.push })).toBe(
+      EXIT_USAGE,
+    );
+    expect(out.lines[0]).toContain(EXAMPLE_RECIPE_ID);
+  });
+
+  it('casos inválidos citam o caminho do problema', async () => {
+    await writeFile(path.join(dir, EXAMPLE_RECIPE_ID, CASES_FILE), JSON.stringify({ cases: [] }));
+    const out = capture();
+    const code = await evaluate({
+      recipeId: EXAMPLE_RECIPE_ID,
+      env: REAL,
+      dir,
+      error: out.push,
+      resolve: () => ({ ok: true, model: resolveModel('fixture') }),
+    });
+
+    expect(code).toBe(EXIT_INVALID);
+    expect(out.lines.join('\n')).toContain('cases');
+  });
+
+  it('passo com falha grava o resultado e sai com 1', async () => {
+    const code = await evaluate({
+      recipeId: EXAMPLE_RECIPE_ID,
+      env: REAL,
+      dir,
+      resolve: () => ({ ok: true, model: scriptedModel(['não é JSON']).model }),
+    });
+
+    expect(code).toBe(EXIT_INVALID);
+    const written = await readFile(path.join(dir, EXAMPLE_RECIPE_ID, RESULT_FILE), 'utf8');
+    expect(written).toContain('provider_unavailable');
+  });
+
+  it('a receita de exemplo está no registro', () => {
+    expect(getRecipe(EXAMPLE_RECIPE_ID).ok).toBe(true);
+  });
+});
