@@ -1,0 +1,27 @@
+{
+  "name": "@orakel/generator",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Motor de geração: serviço HTTP interno, o único que fala com o LLM, chamado pelo Backoffice",
+  "type": "module",
+  "scripts": {
+    "start": "node src/bin/serve.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@orakel/generator-contract": "workspace:*",
+    "pino": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@orakel/eslint-config": "workspace:*",
+    "@orakel/tsconfig": "workspace:*",
+    "@orakel/vitest-config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

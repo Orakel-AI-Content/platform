@@ -21,12 +21,14 @@ flowchart LR
     BR[build-runner]
     IR[imagem infra-runner<br/>docker/infra-runner]
     AG[agregador<br/>job do backoffice-worker]
+    GEN[motor de geração<br/>apps/generator]
     PG[(Postgres 18)]
     S3[(S3)]
     BO --- PG
     W --- PG
     AG --- PG
     BO --- S3
+    BO -->|HTTP interno, Bearer| GEN
   end
   subgraph Entrega [Plano de entrega — Cloudflare]
     SB[imagem site-builder<br/>tooling/build-site]
@@ -93,7 +95,7 @@ No local, o driver `local` dispensa o GitHub e etiqueta a `site-builder:local` d
 
 ## Mapa das unidades
 
-Estado atual: a raiz, `packages/content-model`, `packages/content-client`, `packages/core`, `packages/elements`, `packages/tokens`, `packages/events`, `packages/build-contract`, `packages/generator-contract`, `apps/blog`, `apps/blog/worker`, `apps/backoffice`, `tooling/build-site`, `infra/local/edge-local` e `infra/site` (com o módulo `infra/modules/site`). Cada unidade é gerada com `/scaffold` (modo `unit`) e
+Estado atual: a raiz, `packages/content-model`, `packages/content-client`, `packages/core`, `packages/elements`, `packages/tokens`, `packages/events`, `packages/build-contract`, `packages/generator-contract`, `apps/blog`, `apps/blog/worker`, `apps/backoffice`, `apps/generator`, `tooling/build-site`, `infra/local/edge-local` e `infra/site` (com o módulo `infra/modules/site`). Cada unidade é gerada com `/scaffold` (modo `unit`) e
 passa a constar do `CLAUDE.md` da raiz e de `units:` em `docs/project-spec.yaml`.
 
 | Caminho                       | Pacote                       | Camada ESLint              | Papel                                                                  |
@@ -101,7 +103,7 @@ passa a constar do `CLAUDE.md` da raiz e de `units:` em `docs/project-spec.yaml`
 | `apps/blog`                   | `@orakel/blog`               | app                        | App Astro dos sites, por `SITE_ID` (estático + SSR de visualização)    |
 | `apps/blog/worker`            | `@orakel/blog-worker`        | app                        | Worker de borda `/_e/*`                                                |
 | `apps/backoffice`             | `@orakel/backoffice`         | app                        | UI, Publish API, API de exportação; worker (e agregador), build-runner |
-| `apps/generator`              | `@orakel/generator`          | app                        | Geração com LLM (fase 2)                                               |
+| `apps/generator`              | `@orakel/generator`          | app                        | Motor de geração: serviço HTTP interno, único que fala com o LLM       |
 | `packages/content-model`      | `@orakel/content-model`      | domain                     | Schemas Zod de conteúdo e configuração                                 |
 | `packages/content-client`     | `@orakel/content-client`     | domain (`/astro`: adapter) | Cliente da API de exportação                                           |
 | `packages/core`               | `@orakel/core`               | domain                     | SEO, sitemap, RSS, robots, `_redirects`, `_headers`                    |
