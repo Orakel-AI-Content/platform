@@ -13,6 +13,16 @@ const blankAsUndefined = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema);
 const optional = <T extends z.ZodType>(schema: T) => blankAsUndefined(schema.optional());
 
+/**
+ * Regra cruzada roda mesmo com outro campo inválido, para o check-env listar tudo numa rodada
+ * (platform#1020); sem o `when`, o Zod a pula quando o objeto já tem issue (um campo ausente).
+ * Recebe os campos da condição e fica calada quando um deles é inválido: ele já tem a linha dele.
+ */
+const whenValid =
+  (...fields: string[]) =>
+  (payload: z.core.ParsePayload): boolean =>
+    !payload.issues.some((issue) => fields.includes(String(issue.path?.[0])));
+
 /** Modelo da geração: `fixture` (sem rede, para os testes) ou `anthropic:<modelo>`. */
 export const DEFAULT_LLM_MODEL = 'anthropic:claude-haiku-5-5';
 const llmModel = z
@@ -76,7 +86,11 @@ const EnvObjectSchema = z.object({
 
 export const EnvSchema = EnvObjectSchema.refine(
   (env) => env.LLM_MODEL === 'fixture' || env.LLM_API_KEY !== undefined,
-  { message: 'Defina LLM_API_KEY, ou LLM_MODEL=fixture para gerar sem LLM', path: ['LLM_API_KEY'] },
+  {
+    message: 'Defina LLM_API_KEY, ou LLM_MODEL=fixture para gerar sem LLM',
+    path: ['LLM_API_KEY'],
+    when: whenValid('LLM_MODEL'),
+  },
 );
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -210,6 +224,7 @@ export const BuildRunnerEnvSchema = z
   .refine((env) => env.DEPLOY_TARGET !== 'local' || env.EDGE_LOCAL_URL !== undefined, {
     message: 'Defina EDGE_LOCAL_URL com DEPLOY_TARGET=local',
     path: ['EDGE_LOCAL_URL'],
+    when: whenValid('DEPLOY_TARGET'),
   })
   .refine(
     (env) =>
@@ -218,41 +233,47 @@ export const BuildRunnerEnvSchema = z
     {
       message: 'Defina CLOUDFLARE_API_TOKEN e CLOUDFLARE_ACCOUNT_ID com DEPLOY_TARGET=cloudflare',
       path: ['DEPLOY_TARGET'],
+      when: whenValid('DEPLOY_TARGET'),
     },
   )
   .refine((env) => env.RELEASE_DRIVER !== 'github' || env.GITHUB_RELEASE_TOKEN !== undefined, {
     message: 'Defina GITHUB_RELEASE_TOKEN, ou RELEASE_DRIVER=local para gerar versão sem o GitHub',
     path: ['GITHUB_RELEASE_TOKEN'],
+    when: whenValid('RELEASE_DRIVER'),
   })
   .refine((env) => env.RELEASE_DRIVER !== 'local' || env.SITE_BUILDER_TAG !== undefined, {
     message: 'Defina SITE_BUILDER_TAG com RELEASE_DRIVER=local (a imagem que vira a versão)',
     path: ['SITE_BUILDER_TAG'],
+    when: whenValid('RELEASE_DRIVER'),
   })
-  .superRefine((env, ctx) => {
-    if (env.INFRA_DRIVER !== 'tofu') return;
-    if (env.INFRA_LOCAL_FAIL_STEP !== undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'INFRA_LOCAL_FAIL_STEP só vale com INFRA_DRIVER=local',
-        path: ['INFRA_LOCAL_FAIL_STEP'],
-      });
-    }
-    if (env.INFRA_LOCAL_DRIFT_SITES !== undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'INFRA_LOCAL_DRIFT_SITES só vale com INFRA_DRIVER=local',
-        path: ['INFRA_LOCAL_DRIFT_SITES'],
-      });
-    }
-    for (const name of INFRA_TOFU_REQUIRED) {
-      if (env[name] !== undefined) continue;
-      ctx.addIssue({
-        code: 'custom',
-        message: `Defina ${name}, ou INFRA_DRIVER=local para simular a infra sem a Cloudflare`,
-        path: [name],
-      });
-    }
-  });
+  .superRefine(
+    (env, ctx) => {
+      if (env.INFRA_DRIVER !== 'tofu') return;
+      if (env.INFRA_LOCAL_FAIL_STEP !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'INFRA_LOCAL_FAIL_STEP só vale com INFRA_DRIVER=local',
+          path: ['INFRA_LOCAL_FAIL_STEP'],
+        });
+      }
+      if (env.INFRA_LOCAL_DRIFT_SITES !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'INFRA_LOCAL_DRIFT_SITES só vale com INFRA_DRIVER=local',
+          path: ['INFRA_LOCAL_DRIFT_SITES'],
+        });
+      }
+      for (const name of INFRA_TOFU_REQUIRED) {
+        if (env[name] !== undefined) continue;
+        ctx.addIssue({
+          code: 'custom',
+          message: `Defina ${name}, ou INFRA_DRIVER=local para simular a infra sem a Cloudflare`,
+          path: [name],
+        });
+      }
+    },
+    { when: whenValid('INFRA_DRIVER') },
+  );
 
 export type BuildRunnerEnv = z.infer<typeof BuildRunnerEnvSchema>;
 
@@ -339,6 +360,7 @@ export const ZoneCheckEnvSchema = z
   .refine((env) => env.DEPLOY_TARGET !== 'local' || env.EDGE_LOCAL_URL !== undefined, {
     message: 'Defina EDGE_LOCAL_URL com DEPLOY_TARGET=local',
     path: ['EDGE_LOCAL_URL'],
+    when: whenValid('DEPLOY_TARGET'),
   })
   .refine(
     (env) =>
@@ -348,6 +370,7 @@ export const ZoneCheckEnvSchema = z
       message:
         'Defina CLOUDFLARE_ZONE_READ_TOKEN e CLOUDFLARE_ACCOUNT_ID com DEPLOY_TARGET=cloudflare',
       path: ['DEPLOY_TARGET'],
+      when: whenValid('DEPLOY_TARGET'),
     },
   );
 
