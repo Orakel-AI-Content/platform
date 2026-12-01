@@ -23,6 +23,7 @@ import { LINK_CHECK_TASK } from '../domain/reviews/link-checks.ts';
 import { REVIEW_OPINION_TASK } from '../domain/reviews/opinions.ts';
 import type { WorkerRemover, ZoneChecker } from '../lib/cloudflare.ts';
 import { DEPLOY_PROBE_TASK } from './tasks/deploy-probe.ts';
+import { ERROR_TEST_BUILD_RUNNER_TASK, ERROR_TEST_WORKER_TASK } from './tasks/error-test.ts';
 import { NOTIFY_NEW_ISSUES_TASK } from './tasks/notify-new-issues.ts';
 import {
   BUILD_RUNNER_CRONTAB,
@@ -147,6 +148,30 @@ describe('backoffice-worker', () => {
 
     expect(tasks[DEPLOY_PROBE_TASK]).toBeTypeOf('function');
   });
+
+  it('o erro de teste de cada processo fica só nele, para o job cair na parte certa', () => {
+    const worker = workerTasks({
+      db: {} as Db,
+      store: {} as ObjectStore,
+      generation: { model: resolveModel('fixture'), pricing: {} },
+      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
+      zones: {} as ZoneChecker,
+    });
+    const runner = buildRunnerTasks({
+      db: {} as Db,
+      runtime: {} as ContainerRuntime,
+      settings: {} as BuildSettings,
+      driver: { kind: 'local' },
+      preview: { internalNetwork: 'orakel-internal', exportPreviewToken: 'p'.repeat(32) },
+      infra: localDriver(),
+      workers: {} as WorkerRemover,
+    });
+
+    expect(Object.keys(worker)).toContain(ERROR_TEST_WORKER_TASK);
+    expect(Object.keys(worker)).not.toContain(ERROR_TEST_BUILD_RUNNER_TASK);
+    expect(Object.keys(runner)).toContain(ERROR_TEST_BUILD_RUNNER_TASK);
+    expect(Object.keys(runner)).not.toContain(ERROR_TEST_WORKER_TASK);
+  });
 });
 
 describe('build-runner', () => {
@@ -179,6 +204,7 @@ describe('build-runner', () => {
         INFRA_APPLY_TASK,
         INFRA_CHECK_TASK,
         INFRA_REMOVE_WORKER_TASK,
+        ERROR_TEST_BUILD_RUNNER_TASK,
       ].sort(),
     );
     expect(Object.keys(worker)).not.toContain(INFRA_CHECK_TASK);
