@@ -12,6 +12,7 @@ gerais no `CLAUDE.md` da raiz.
 - Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
 - Banco: `pnpm db:generate` (migração nova) · `pnpm db:migrate` · `pnpm test:contract` (exige `DATABASE_URL`)
+- Avaliar uma receita com o modelo real: `pnpm eval <receita>` (à mão, com `LLM_MODEL=anthropic:<modelo>` e `LLM_API_KEY` de quem roda; nunca no CI)
 
 ## Regras invioláveis
 
@@ -29,6 +30,8 @@ gerais no `CLAUDE.md` da raiz.
 - Receita nova: módulo em `src/recipes/`, acrescentado a `RECIPES` no `registry.ts`; o schema
   de saída e o id ficam no `@orakel/generator-contract` (o Backoffice também valida a saída).
   Mudou instruções ou formato → suba a `version`. A montagem do pedido continua pura.
+- Receita nova ou `version` nova: casos em `evals/<receita>/cases.json` e o `result.json` de uma
+  rodada com `pnpm eval` no mesmo PR. Sem a chave (é do dono), pare e entregue a ele o comando.
 - Nunca importe `apps/backoffice`: o que os dois compartilham vira pacote.
 - Toda tabela do motor fica no schema `generator` (`generator.table`), com o controle das
   migrações em `generator.__drizzle_migrations`; nada no `public` nem chave estrangeira para o

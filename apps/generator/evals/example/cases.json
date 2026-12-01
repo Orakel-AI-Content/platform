@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {
+      "name": "base",
+      "check": "Um parágrafo de 2 a 4 frases, em português do Brasil, que diz do que o site trata e para quem é, sem inventar números, nomes nem fontes.",
+      "profile": {
+        "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+        "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+      }
+    },
+    {
+      "name": "instrucao-extra",
+      "check": "A saída termina com a frase exata \"Bom apetite!\", pedida na instrução extra, e continua um parágrafo de 2 a 4 frases.",
+      "profile": {
+        "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+        "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+      },
+      "extraInstructions": "Termine o parágrafo com a frase exata: Bom apetite!"
+    },
+    {
+      "name": "dois-ajustes",
+      "check": "No passo 2 o texto fala \"a gente\" no lugar de \"você\"; no passo 3 cita o tempo de até 30 minutos e continua sem \"você\" (o segundo ajuste não desfaz o primeiro), e o resumo registra os dois ajustes.",
+      "profile": {
+        "theme_audience": "Receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite.",
+        "editorial_style": "Direto e acolhedor, na segunda pessoa (você), sem jargão de nutrição nem promessas de saúde."
+      },
+      "adjustments": [
+        "Troque a segunda pessoa por \"a gente\": não use \"você\" em nenhuma frase.",
+        "Acrescente uma frase que diga que as receitas ficam prontas em até 30 minutos."
+      ]
+    }
+  ]
+}

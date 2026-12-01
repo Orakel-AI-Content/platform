@@ -11,3 +11,5 @@ skills-lock.json
 **/.astro/
 **/.wrangler/
 **/worker-configuration.d.ts
+# Resultado gravado pelo pnpm eval do motor: o diff tem de mostrar só o que o modelo mudou.
+apps/generator/evals/*/result.json
