@@ -59,8 +59,15 @@ target "infra-runner" {
   tags       = tags("infra-runner")
 }
 
+# Motor de geração (ADR 0034): serviço generator do compose, com a mesma tag do backoffice.
+target "generator" {
+  inherits   = ["_base"]
+  dockerfile = "apps/generator/Dockerfile"
+  tags       = tags("generator")
+}
+
 group "images" {
-  targets = ["backoffice", "infra-runner"]
+  targets = ["backoffice", "infra-runner", "generator"]
 }
 
 # Versão do site-builder (ADR 0018): o release.yml, disparado com version=X.Y.Z, publica
@@ -96,7 +103,7 @@ group "default" {
 
 # Grupos: crie-os junto com o primeiro alvo de cada um (grupo vazio é erro no bake).
 #
-#   group "images"  { targets = ["backoffice", "infra-runner"] }  # a cada merge na main
+#   group "images"  { targets = ["backoffice", "infra-runner", "generator"] }  # a cada merge na main
 #   group "release" { targets = ["site-builder"] }  # no release.yml (dispatch)
 #   group "local"   { targets = ["edge-local"] }    # só o pnpm local:images
 #   group "default" { targets = ["images", "release", "local"] }
