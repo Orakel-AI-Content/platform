@@ -28,11 +28,22 @@ const EnvObjectSchema = z.object({
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
 });
 
+/**
+ * Regra cruzada roda mesmo com outro campo inválido, para o check-env listar tudo numa rodada
+ * (platform#1020); sem o `when`, o Zod a pula quando o objeto já tem issue. Fica calada quando a
+ * própria condição é inválida: esse campo já tem a linha dele.
+ */
+const whenValid =
+  (...fields: string[]) =>
+  (payload: z.core.ParsePayload): boolean =>
+    !payload.issues.some((issue) => fields.includes(String(issue.path?.[0])));
+
 export const EnvSchema = EnvObjectSchema.refine(
   (env) => env.LLM_MODEL === 'fixture' || env.LLM_API_KEY !== undefined,
   {
     message: 'Defina LLM_API_KEY, ou LLM_MODEL=fixture para responder sem LLM',
     path: ['LLM_API_KEY'],
+    when: whenValid('LLM_MODEL'),
   },
 );
 export type Env = z.infer<typeof EnvSchema>;
