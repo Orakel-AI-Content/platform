@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { executions } from '../../src/db/schema.ts';
-import { resolveModel } from '../../src/llm/model.ts';
+import { resolveModel, singleModel } from '../../src/llm/model.ts';
 import { createGeneratorServer } from '../../src/server.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
@@ -30,7 +30,7 @@ beforeAll(async () => {
   await migrateGenerator(db);
   server = createGeneratorServer(
     { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
-    resolveModel('anthropic:claude-haiku-5-5', API_KEY),
+    singleModel(resolveModel('anthropic:claude-haiku-5-5', API_KEY)),
     db,
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

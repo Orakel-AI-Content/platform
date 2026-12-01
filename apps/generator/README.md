@@ -30,11 +30,22 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acim
 | `GENERATOR_PORT`          | `3100`                       | Porta do servidor                                          |
 | `GENERATOR_VERSION`       | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
 | `LLM_MODEL`               | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
+| `LLM_RECIPE_MODELS`       | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão   |
 | `LLM_API_KEY`             | —                            | Chave do provedor; obrigatória fora de `fixture`           |
 | `LOG_LEVEL`               | `info`                       | Nível do pino                                              |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
 problema, nunca o valor.
+
+## Modelo por receita
+
+Cada receita roda no modelo do `LLM_RECIPE_MODELS` (JSON `{"<receita>":"<modelo>"}`), ou no
+`LLM_MODEL` quando o mapa não a cita. As chaves são os ids do registro
+(`src/recipes/registry.ts`); receita inexistente ou modelo fora do formato barram o boot e o
+`check-env`. Os modelos são resolvidos uma vez no boot: trocar exige reiniciar o motor. A
+`LLM_API_KEY` só é dispensada quando o padrão e todos os modelos do mapa são `fixture`. A
+chamada de teste (`/v1/test-call`) usa sempre o `LLM_MODEL`, e a resposta de "executar receita"
+informa o modelo que a respondeu.
 
 ## Preços
 

@@ -1,6 +1,7 @@
 // Ambiente do motor, validado no boot (ADR 0034). As mensagens de erro citam o nome da
 // variável e nunca o valor: o token e a chave do provedor passariam para o log.
 import { z } from 'zod';
+import { RECIPES } from './recipes/registry.ts';
 
 /** Vazio conta como ausente: o compose repassa variável não definida como ''. */
 const blankAsUndefined = <T extends z.ZodType>(schema: T) =>
@@ -8,9 +9,45 @@ const blankAsUndefined = <T extends z.ZodType>(schema: T) =>
 
 /** Modelo do LLM: `fixture` (sem rede, para os testes) ou `anthropic:<modelo>`, como no Backoffice. */
 export const DEFAULT_LLM_MODEL = 'anthropic:claude-haiku-5-5';
-const llmModel = z
-  .string()
-  .regex(/^(fixture|anthropic:[a-z0-9][a-z0-9.-]*)$/, 'Use fixture ou anthropic:<modelo>');
+const LLM_MODEL_FORMAT = /^(fixture|anthropic:[a-z0-9][a-z0-9.-]*)$/;
+const llmModel = z.string().regex(LLM_MODEL_FORMAT, 'Use fixture ou anthropic:<modelo>');
+
+/** Modelo de cada receita, pelo id dela; a receita fora do mapa usa o LLM_MODEL. */
+export type RecipeModels = Readonly<Record<string, string>>;
+
+const RECIPE_IDS: readonly string[] = RECIPES.map((recipe) => recipe.id);
+
+/**
+ * Mapa receita → modelo em JSON, no molde do LLM_PRICING do Backoffice. Os problemas ficam na
+ * raiz da variável, sem o id nem o modelo no caminho: a mensagem nunca repete o valor.
+ */
+const llmRecipeModels = z.string().transform((value, ctx): RecipeModels => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    ctx.addIssue({ code: 'custom', message: 'Use um JSON válido' });
+    return z.NEVER;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    ctx.addIssue({ code: 'custom', message: 'Use um objeto {"<receita>": "<modelo>"}' });
+    return z.NEVER;
+  }
+  const entries = Object.entries(parsed);
+  if (entries.some(([recipeId]) => !RECIPE_IDS.includes(recipeId))) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `Há receita fora do registro; use: ${RECIPE_IDS.join(', ')}`,
+    });
+  }
+  if (entries.some(([, model]) => typeof model !== 'string' || !LLM_MODEL_FORMAT.test(model))) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Há modelo inválido; use fixture ou anthropic:<modelo>',
+    });
+  }
+  return Object.fromEntries(entries);
+});
 
 const EnvObjectSchema = z.object({
   /** Porta do servidor HTTP, só na rede interna. */
@@ -27,8 +64,10 @@ const EnvObjectSchema = z.object({
    * `generator` (ADR 0034). O compose a monta a partir de POSTGRES_USER e POSTGRES_PASSWORD.
    */
   DATABASE_URL: blankAsUndefined(z.url()),
-  /** Modelo único do motor, por enquanto; `fixture` responde sem chamar o provedor. */
+  /** Modelo padrão do motor; `fixture` responde sem chamar o provedor. */
   LLM_MODEL: blankAsUndefined(llmModel.default(DEFAULT_LLM_MODEL)),
+  /** Modelo por receita (workspace#184); a receita que ele não cita usa o LLM_MODEL. */
+  LLM_RECIPE_MODELS: blankAsUndefined(llmRecipeModels.default({})),
   /** Chave do provedor; obrigatória fora de `fixture`. */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
 });
@@ -43,12 +82,16 @@ const whenValid =
   (payload: z.core.ParsePayload): boolean =>
     !payload.issues.some((issue) => fields.includes(String(issue.path?.[0])));
 
+/** A chave só é dispensada quando o modelo padrão e os de todas as receitas são `fixture`. */
 export const EnvSchema = EnvObjectSchema.refine(
-  (env) => env.LLM_MODEL === 'fixture' || env.LLM_API_KEY !== undefined,
+  (env) =>
+    env.LLM_API_KEY !== undefined ||
+    [env.LLM_MODEL, ...Object.values(env.LLM_RECIPE_MODELS)].every((id) => id === 'fixture'),
   {
-    message: 'Defina LLM_API_KEY, ou LLM_MODEL=fixture para responder sem LLM',
+    message:
+      'Defina LLM_API_KEY, ou use fixture em LLM_MODEL e LLM_RECIPE_MODELS para responder sem LLM',
     path: ['LLM_API_KEY'],
-    when: whenValid('LLM_MODEL'),
+    when: whenValid('LLM_MODEL', 'LLM_RECIPE_MODELS'),
   },
 );
 export type Env = z.infer<typeof EnvSchema>;
