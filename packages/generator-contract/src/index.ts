@@ -8,9 +8,9 @@
 //   executar receita Backoffice → motor  RunRecipeRequestSchema (geração ou ajuste)
 //                    motor → Backoffice  RunRecipeResponseSchema
 //                    falha               RunRecipeErrorResponseSchema
+//   execuções        motor → Backoffice  RunSchema (uma), ContentRunsSchema (de um conteúdo)
+//   custo            motor → Backoffice  SiteCostSchema (total de um site num período)
 //   qualquer falha   motor → Backoffice  ErrorResponseSchema
-//
-// Execuções e custo entram depois, de forma aditiva.
 import { z } from 'zod';
 
 export const CONTRACT_VERSION = 1;
