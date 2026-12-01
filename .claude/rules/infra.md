@@ -15,6 +15,5 @@ paths:
 - Valor de produção do Backoffice só no `infra/vps/production.env` cifrado com SOPS + age (ADR 0031): em claro, nunca fora dele (nem em outro arquivo do repositório, nem no CI, nem em secret do GitHub).
 - Portas locais só em `127.0.0.1`.
 - Imagem nova: `Dockerfile` da unidade com `turbo prune --docker` + alvo em `docker/docker-bake.hcl` no grupo `images` ou `release`. O grupo `local` (ex.: `edge-local`) só é construído localmente (`pnpm local:up`, quando falta, ou `pnpm local:images`) e nunca é publicado. A `site-builder` (grupo `release`) é construída e testada pela fumaça (`tooling/build-site/scripts/smoke.sh`) em todo PR que a afeta.
-- Até o go-live, nenhuma funcionalidade nova entra no ambiente local (ADR 0029): só correção do que já existe.
 - Valide com `infra/local/compose.sh config --quiet` e `docker/bake.sh default --print`.
   Detalhes: `docs/decisions/0008-operacao.md`, ADRs 0010–0015, `docs/guides/local-setup.md`
