@@ -43,7 +43,12 @@ import { SITE_WITHOUT_RELEASE, type BuildSettings } from '../../src/domain/build
 import type { ContainerRuntime } from '../../src/domain/builds/runtime.ts';
 import { createAuthor } from '../../src/domain/content/authors.ts';
 import { createSite, unresolvedPendingChangeIds } from '../../src/domain/sites/sites.ts';
-import { createBuildTask, TransientBuildError } from '../../src/jobs/tasks/build.ts';
+import {
+  createBuildTask,
+  PermanentBuildError,
+  TransientBuildError,
+} from '../../src/jobs/tasks/build.ts';
+import type { FailureReport } from '../../src/lib/sentry.ts';
 import { resetDatabase, setupDatabase } from './helpers.ts';
 
 let db: Db;
@@ -562,6 +567,18 @@ describe('cancelar a publicação', () => {
       expect(await site()).toMatchObject({ state: 'ativo', pausedReason: null });
       expect(await unresolvedPendingChangeIds(db, 'exemplo-a')).toEqual(pending);
       expect(await events()).toEqual([]);
+    });
+
+    it('build cancelado não é relatado ao Sentry', async () => {
+      const reports: FailureReport[] = [];
+      const fake = fakeRuntime({ render: { running: true } });
+      await createBuildTask({
+        db,
+        runtime: cancelDuring(fake, 'render'),
+        settings,
+        report: (r) => reports.push(r),
+      })({ siteId: 'exemplo-a' }, await helpers());
+      expect(reports).toEqual([]);
     });
 
     it('pedido durante o render impede o publish e a versão ativa não muda', async () => {
@@ -1802,5 +1819,82 @@ describe('atividade do site', () => {
       ok: false,
       issues: [{ code: 'site.not_found' }],
     });
+  });
+});
+
+describe('relato ao Sentry da falha sem nova tentativa', () => {
+  async function runWith(fake: ReturnType<typeof fakeRuntime>, attempts: number) {
+    const reports: FailureReport[] = [];
+    const task = createBuildTask({
+      db,
+      runtime: fake.runtime,
+      settings,
+      report: (r) => reports.push(r),
+    });
+    let thrown: unknown;
+    try {
+      await task({ siteId: 'exemplo-a' }, await helpers(attempts));
+    } catch (error) {
+      thrown = error;
+    }
+    return { reports, thrown };
+  }
+
+  it('falha permanente, já na primeira tentativa: um evento com o site e o estágio', async () => {
+    const { reports, thrown } = await runWith(
+      fakeRuntime({ render: { exitCode: 10, file: failedFile('permanent', 'Orçamento de JS') } }),
+      1,
+    );
+    expect(thrown).toBeUndefined();
+    expect(reports).toEqual([
+      {
+        error: expect.any(PermanentBuildError) as PermanentBuildError,
+        tags: { task: 'build', site: 'exemplo-a', stage: 'render' },
+        extra: { jobId: expect.any(String) as string, attempt: 1 },
+      },
+    ]);
+    expect(String((reports[0]?.error as Error).message)).toContain('Orçamento de JS');
+  });
+
+  it('falha transitória na última tentativa: um evento, com o mesmo erro que o job lança', async () => {
+    const { reports, thrown } = await runWith(
+      fakeRuntime({
+        render: { file: renderOk() },
+        publish: { exitCode: 20, file: failedFile('transient', 'API fora') },
+      }),
+      5,
+    );
+    expect(thrown).toBeInstanceOf(TransientBuildError);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({
+      tags: { task: 'build', site: 'exemplo-a', stage: 'publish' },
+      extra: { attempt: 5 },
+    });
+    // O ouvinte do runner ignora a TransientBuildError: é este o único evento.
+    expect(reports[0]?.error).toBe(thrown);
+  });
+
+  it('falha transitória que ainda será repetida: nenhum evento', async () => {
+    const { reports, thrown } = await runWith(
+      fakeRuntime({ render: { exitCode: 20, file: failedFile('transient', 'API fora') } }),
+      3,
+    );
+    expect(thrown).toBeInstanceOf(TransientBuildError);
+    expect(reports).toEqual([]);
+  });
+
+  it('build ok ou de site pausado: nenhum evento', async () => {
+    const ok = await runWith(
+      fakeRuntime({ render: { file: renderOk() }, publish: { file: publishOk() } }),
+      1,
+    );
+    expect(ok.reports).toEqual([]);
+
+    await db.update(sites).set({ state: 'pausado', pausedReason: 'x' });
+    const paused = await runWith(
+      fakeRuntime({ render: { exitCode: 10, file: failedFile('permanent', 'x') } }),
+      5,
+    );
+    expect(paused.reports).toEqual([]);
   });
 });
