@@ -136,6 +136,37 @@ describe('sentryApi.issuesSeenSince', () => {
   });
 });
 
+describe('sentryApi.unresolvedIssues', () => {
+  it('lista os abertos do projeto por frequência, com a contagem, em todas as páginas', async () => {
+    const next = '<https://sentry.io/x>; rel="next"; results="true"; cursor="0:100:0"';
+    const { sentry, calls } = api(
+      json([issue('1', { count: '150' })], 200, { link: next }),
+      json([issue('2', { count: '3', substatus: 'ongoing' })]),
+    );
+    const result = await sentry.unresolvedIssues();
+
+    expect(result.kind === 'ok' && result.value.map((i) => [i.id, i.count])).toEqual([
+      ['1', 150],
+      ['2', 3],
+    ]);
+    const url = calls[0]?.url;
+    expect(`${url?.origin}${url?.pathname}`).toBe(
+      'https://sentry.io/api/0/projects/orakel/backoffice/issues/',
+    );
+    expect(url?.searchParams.get('query')).toBe('is:unresolved');
+    expect(url?.searchParams.get('sort')).toBe('freq');
+    expect(calls[1]?.url.searchParams.get('cursor')).toBe('0:100:0');
+    expect(calls[0]?.headers.authorization).toBe(`Bearer ${token}`);
+  });
+
+  it('contagem ausente ou inválida é resposta inesperada; falha sem o token', async () => {
+    expectFailure(await api(json([issue('1')])).sentry.unresolvedIssues(), false);
+    expectFailure(await api(json([issue('1', { count: 'x' })])).sentry.unresolvedIssues(), false);
+    expectFailure(await api(new Error(`falhou com ${token}`)).sentry.unresolvedIssues(), true);
+    expectFailure(await api(json({ detail: token }, 400)).sentry.unresolvedIssues(), false);
+  });
+});
+
 describe('sentryApi.lastRegression e part', () => {
   it('pega a regressão mais recente da atividade do problema', async () => {
     const { sentry, calls } = api(
