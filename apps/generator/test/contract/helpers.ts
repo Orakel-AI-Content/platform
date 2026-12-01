@@ -1,8 +1,16 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 
 import pg from 'pg';
+
+import { MIGRATIONS_FOLDER, MIGRATIONS_SCHEMA } from '../../src/bin/migrate.ts';
+import type { Db } from '../../src/db/client.ts';
 
 // Banco dos testes de contrato: DATABASE_URL (no CI, o Postgres do job de contrato, o mesmo do
 // Backoffice e possivelmente ao mesmo tempo). Para nunca tocar o `public`, o `drizzle` nem o
@@ -107,4 +115,34 @@ export async function userSchemas(pool: pg.Pool): Promise<string[]> {
       where nspname not like 'pg\\_%' and nspname <> 'information_schema' order by nspname`,
   );
   return rows.map((r) => r.nspname);
+}
+
+type Journal = { entries: { idx: number; tag: string }[] };
+
+function readJournal(folder: string): Journal {
+  return JSON.parse(readFileSync(path.join(folder, 'meta/_journal.json'), 'utf8')) as Journal;
+}
+
+/** Quantas migrações o motor tem em drizzle/ (o journal). */
+export function generatorMigrationCount(): number {
+  return readJournal(MIGRATIONS_FOLDER).entries.length;
+}
+
+/**
+ * Aplica só as migrações até `tag` (inclusive), a partir de uma cópia de drizzle/ com o journal
+ * cortado: para testar uma migração sobre um banco que já tem dados das anteriores.
+ */
+export async function migrateUpTo(db: Db, tag: string): Promise<void> {
+  const folder = mkdtempSync(path.join(tmpdir(), 'generator-migrations-'));
+  try {
+    cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
+    const journal = readJournal(folder);
+    const last = journal.entries.findIndex((entry) => entry.tag === tag);
+    if (last === -1) throw new Error(`Migração inexistente: ${tag}`);
+    journal.entries = journal.entries.slice(0, last + 1);
+    writeFileSync(path.join(folder, 'meta/_journal.json'), JSON.stringify(journal));
+    await migrate(db, { migrationsFolder: folder, migrationsSchema: MIGRATIONS_SCHEMA });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }

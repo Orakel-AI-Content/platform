@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTempDatabase,
   describeSchema,
+  generatorMigrationCount,
   migrationRows,
   runMigrateCommand,
   userSchemas,
@@ -28,7 +29,7 @@ describe('comando de migração do motor (src/bin/migrate.ts)', () => {
         order by table_name`,
     );
     expect(rows.map((r) => r.table_name)).toEqual(['__drizzle_migrations', 'executions']);
-    expect(await migrationRows(db.pool, 'generator')).toHaveLength(1);
+    expect(await migrationRows(db.pool, 'generator')).toHaveLength(generatorMigrationCount());
     expect(await describeSchema(db.pool, 'public')).toEqual([]);
   });
 
