@@ -2,18 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { EnvError, parseEnv } from './env.ts';
 
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
+const FIXTURE = { GENERATOR_SERVICE_TOKEN: TOKEN, LLM_MODEL: 'fixture' };
 
 describe('parseEnv', () => {
   it('aplica os padrões de porta e versão', () => {
-    expect(parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN })).toEqual({
+    expect(parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN, LLM_MODEL: 'fixture' })).toEqual({
       GENERATOR_PORT: 3100,
       GENERATOR_VERSION: 'local',
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      LLM_MODEL: 'fixture',
     });
   });
 
   it('converte a porta recebida como texto', () => {
-    const env = parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN, GENERATOR_PORT: '4000' });
+    const env = parseEnv({ ...FIXTURE, GENERATOR_PORT: '4000' });
     expect(env.GENERATOR_PORT).toBe(4000);
   });
 
@@ -34,5 +36,29 @@ describe('parseEnv', () => {
     expect(message).toMatch(/GENERATOR_PORT/);
     expect(message).not.toContain(curto);
     expect(message).not.toContain('porta-errada');
+  });
+
+  describe('LLM', () => {
+    it('usa o modelo da Anthropic por padrão e então exige a chave', () => {
+      expect(() => parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN })).toThrow(/LLM_API_KEY/);
+      const env = parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN, LLM_API_KEY: 'chave-do-provedor' });
+      expect(env.LLM_MODEL).toBe('anthropic:claude-haiku-5-5');
+      expect(env.LLM_API_KEY).toBe('chave-do-provedor');
+    });
+
+    it('fora de fixture, chave vazia conta como ausente', () => {
+      expect(() =>
+        parseEnv({ ...FIXTURE, LLM_MODEL: 'anthropic:claude-haiku-5-5', LLM_API_KEY: '' }),
+      ).toThrow(/LLM_API_KEY/);
+    });
+
+    it('em fixture, dispensa a chave', () => {
+      expect(parseEnv(FIXTURE).LLM_API_KEY).toBeUndefined();
+    });
+
+    it('recusa provedor desconhecido sem repetir o valor', () => {
+      expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).toThrow(/LLM_MODEL/);
+      expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).not.toThrow(/gpt-x/);
+    });
   });
 });

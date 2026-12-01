@@ -581,9 +581,15 @@ importers:
 
   apps/generator:
     dependencies:
+      '@ai-sdk/anthropic':
+        specifier: 'catalog:'
+        version: 4.0.94(zod@4.6.5)
       '@orakel/generator-contract':
         specifier: workspace:*
         version: link:../../packages/generator-contract
+      ai:
+        specifier: 'catalog:'
+        version: 7.0.159(zod@4.6.5)
       pino:
         specifier: 'catalog:'
         version: 10.3.1

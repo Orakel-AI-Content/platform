@@ -11,7 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "catalog:",
     "@orakel/generator-contract": "workspace:*",
+    "ai": "catalog:",
     "pino": "catalog:",
     "zod": "catalog:"
   },

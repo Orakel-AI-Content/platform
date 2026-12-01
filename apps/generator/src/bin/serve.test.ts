@@ -46,6 +46,7 @@ describe('node src/bin/serve.ts', () => {
       GENERATOR_PORT: String(port),
       GENERATOR_VERSION: '9.9.9',
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      LLM_MODEL: 'fixture',
     });
     await motor.ready();
 
@@ -67,6 +68,18 @@ describe('node src/bin/serve.ts', () => {
     const semToken = start({});
     expect(await semToken.exited).not.toBe(0);
     expect(semToken.output()).toContain('GENERATOR_SERVICE_TOKEN');
+  });
+
+  it('fora de fixture, sem LLM_API_KEY não sobe', async () => {
+    const motor = start({
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      LLM_MODEL: 'anthropic:claude-haiku-5-5',
+      ANTHROPIC_API_KEY: 'chave-do-processo-ignorada',
+    });
+    expect(await motor.exited).not.toBe(0);
+    expect(motor.output()).toContain('LLM_API_KEY');
+    expect(motor.output()).not.toContain('motor no ar');
+    expect(motor.output()).not.toContain('chave-do-processo-ignorada');
   });
 });
 
