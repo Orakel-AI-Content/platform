@@ -1,31 +1,42 @@
 # @orakel/generator
 
 Motor de geração de conteúdo: serviço HTTP interno, chamado pelo Backoffice, único lugar da
-plataforma que fala com o LLM (ADR 0034). Nesta versão só tem a base: saúde, credencial,
-ambiente validado no boot e encerramento limpo. A chamada ao LLM, a imagem e o deploy vêm nas
-Tasks seguintes.
+plataforma que fala com o LLM (ADR 0034). Nesta versão tem saúde, credencial, ambiente
+validado no boot, encerramento limpo e a chamada de teste ao LLM, com o modo `fixture`. A
+imagem e o deploy vêm nas Tasks seguintes.
 
 ## Rotas
 
-| Rota           | Credencial | Resposta                                                                 |
-| -------------- | ---------- | ------------------------------------------------------------------------ |
-| `GET /health`  | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)             |
-| qualquer outra | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found` |
+| Rota                 | Credencial | Resposta                                                                                                                                                                  |
+| -------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`        | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)                                                                                                              |
+| `POST /v1/test-call` | Bearer     | 200, `TestCallResponseSchema` (`text`, `model`, `usage`); corpo fora do `TestCallRequestSchema`: 400 `bad_request`; erro ou prazo do provedor: 503 `provider_unavailable` |
+| qualquer outra       | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                  |
 
 Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract`; quem chama decide pelo
 `error.code`, nunca pela mensagem.
 
 ## Variáveis
 
-| Variável                  | Padrão  | Uso                                                        |
-| ------------------------- | ------- | ---------------------------------------------------------- |
-| `GENERATOR_SERVICE_TOKEN` | —       | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
-| `GENERATOR_PORT`          | `3100`  | Porta do servidor                                          |
-| `GENERATOR_VERSION`       | `local` | Versão devolvida pela saúde (em produção, a tag da imagem) |
-| `LOG_LEVEL`               | `info`  | Nível do pino                                              |
+| Variável                  | Padrão                       | Uso                                                        |
+| ------------------------- | ---------------------------- | ---------------------------------------------------------- |
+| `GENERATOR_SERVICE_TOKEN` | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
+| `GENERATOR_PORT`          | `3100`                       | Porta do servidor                                          |
+| `GENERATOR_VERSION`       | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
+| `LLM_MODEL`               | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
+| `LLM_API_KEY`             | —                            | Chave do provedor; obrigatória fora de `fixture`           |
+| `LOG_LEVEL`               | `info`                       | Nível do pino                                              |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
 problema, nunca o valor.
+
+## Chamada de teste ao LLM
+
+Uma tentativa só (`maxRetries: 0`), até 200 tokens de saída e prazo de 3 s, abaixo dos 4 s
+do cliente do Backoffice: com o provedor lento, o motor responde `provider_unavailable` antes
+de o cliente desistir. A mensagem do provedor não é repassada nem logada; o log leva só o
+status HTTP. Em `fixture`, a resposta sai do modelo simulado do AI SDK, sem rede, com texto e
+uso fixos (`src/llm/fixture.ts`).
 
 ## Encerramento
 

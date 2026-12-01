@@ -7,7 +7,7 @@ gerais no `CLAUDE.md` da raiz.
 
 ## Comandos (rodar nesta pasta)
 
-- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN`; ver `.env.example` da raiz)
+- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN` e, fora de `LLM_MODEL=fixture`, `LLM_API_KEY`; ver `.env.example` da raiz)
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
 
 ## Regras invioláveis
@@ -17,7 +17,8 @@ gerais no `CLAUDE.md` da raiz.
 - Só `GET /health` é público; toda outra rota passa pelo Bearer (`hasBearer`, tempo constante).
 - `GENERATOR_SERVICE_TOKEN` (Backoffice → motor) nunca é o `GENERATOR_TOKEN` (motor →
   Backoffice), nem aparece em log, erro ou resposta.
-- `process` só no `src/bin/`; o servidor recebe o ambiente já validado.
+- `process` só no `src/bin/`; o servidor recebe o ambiente já validado e o modelo já resolvido.
+- Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.
 - Nunca importe `apps/backoffice`: o que os dois compartilham vira pacote.
 
 ## Documentação (leia sob demanda)
