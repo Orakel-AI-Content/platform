@@ -274,6 +274,13 @@
       "when": 1794601270486,
       "tag": "0038_lote_de_reaplicacao_da_infra",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796087110780,
+      "tag": "0039_aviso_de_erros_no_slack",
+      "breakpoints": true
     }
   ]
 }

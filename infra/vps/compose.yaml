@@ -95,6 +95,13 @@ services:
       DEPLOY_TARGET: ${DEPLOY_TARGET:?defina DEPLOY_TARGET}
       CLOUDFLARE_ZONE_READ_TOKEN: ${CLOUDFLARE_ZONE_READ_TOKEN:-}
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      # Aviso de erros no Slack (platform#993): token de leitura do Sentry e webhook do canal,
+      # só neste serviço. Qualquer uma das quatro primeiras vazia desliga o aviso.
+      SENTRY_API_TOKEN: ${SENTRY_API_TOKEN:-}
+      SENTRY_ORG: ${SENTRY_ORG:-}
+      SENTRY_PROJECT: ${SENTRY_PROJECT:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      SENTRY_API_URL: ${SENTRY_API_URL:-}
     depends_on:
       backoffice-migrate:
         condition: service_completed_successfully

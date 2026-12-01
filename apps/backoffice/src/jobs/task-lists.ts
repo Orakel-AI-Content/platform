@@ -51,6 +51,11 @@ import type { InfraTaskDeps } from './tasks/infra-run.ts';
 import { createIngestMediaTask } from './tasks/ingest-media.ts';
 import { createMediaReprocessTask } from './tasks/media-reprocess.ts';
 import { createMediaVariantsTask, type MediaVariantsTaskDeps } from './tasks/media-variants.ts';
+import {
+  createNotifyNewIssuesTask,
+  NOTIFY_NEW_ISSUES_TASK,
+  type NotifyNewIssuesTaskDeps,
+} from './tasks/notify-new-issues.ts';
 import { createPublishScheduledTask } from './tasks/publish-scheduled.ts';
 import {
   createReconcilePreviewTask,
@@ -64,6 +69,7 @@ import { createRollbackTask } from './tasks/rollback.ts';
 export type WorkerTaskDeps = MediaVariantsTaskDeps &
   Pick<GenerateArticleTaskDeps, 'generation' | 'api'> &
   Pick<CheckSiteInfraTaskDeps, 'zones'> &
+  Pick<NotifyNewIssuesTaskDeps, 'alerts'> &
   Partial<Omit<AggregateAudienceTaskDeps, 'db'>>;
 
 /**
@@ -88,18 +94,21 @@ export function workerTasks(deps: WorkerTaskDeps): TaskList {
     [CHECK_SITE_INFRA_TASK]: createCheckSiteInfraTask(deps),
     [LINK_CHECK_TASK]: createCheckContentLinksTask(deps),
     [REVIEW_OPINION_TASK]: createReviewOpinionTask(deps),
+    [NOTIFY_NEW_ISSUES_TASK]: createNotifyNewIssuesTask(deps),
   };
 }
 
 /**
  * Cron embutido do Graphile Worker (formato crontab + nome da task). A consolidação da
  * audiência roda de hora em hora na fila `audience`, a mesma do comando da operação. A
- * conferência da infra roda a cada 5 minutos, numa tentativa só: a próxima é o próprio cron.
+ * conferência da infra roda a cada 5 minutos, numa tentativa só: a próxima é o próprio cron. O
+ * aviso de erros no Slack também (platform#993): sem as variáveis, a task sai sem fazer nada.
  */
 export const WORKER_CRONTAB = [
   '*/5 * * * * heartbeat',
   `0 * * * * ${AGGREGATE_AUDIENCE_TASK} ?queue=${AUDIENCE_QUEUE}`,
   `*/5 * * * * ${CHECK_SITE_INFRA_TASK} ?max=1`,
+  `*/5 * * * * ${NOTIFY_NEW_ISSUES_TASK} ?max=1`,
 ].join('\n');
 
 /**
