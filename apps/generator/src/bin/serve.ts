@@ -1,0 +1,63 @@
+// Entrypoint do motor: node src/bin/serve.ts. Única borda com process: valida o ambiente,
+// sobe o servidor e encerra limpo no SIGTERM/SIGINT (o docker stop manda SIGTERM).
+//
+// Ambiente inválido: sai com 1 e uma linha no log que cita a variável, nunca o valor.
+// Encerramento: server.close() para de aceitar conexões e espera as respostas em andamento.
+import type { Server } from 'node:http';
+import pino, { type Logger } from 'pino';
+import { EnvError, parseEnv } from '../env.ts';
+import { createGeneratorServer } from '../server.ts';
+
+interface SignalSource {
+  once(signal: NodeJS.Signals, listener: () => void): unknown;
+}
+
+export function createLogger(): Logger {
+  return pino({
+    name: 'generator',
+    level: process.env.LOG_LEVEL ?? 'info',
+    base: { service: 'generator' },
+    redact: ['authorization', '*.authorization', 'token', '*.token'],
+  });
+}
+
+/** Resolve quando o primeiro SIGTERM/SIGINT chega e o servidor termina as respostas em curso. */
+export function closeOnSignal(server: Server, logger: Logger, signals: SignalSource = process) {
+  return new Promise<void>((resolve, reject) => {
+    let closing = false;
+    const close = (signal: NodeJS.Signals) => {
+      if (closing) return;
+      closing = true;
+      logger.info({ signal }, 'encerrando o motor');
+      server.close((error) => (error === undefined ? resolve() : reject(error)));
+    };
+    signals.once('SIGTERM', () => close('SIGTERM'));
+    signals.once('SIGINT', () => close('SIGINT'));
+  });
+}
+
+export async function serve(
+  env: NodeJS.ProcessEnv = process.env,
+  logger: Logger = createLogger(),
+): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseEnv(env);
+  } catch (error) {
+    if (!(error instanceof EnvError)) throw error;
+    logger.fatal(error.message);
+    return 1;
+  }
+  const server = createGeneratorServer(parsed, logger);
+  const closed = closeOnSignal(server, logger);
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(parsed.GENERATOR_PORT, resolve);
+  });
+  logger.info({ port: parsed.GENERATOR_PORT, version: parsed.GENERATOR_VERSION }, 'motor no ar');
+  await closed;
+  logger.info('motor encerrado');
+  return 0;
+}
+
+if (import.meta.main) process.exitCode = await serve();

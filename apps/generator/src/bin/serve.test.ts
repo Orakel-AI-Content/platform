@@ -1,0 +1,94 @@
+import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { HealthSchema } from '@orakel/generator-contract';
+import pino from 'pino';
+import { describe, expect, it } from 'vitest';
+import { closeOnSignal } from './serve.ts';
+
+const ENTRY = new URL('./serve.ts', import.meta.url).pathname;
+const TOKEN = 'token-do-backoffice-para-o-motor-0001';
+const silent = pino({ level: 'silent' });
+
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
+/** Roda o entrypoint como processo filho, sem herdar o ambiente do teste. */
+function start(env: Record<string, string>) {
+  const child = spawn(process.execPath, [ENTRY], {
+    env: { PATH: process.env.PATH ?? '', LOG_LEVEL: 'info', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
+  child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
+  const exited = once(child, 'exit').then(([code]) => code as number | null);
+  /** Espera a linha "motor no ar"; falha se o processo sair antes. */
+  const ready = () =>
+    new Promise<void>((resolve, reject) => {
+      if (output.includes('motor no ar')) resolve();
+      child.stdout.on('data', () => output.includes('motor no ar') && resolve());
+      void exited.then(() => reject(new Error(`o motor saiu antes de subir: ${output}`)));
+    });
+  return { child, exited, ready, output: () => output };
+}
+
+describe('node src/bin/serve.ts', () => {
+  it('sobe na porta configurada, responde a saúde e encerra com SIGTERM', async () => {
+    const port = await freePort();
+    const motor = start({
+      GENERATOR_PORT: String(port),
+      GENERATOR_VERSION: '9.9.9',
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+    });
+    await motor.ready();
+
+    const res = await fetch(`http://127.0.0.1:${port}/health`);
+    expect(res.status).toBe(200);
+    expect(HealthSchema.parse(await res.json()).version).toBe('9.9.9');
+
+    motor.child.kill('SIGTERM');
+    expect(await motor.exited).toBe(0);
+    expect(motor.output()).toContain('motor encerrado');
+  });
+
+  it('sem variável obrigatória, sai com código diferente de zero citando o nome, nunca o valor', async () => {
+    const motor = start({ GENERATOR_SERVICE_TOKEN: 'valor-curto-secreto' });
+    expect(await motor.exited).not.toBe(0);
+    expect(motor.output()).toContain('GENERATOR_SERVICE_TOKEN');
+    expect(motor.output()).not.toContain('valor-curto-secreto');
+
+    const semToken = start({});
+    expect(await semToken.exited).not.toBe(0);
+    expect(semToken.output()).toContain('GENERATOR_SERVICE_TOKEN');
+  });
+});
+
+describe('closeOnSignal', () => {
+  it('no SIGTERM, deixa terminar a resposta em andamento antes de fechar', async () => {
+    let started!: () => void;
+    const inFlight = new Promise<void>((resolve) => (started = resolve));
+    const server: Server = createServer((_, res) => {
+      started();
+      setTimeout(() => res.end('pronto'), 150);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+
+    const signals = new EventEmitter();
+    const closed = closeOnSignal(server, silent, signals);
+    const response = fetch(`http://127.0.0.1:${port}/lento`).then((res) => res.text());
+    await inFlight;
+    signals.emit('SIGTERM');
+
+    expect(await response).toBe('pronto');
+    await closed;
+    expect(server.listening).toBe(false);
+  });
+});
