@@ -29,6 +29,15 @@ Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract`; quem ch
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
 problema, nunca o valor.
 
+## Preços
+
+A tabela de preços por modelo fica em `src/pricing.ts`, versionada no código: preço novo ou
+alterado entra por PR, nunca por variável de ambiente. Os valores são dólares por milhão de
+tokens de entrada e de saída, na chave do `LLM_MODEL`. Um modelo pode ter a faixa de prompt
+longo (`longPrompt`): acima do limite de tokens de entrada, a chamada inteira usa os preços
+dela. `costUsd(modelo, uso)` devolve o custo em dólares, ou `null` (desconhecido, nunca zero)
+para modelo fora da tabela. O `fixture` custa zero.
+
 ## Chamada de teste ao LLM
 
 Uma tentativa só (`maxRetries: 0`), até 200 tokens de saída e prazo de 3 s, abaixo dos 4 s
