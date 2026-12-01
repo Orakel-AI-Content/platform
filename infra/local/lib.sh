@@ -14,6 +14,29 @@ env_or() { value=$(env_value "$1"); echo "${value:-$2}"; }
 
 registry() { env_or IMAGE_REGISTRY ghcr.io/orakel-ai-content; }
 
+# Sai com a lista das variáveis obrigatórias do compose (`${VAR:?…}` da base e do override) que
+# constam no .env.example mas faltam no arquivo de variáveis e no shell. Sem isso, um .env.local
+# anterior a elas quebra todo comando do compose com um erro de interpolação, mesmo as de perfis
+# desligados. Compara só os nomes: nunca lê nem imprime valores.
+check_env_names() {
+  missing=""
+  names=$(grep -oh '[$]{[A-Z0-9_]*:?' infra/vps/compose.yaml infra/local/compose.override.yaml |
+    sed -e 's/^[$]{//' -e 's/:?$//' | sort -u)
+  for name in $names; do
+    grep -q "^$name=" .env.example || continue
+    grep -q "^$name=" "$ENV_FILE" && continue
+    printenv "$name" >/dev/null && continue
+    missing="$missing $name"
+  done
+  [ -z "$missing" ] && return 0
+  {
+    echo "Faltam no $ENV_FILE variáveis obrigatórias do compose:"
+    for name in $missing; do echo "  $name"; done
+    echo "Copie as linhas delas do .env.example (veja docs/guides/local-setup.md)."
+  } >&2
+  exit 1
+}
+
 # Sites do ambiente local: as chaves de primeiro nível de infra/local/seeds/sites.json, a mesma
 # leitura do s3-init (infra/local/s3/init.sh).
 local_sites() { sed -n 's/^  "\([a-z0-9-]*\)": {.*/\1/p' infra/local/seeds/sites.json; }
