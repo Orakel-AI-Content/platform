@@ -7,6 +7,8 @@ set -eu
 cd "$(dirname "$0")/../.."
 # Lê o arquivo de variáveis (ENV_FILE) e sai se ele faltar.
 . infra/local/lib.sh
+# Antes do compose: com um arquivo de variáveis defasado, lista as obrigatórias que faltam.
+check_env_names
 # No Linux, o docker-socket-proxy precisa do gid do grupo dono do socket (o 0 do .env.example é o
 # do Docker Desktop). Sem DOCKER_SOCKET_GID no shell, vale o do socket; o shell tem precedência
 # sobre o --env-file.
