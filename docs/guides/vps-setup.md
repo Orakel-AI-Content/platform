@@ -31,7 +31,7 @@ Divergiu do que está aqui? Corrija este guia por PR.
 
 **O que sobe:** `postgres`, `backoffice-migrate`, `backoffice-web`, `backoffice-worker` e
 `cloudflared` (`infra/vps/compose.yaml`). O `build-runner`, o `docker-socket-proxy` e a prévia
-sobem na seção 15.
+sobem na seção 15, e o motor de geração (`generator`), na seção 16.
 
 **Regras de exposição** (`05-infra-e-operacao.md` do workspace, §9.1 e §9.2):
 
@@ -62,6 +62,8 @@ sobem na seção 15.
 | Token de infra, senha do estado e e-mail   | Cloudflare + gestor de senhas  | Criar a infra de cada site                          | 15.5    |
 | PAT `orakel-release`                       | GitHub                         | Botão "Gerar nova versão"                           | 15.6    |
 | `build-runner` e `docker-socket-proxy`     | VPS                            | Versões, infra, builds e prévia                     | 15.9    |
+| Credencial e chave do motor de geração     | Sua máquina + Anthropic        | O Backoffice chama o motor; o motor chama o LLM     | 16.1    |
+| Serviço `generator`                        | VPS                            | Motor de geração, só na rede interna                | 16.4    |
 
 ## 1. Pré-requisitos
 
@@ -769,49 +771,55 @@ decifrar no deploy.
 
 O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o deploy o grava.
 
-| Variável                       | Valor ou origem             | Rotação  |
-| ------------------------------ | --------------------------- | -------- |
-| `POSTGRES_USER`                | `orakel`                    | —        |
-| `POSTGRES_PASSWORD`            | 9.5, `openssl rand -hex 32` | 12 meses |
-| `ACCESS_TEAM_DOMAIN`           | 5.1                         | —        |
-| `ACCESS_JWKS_URL`              | 5.1                         | —        |
-| `ACCESS_AUD`                   | 5.5                         | —        |
-| `EXPORT_BUILD_TOKEN`           | 9.5, `openssl rand -hex 32` | 12 meses |
-| `EXPORT_PREVIEW_TOKEN`         | 9.5, `openssl rand -hex 32` | 12 meses |
-| `GENERATOR_TOKEN`              | 9.5, `openssl rand -hex 32` | 12 meses |
-| `S3_ENDPOINT`                  | Seção 6                     | —        |
-| `S3_ACCESS_KEY_ID`             | Seção 6                     | 90 dias  |
-| `S3_SECRET_ACCESS_KEY`         | Seção 6                     | 90 dias  |
-| `PREVIEW_BASE_URL`             | `https://preview.<dominio>` | —        |
-| `DEPLOY_TARGET`                | `cloudflare`                | —        |
-| `CONTROL_PLANE_DOMAIN`         | `<dominio>`                 | —        |
-| `CLOUDFLARED_TUNNEL_ID`        | Seção 4                     | —        |
-| `CLOUDFLARED_CREDENTIALS_FILE` | Seção 4                     | —        |
-| `CLOUDFLARE_ACCOUNT_ID`        | 3.2                         | —        |
-| `CLOUDFLARE_ZONE_READ_TOKEN`   | 3.3                         | 90 dias  |
-| `LLM_API_KEY`                  | Seção 8                     | 90 dias  |
-| `CLOUDFLARE_API_TOKEN`         | 15.4                        | 90 dias  |
-| `GITHUB_RELEASE_TOKEN`         | 15.6                        | 12 meses |
-| `CLOUDFLARE_INFRA_TOKEN`       | 15.5                        | 90 dias  |
-| `TOFU_STATE_ACCESS_KEY_ID`     | 15.5                        | 90 dias  |
-| `TOFU_STATE_SECRET_ACCESS_KEY` | 15.5                        | 90 dias  |
-| `TOFU_STATE_PASSPHRASE`        | 15.5                        | —        |
-| `INFRA_EMAIL_FORWARD_TO`       | 15.5                        | —        |
-| `DOCKER_SOCKET_GID`            | 15.7                        | —        |
-| `SENTRY_API_TOKEN`             | Sentry, token de leitura    | 12 meses |
-| `SENTRY_ORG`                   | Sentry, slug da organização | —        |
-| `SENTRY_PROJECT`               | `backoffice`                | —        |
-| `SLACK_WEBHOOK_URL`            | Slack, Incoming Webhook     | —        |
-| `SENTRY_API_URL`               | Vazio, ou `de.sentry.io`    | —        |
-| `HEARTBEAT_BASE_URL`           | Healthchecks.io, ping key   | —        |
+| Variável                       | Valor ou origem              | Rotação  |
+| ------------------------------ | ---------------------------- | -------- |
+| `POSTGRES_USER`                | `orakel`                     | —        |
+| `POSTGRES_PASSWORD`            | 9.5, `openssl rand -hex 32`  | 12 meses |
+| `ACCESS_TEAM_DOMAIN`           | 5.1                          | —        |
+| `ACCESS_JWKS_URL`              | 5.1                          | —        |
+| `ACCESS_AUD`                   | 5.5                          | —        |
+| `EXPORT_BUILD_TOKEN`           | 9.5, `openssl rand -hex 32`  | 12 meses |
+| `EXPORT_PREVIEW_TOKEN`         | 9.5, `openssl rand -hex 32`  | 12 meses |
+| `GENERATOR_TOKEN`              | 9.5, `openssl rand -hex 32`  | 12 meses |
+| `GENERATOR_SERVICE_TOKEN`      | 16.1, `openssl rand -hex 32` | 12 meses |
+| `S3_ENDPOINT`                  | Seção 6                      | —        |
+| `S3_ACCESS_KEY_ID`             | Seção 6                      | 90 dias  |
+| `S3_SECRET_ACCESS_KEY`         | Seção 6                      | 90 dias  |
+| `PREVIEW_BASE_URL`             | `https://preview.<dominio>`  | —        |
+| `DEPLOY_TARGET`                | `cloudflare`                 | —        |
+| `CONTROL_PLANE_DOMAIN`         | `<dominio>`                  | —        |
+| `CLOUDFLARED_TUNNEL_ID`        | Seção 4                      | —        |
+| `CLOUDFLARED_CREDENTIALS_FILE` | Seção 4                      | —        |
+| `CLOUDFLARE_ACCOUNT_ID`        | 3.2                          | —        |
+| `CLOUDFLARE_ZONE_READ_TOKEN`   | 3.3                          | 90 dias  |
+| `LLM_API_KEY`                  | Seção 8                      | 90 dias  |
+| `GENERATOR_LLM_API_KEY`        | 16.1                         | 90 dias  |
+| `CLOUDFLARE_API_TOKEN`         | 15.4                         | 90 dias  |
+| `GITHUB_RELEASE_TOKEN`         | 15.6                         | 12 meses |
+| `CLOUDFLARE_INFRA_TOKEN`       | 15.5                         | 90 dias  |
+| `TOFU_STATE_ACCESS_KEY_ID`     | 15.5                         | 90 dias  |
+| `TOFU_STATE_SECRET_ACCESS_KEY` | 15.5                         | 90 dias  |
+| `TOFU_STATE_PASSPHRASE`        | 15.5                         | —        |
+| `INFRA_EMAIL_FORWARD_TO`       | 15.5                         | —        |
+| `DOCKER_SOCKET_GID`            | 15.7                         | —        |
+| `SENTRY_API_TOKEN`             | Sentry, token de leitura     | 12 meses |
+| `SENTRY_ORG`                   | Sentry, slug da organização  | —        |
+| `SENTRY_PROJECT`               | `backoffice`                 | —        |
+| `SLACK_WEBHOOK_URL`            | Slack, Incoming Webhook      | —        |
+| `SENTRY_API_URL`               | Vazio, ou `de.sentry.io`     | —        |
+| `HEARTBEAT_BASE_URL`           | Healthchecks.io, ping key    | —        |
 
 O que cada grupo exige:
 
-- **As 16 primeiras** são obrigatórias no `compose.yaml` (`:?`). Sem uma delas, o Compose não
-  sobe nada.
+- **As 17 primeiras** são obrigatórias no `compose.yaml` (`:?`). Sem uma delas, o Compose não
+  sobe nada. O `GENERATOR_SERVICE_TOKEN` é a credencial com que o Backoffice chama o motor
+  (seção 16), diferente do `GENERATOR_TOKEN`, que é a do sentido contrário.
 - **`CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_ZONE_READ_TOKEN`:** com `DEPLOY_TARGET=cloudflare`, o
   `backoffice-worker` não sobe sem as duas preenchidas. Uma delas vazia barra o deploy.
 - **`LLM_API_KEY`:** sem ela, o Backoffice só sobe com `LLM_MODEL=fixture`, que gera sem LLM.
+- **`GENERATOR_LLM_API_KEY`:** a chave do provedor do motor, separada da `LLM_API_KEY` do
+  Backoffice (seção 16). Sem ela, o motor só sobe com `LLM_MODEL=fixture`. O deploy só a
+  confere depois que o motor está instalado (16.4).
 - **Do `build-runner` (seção 15):** com `DEPLOY_TARGET=cloudflare` e os padrões
   `RELEASE_DRIVER=github` e `INFRA_DRIVER=tofu`, o `build-runner` não sobe sem as sete
   primeiras, nem sem o `CLOUDFLARE_ACCOUNT_ID`. O deploy só as confere depois que o
@@ -1571,3 +1579,174 @@ Com o `build-runner` no ar, a operação dos sites pelo Backoffice segue o [`sit
 lançar a primeira versão pelo botão, cadastrar o site, criar a infra dele (nameservers, zona e
 o bucket `media-<site>` na credencial S3), publicar, editar e voltar à publicação anterior. O
 caminho à mão da infra continua no `infra/site/README.md`.
+
+## 16. Motor de geração
+
+O motor (`generator`, ADR 0034) é o único serviço que fala com o LLM. Só o Backoffice o chama,
+pela rede `internal`. Ele não tem porta publicada nem hostname, e nenhum endereço público o
+alcança. A imagem é publicada a cada merge, com o mesmo SHA do Backoffice.
+
+São quatro momentos, todos do dono, nesta ordem:
+
+| Quando                          | Onde                    | Seção |
+| ------------------------------- | ----------------------- | ----- |
+| Antes do merge do PR do motor   | Sua máquina e Anthropic | 16.1  |
+| Antes do merge do PR do motor   | Sua máquina             | 16.2  |
+| Depois do merge                 | GitHub (só olhar)       | 16.3  |
+| Depois do deploy verde do merge | VPS                     | 16.4  |
+| No deploy seguinte              | GitHub (só olhar)       | 16.5  |
+
+Por que há uma subida à mão: o deploy só atualiza os serviços que já estão instalados (seção
+13). No primeiro deploy, o motor ainda não tem container, então o deploy não o cria. Foi assim
+também com o `build-runner` (15.9). Depois da subida, todo deploy confere o ambiente do motor,
+espera ele ficar saudável e volta à versão anterior se ele não ficar.
+
+### 16.1 Gerar os dois valores
+
+**O que fazer:** criar a credencial do Backoffice no motor e a chave da Anthropic do motor.
+
+1. **Credencial (`GENERATOR_SERVICE_TOKEN`)**, na sua máquina. É o Bearer que o Backoffice
+   manda ao motor. Precisa ser um valor novo, nunca o do `GENERATOR_TOKEN`:
+
+   ```sh
+   openssl rand -hex 32
+   ```
+
+   Copie a saída direto para o passo 16.2, sem salvar em arquivo nem no gestor de senhas. O
+   arquivo cifrado é a fonte única (9.6).
+
+2. **Chave do provedor (`GENERATOR_LLM_API_KEY`)**, no
+   [Console da Anthropic](https://console.anthropic.com): **Settings** → **API keys** →
+   **Create Key**, no mesmo workspace `producao` da seção 8, que já tem o limite de gasto. Dê o
+   nome `orakel-motor`. A chave aparece uma vez só: copie-a para o passo 16.2.
+
+   É uma chave separada da `LLM_API_KEY` do Backoffice: cada uma pode ser trocada ou revogada
+   sem derrubar a outra. A do Backoffice sai quando a geração antiga for removida
+   (workspace#188).
+
+**Conferência:** no Console, **API keys** lista a `orakel-motor` como ativa, no workspace
+`producao`.
+
+### 16.2 Gravar os valores no arquivo cifrado
+
+**O que fazer:** acrescentar as duas linhas no `infra/vps/production.env` e publicá-las antes
+do merge do PR do motor. Na sua máquina, da raiz do checkout:
+
+```sh
+cd <platform>
+git switch main && git pull --ff-only origin main
+EDITOR=nano sops infra/vps/production.env
+```
+
+No editor, acrescente no fim (os valores aparecem em claro só aqui dentro), salve e feche:
+
+```sh
+GENERATOR_SERVICE_TOKEN=<saída do openssl do 16.1>
+GENERATOR_LLM_API_KEY=<chave orakel-motor do 16.1>
+```
+
+Confira que as duas linhas ficaram cifradas. Cada uma precisa mostrar
+`=ENC[AES256_GCM,data:`, e o segundo comando precisa sair vazio:
+
+```sh
+grep -e '^GENERATOR_SERVICE_TOKEN=' -e '^GENERATOR_LLM_API_KEY=' infra/vps/production.env | cut -c1-60
+grep -v -e '^#' -e '^sops_' -e 'ENC\[' infra/vps/production.env | cut -d= -f1
+```
+
+Faça o commit e o push, citando só os nomes:
+
+```sh
+git commit -m 'chore(infra): acrescenta as variáveis do motor de geração' infra/vps/production.env
+git push origin main
+```
+
+**Conferência:**
+
+- o run do `Deploy` desse push termina verde (`gh run list --workflow deploy.yml --limit 1`). Ele
+  sobe o código atual, que ainda ignora as duas variáveis;
+- os dois nomes aparecem na lista de variáveis do arquivo:
+
+  ```sh
+  cut -d= -f1 infra/vps/production.env | grep -e GENERATOR_SERVICE_TOKEN -e GENERATOR_LLM_API_KEY
+  ```
+
+Depois, avise no PR do motor que os valores estão gravados. O merge só acontece depois disso.
+
+**Falhou?** Se o PR entrar antes dos valores, nada quebra: o deploy é barrado com
+`defina GENERATOR_SERVICE_TOKEN` no log e a versão anterior segue no ar. Grave os valores e
+faça o push: o deploy desse push leva o código novo.
+
+### 16.3 Merge e deploy
+
+**O que fazer:** fazer o merge do PR do motor e esperar o deploy dele.
+
+**Conferência**, no GitHub:
+
+- o run do `Images` do merge publica `generator:<sha>` junto com `backoffice:<sha>` (o log do
+  passo "Bake do grupo images" cita as duas imagens);
+- o run do `Deploy` termina verde. A linha `deploy: serviços:` ainda **não** lista `generator`,
+  porque ele não está instalado.
+
+### 16.4 Primeira subida, na VPS
+
+**O que fazer:** conferir o ambiente do motor, baixar a imagem e subir o serviço. Na VPS:
+
+1. Confira o compose e o ambiente do motor, como o deploy faz. Esperado: `ambiente de
+generator ok` e `código 0`. Senão, a lista nomeia as variáveis, sem os valores:
+
+   ```sh
+   cd /opt/orakel
+   docker compose --profile production config --quiet
+   docker compose --profile production pull generator
+   docker compose --profile production run --rm --no-deps --no-TTY generator \
+     node src/bin/check-env.ts generator; echo "código $?"
+   ```
+
+2. Suba o motor, nomeado. O `--wait` espera o healthcheck:
+
+   ```sh
+   docker compose --profile production up -d --wait generator
+   docker compose ps generator
+   ```
+
+3. Chame o motor a partir do Backoffice. O comando faz uma chamada curta e real ao LLM, de
+   custo desprezível:
+
+   ```sh
+   docker compose exec -T backoffice-worker node src/bin/generator-test.ts
+   ```
+
+**Conferência:**
+
+| O que conferir         | Como                                                                                                                                   |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| O motor está saudável  | No `ps`, `generator` como `Up ... (healthy)`                                                                                           |
+| Ele aceitou o ambiente | `docker compose logs generator` traz `motor no ar` e não traz `Variáveis do motor inválidas`                                           |
+| Só a rede interna      | `docker inspect orakel-generator-1 --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'` mostra só `orakel-internal` |
+| Sem porta publicada    | `docker port orakel-generator-1` não mostra nada                                                                                       |
+| O Backoffice o chama   | O passo 3 mostra `o motor respondeu:` com `"model":"anthropic:...`                                                                     |
+
+**Falhou?**
+
+- `Variáveis de generator inválidas` no passo 1: corrija o valor nomeado pelo 16.2 e, depois
+  do deploy verde, repita a partir do passo 1.
+- O passo 3 mostra `o motor não respondeu em http://generator:3100`: veja
+  `docker compose logs generator`. Sem `motor no ar`, o ambiente foi recusado (passo 1).
+- O passo 3 mostra `o motor recusou a credencial do Backoffice (401)`: os dois containers
+  foram criados com valores diferentes de `GENERATOR_SERVICE_TOKEN` (um deles é anterior a uma
+  troca do valor). Recrie os dois com o `.env` atual e repita o passo 3:
+  `docker compose --profile production up -d --wait backoffice-worker generator`.
+- O passo 3 mostra `o motor respondeu com erro provider_unavailable`: confira no Console da Anthropic se a chave
+  `orakel-motor` está ativa e se o workspace tem saldo.
+
+### 16.5 Deploy seguinte
+
+A partir de agora, o deploy inclui o motor. No próximo run do `Deploy` (um merge que muda o
+Backoffice ou o motor, ou **Actions** → **Deploy** → o último run → **Re-run all jobs**),
+confira no log do job `Implantar na VPS`:
+
+- a linha `deploy: serviços:` lista `generator`;
+- a linha `deploy: conferindo o ambiente de generator` não é seguida de erro;
+- o run termina verde.
+
+Os containers voltam sozinhos depois de um reboot, como os da seção 10.
