@@ -8,12 +8,17 @@
     "start": "node src/bin/serve.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=../../.env.local src/bin/migrate.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "catalog:",
     "@orakel/generator-contract": "workspace:*",
     "ai": "catalog:",
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:",
     "pino": "catalog:",
     "zod": "catalog:"
   },
@@ -22,6 +27,8 @@
     "@orakel/tsconfig": "workspace:*",
     "@orakel/vitest-config": "workspace:*",
     "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "drizzle-kit": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
