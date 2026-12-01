@@ -151,6 +151,13 @@ services:
       s3-init:
         condition: service_completed_successfully
 
+  # Motor (ADR 0034): fixture por padrão, como os processos do Backoffice (ver
+  # backoffice-migrate). A rodada com o LLM real: LOCAL_LLM_MODEL=anthropic:<modelo> e a
+  # GENERATOR_LLM_API_KEY no .env.local. Sem porta no host, como na VPS.
+  generator:
+    environment:
+      LLM_MODEL: ${LOCAL_LLM_MODEL:-fixture}
+
   build-runner:
     environment:
       S3_ENDPOINT: http://s3:8333

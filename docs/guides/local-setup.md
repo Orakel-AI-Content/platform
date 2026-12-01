@@ -27,7 +27,7 @@ pnpm local:trust           # CA do Caddy no Keychain do sistema (macOS; pede a s
 pnpm local:check           # confere serviços, hostnames, buckets, redes e o proxy do socket
 ```
 
-O `local:up` confere se as imagens `backoffice`, `site-builder` e `edge-local` (tag `local`)
+O `local:up` confere se as imagens `backoffice`, `generator`, `site-builder` e `edge-local` (tag `local`)
 estão no host e roda o bake só quando falta alguma; imagem presente, mas desatualizada em
 relação ao código, não é detectada: depois de mudar o código, reconstrua com
 `pnpm local:images`. O seed pede, pela fila do Backoffice, o primeiro build de cada site ainda
@@ -297,9 +297,24 @@ backoffice). O site precisa de um contexto editorial (aba Contextos) e de um aut
 
   Volte ao fixture com `pnpm local:up` sem a variável antes de rodar o E2E.
 
+### Motor de geração
+
+O motor (`generator`, ADR 0034) sobe com a pilha, só na rede `orakel-internal` e sem porta no
+host, como na VPS. Ele também usa `fixture` por padrão, pelo mesmo `LOCAL_LLM_MODEL`. Na rodada
+com o LLM real, ele lê a própria chave, `GENERATOR_LLM_API_KEY` no `.env.local`, separada da
+`LLM_API_KEY` do Backoffice. O `GENERATOR_SERVICE_TOKEN` do `.env.example` é a credencial com
+que o Backoffice o chama; um `.env.local` antigo sem ela faz o `compose.sh` listá-la como
+faltando.
+
+Para chamar o motor a partir do Backoffice (devolve o texto da chamada de teste):
+
+```sh
+infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-test.ts
+```
+
 ## Redes
 
-`orakel-internal` (serviços da VPS e a prévia), `orakel-export` (API de exportação, a prévia e
+`orakel-internal` (serviços da VPS, o motor e a prévia), `orakel-export` (API de exportação, a prévia e
 `render`; sem internet), `orakel-publish` (`publish`, `edge-local`, S3), `orakel-docker`
 (`build-runner` e `docker-socket-proxy`) e `orakel-edge` (Caddy, `edge-local`, S3 e, com a
 audiência, o ClickHouse). O ClickHouse também fica na `orakel-internal`, para o

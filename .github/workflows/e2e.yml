@@ -82,7 +82,7 @@ jobs:
         # o cache do BuildKit sai do disco: sem isso, cada imagem fica guardada duas vezes.
         run: |
           # shellcheck disable=SC2086
-          docker/bake.sh backoffice site-builder edge-local $BAKE_ARGS --load
+          docker/bake.sh backoffice generator site-builder edge-local $BAKE_ARGS --load
           docker buildx prune --all --force
           df -h /
       - uses: pnpm/action-setup@v6

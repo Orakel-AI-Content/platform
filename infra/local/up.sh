@@ -14,7 +14,8 @@ cd "$(dirname "$0")/../.."
 registry="${IMAGE_REGISTRY:-$(registry)}"
 images="$registry/backoffice:${BACKOFFICE_TAG:-$(env_or BACKOFFICE_TAG local)}
 $registry/site-builder:${SITE_BUILDER_TAG:-$(env_or SITE_BUILDER_TAG local)}
-$registry/edge-local:${EDGE_LOCAL_TAG:-$(env_or EDGE_LOCAL_TAG local)}"
+$registry/edge-local:${EDGE_LOCAL_TAG:-$(env_or EDGE_LOCAL_TAG local)}
+$registry/generator:${BACKOFFICE_TAG:-$(env_or BACKOFFICE_TAG local)}"
 
 missing=""
 for image in $images; do

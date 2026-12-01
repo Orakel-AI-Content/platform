@@ -2,8 +2,7 @@
 
 Motor de geração de conteúdo: serviço HTTP interno, chamado pelo Backoffice, único lugar da
 plataforma que fala com o LLM (ADR 0034). Nesta versão tem saúde, credencial, ambiente
-validado no boot, encerramento limpo e a chamada de teste ao LLM, com o modo `fixture`. A
-imagem e o deploy vêm nas Tasks seguintes.
+validado no boot, encerramento limpo e a chamada de teste ao LLM, com o modo `fixture`.
 
 ## Rotas
 
@@ -37,6 +36,22 @@ do cliente do Backoffice: com o provedor lento, o motor responde `provider_unava
 de o cliente desistir. A mensagem do provedor não é repassada nem logada; o log leva só o
 status HTTP. Em `fixture`, a resposta sai do modelo simulado do AI SDK, sem rede, com texto e
 uso fixos (`src/llm/fixture.ts`).
+
+## Imagem e deploy
+
+Imagem `generator` (`apps/generator/Dockerfile`), no grupo `images` do bake, com a mesma tag do
+Backoffice. No compose da VPS, o serviço `generator` fica só na rede `internal`, sem porta
+publicada, com healthcheck no `GET /health` e limite de CPU e memória. Lá, o `LLM_API_KEY` do
+motor vem da `GENERATOR_LLM_API_KEY`, separada da chave do Backoffice.
+
+Antes da troca de versão, o `deploy.sh` roda a conferência do ambiente com a imagem nova:
+
+```sh
+node src/bin/check-env.ts generator   # 0 ok · 1 ambiente inválido · 2 serviço desconhecido
+```
+
+A primeira subida em produção é feita pelo dono (`docs/guides/vps-setup.md`, seção 16). Antes
+dela, o deploy não cria o motor.
 
 ## Encerramento
 

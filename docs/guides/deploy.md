@@ -49,11 +49,14 @@ Regras para as duas partes:
    - com o `build-runner` instalado, baixa também a imagem `infra-runner` do mesmo SHA, que roda
      o plano e o apply do botão "Criar infraestrutura" e que o `build-runner` não baixa sozinho
      (o pacote no GHCR é privado);
+   - com o motor de geração (`generator`) instalado, confere também o ambiente dele, com a
+     imagem `generator` do mesmo SHA. O deploy não cria o motor: até a primeira subida à mão
+     (`vps-setup.md`, seção 16), ele fica de fora da conferência, da troca e da volta;
    - troca a versão e roda as migrações;
    - confere a saúde (sonda do processamento em segundo plano e 60 s de observação);
    - volta sozinho à versão anterior se algo falhar depois da troca.
 
-Só gera deploy o merge que muda o que vai para a imagem: `apps/backoffice/**`, `packages/**`,
+Só gera deploy o merge que muda o que vai para a imagem: `apps/backoffice/**`, `apps/generator/**`, `packages/**`,
 `tooling/**`, `docker/**`, `infra/vps/**`, `infra/site/**`, `infra/modules/**` ou as dependências
 (`pnpm-lock.yaml`, `pnpm-workspace.yaml`). Merge só de documentação ou de workflow do CI não gera
 imagem, deploy nem aviso.
@@ -383,6 +386,8 @@ automático`), troque a versão direto, **na VPS**. O `/opt/orakel/compose.yaml`
    docker compose --profile production config --quiet
    docker compose --profile production up -d --wait \
      postgres backoffice-migrate backoffice-web backoffice-worker cloudflared
+   # com o motor já instalado (vps-setup.md, seção 16), suba-o também:
+   docker compose --profile production up -d --wait generator
    docker compose ps -a
    ```
 

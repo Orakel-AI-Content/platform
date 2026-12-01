@@ -102,9 +102,45 @@ services:
       SENTRY_PROJECT: ${SENTRY_PROJECT:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       SENTRY_API_URL: ${SENTRY_API_URL:-}
+      # Chamadas ao motor (ADR 0034), pela rede internal: só este serviço por enquanto. Sem
+      # depends_on do motor de propósito: um `up backoffice-worker` criaria o motor numa VPS
+      # que ainda não o instalou (vps-setup.md, seção 16), e o cliente já falha com mensagem
+      # clara com o motor fora do ar.
+      GENERATOR_SERVICE_URL: http://generator:3100
+      GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
     depends_on:
       backoffice-migrate:
         condition: service_completed_successfully
+
+  # Motor de geração (ADR 0034): o único que fala com o LLM, chamado só pelo Backoffice. Só na
+  # rede internal, sem porta publicada e sem rota no cloudflared: nenhum endereço público o
+  # alcança. Mesma tag do Backoffice (o grupo images constrói as imagens juntas). O deploy.sh
+  # confere o ambiente dele (check-env) e o inclui na janela de saúde depois da primeira
+  # subida manual (vps-setup.md, seção 16).
+  generator:
+    image: ${IMAGE_REGISTRY:-ghcr.io/orakel-ai-content}/generator:${BACKOFFICE_TAG:-local}
+    restart: unless-stopped
+    command: ['node', 'src/bin/serve.ts']
+    environment:
+      NODE_ENV: production
+      GENERATOR_VERSION: ${BACKOFFICE_TAG:-local}
+      GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
+      LLM_MODEL: ${LLM_MODEL:-anthropic:claude-haiku-5-5}
+      # Chave própria do motor, não a LLM_API_KEY do Backoffice: cada uma troca ou é revogada
+      # sem a outra. Fora de fixture é obrigatória; quem barra é o check-env, não o compose,
+      # para o ambiente local (fixture) subir sem ela.
+      LLM_API_KEY: ${GENERATOR_LLM_API_KEY:-}
+    networks: [internal]
+    cpus: 0.5
+    mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:3100/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
   # Só a task build, dois builds por vez (ADR 0018 da plataforma). Fala com o Docker pelo
   # docker-socket-proxy, nunca pelo socket; cria render e publish nas redes export e publish

@@ -255,6 +255,48 @@ else
 fi
 teardown
 
+# Motor (generator) instalado: conferido com o próprio check-env, depois do build-runner.
+install
+FAKE_SERVICES="postgres backoffice-migrate backoffice-web backoffice-worker generator cloudflared"
+if ! run; then
+  fail "motor: falhou: $(cat "$work/err")"
+elif [ "$(grep -o 'run --rm --no-deps --no-TTY .*check-env.*' "$FAKE_LOG" | tail -n 1)" != 'run --rm --no-deps --no-TTY generator node src/bin/check-env.ts generator' ]; then
+  fail "motor: sem a conferência do generator: $(cat "$FAKE_LOG")"
+elif ! grep -q -- "--file $release/compose.yaml --profile production up --detach --wait --wait-timeout 80 .*generator" "$FAKE_LOG"; then
+  fail "motor: não subiu na fase a: $(cat "$FAKE_LOG")"
+else
+  ok "motor: conferido e na fase a quando instalado"
+fi
+teardown
+
+# Motor ainda não instalado (antes da primeira subida, seção 16 do runbook): fora da conferência
+# e do up, como qualquer serviço que a instalação não criou.
+install
+if ! run; then
+  fail "motor não instalado: falhou: $(cat "$work/err")"
+elif grep -q generator "$FAKE_LOG"; then
+  fail "motor não instalado: o deploy o conferiu ou subiu: $(cat "$FAKE_LOG")"
+else
+  ok "motor não instalado: fora da conferência e do up"
+fi
+teardown
+
+# Motor com variável obrigatória ausente: barrada (3), nada trocado, a variável nomeada.
+install
+FAKE_SERVICES="postgres backoffice-migrate backoffice-web backoffice-worker generator cloudflared"
+FAKE_CHECK_FAIL="generator"
+run_code
+if [ "$code" != 3 ]; then
+  fail "motor sem variável: código $code, esperado 3: $(cat "$work/err")"
+elif ! untouched; then
+  fail "motor sem variável: trocou o .env, o compose.yaml da raiz ou subiu serviços"
+elif ! grep -q -- '- NOVA_GENERATOR: obrigatória' "$work/err" || ! grep -q 'barrada: .*generator' "$work/err"; then
+  fail "motor sem variável: sem o nome da variável ou do serviço: $(cat "$work/err")"
+else
+  ok "motor sem variável: barrada com o nome e sem troca"
+fi
+teardown
+
 # Conferência com variável ausente: barrada (3), nada trocado, a variável nomeada sem valores do
 # .env, e sem nova tentativa.
 install
@@ -371,9 +413,11 @@ else
 fi
 teardown
 
-# Janela: reinício, saída ou web unhealthy de qualquer container revertem, com o serviço no motivo.
-for case in 'backoffice-worker 3 running -' 'cloudflared 0 exited -' 'backoffice-web 0 running unhealthy'; do
+# Janela: reinício, saída ou unhealthy de qualquer container (o motor inclusive) revertem, com o
+# serviço no motivo.
+for case in 'backoffice-worker 3 running -' 'cloudflared 0 exited -' 'backoffice-web 0 running unhealthy' 'generator 0 running unhealthy'; do
   install
+  FAKE_SERVICES="$FAKE_SERVICES generator"
   FAKE_AFTER="$case"
   service="${case%% *}"
   run_code
