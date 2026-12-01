@@ -12,8 +12,9 @@
 #    estavam. Com o build-runner instalado, baixa também a infra-runner:<sha>, que não é serviço
 #    do compose e que o build-runner não baixa sozinho (o pacote no GHCR é privado). A
 #    conferência roda o entrypoint check-env da imagem nova (`compose run --rm --no-deps`) para
-#    cada serviço instalado que usa a imagem backoffice ou a do motor (generator, que tem o
-#    próprio check-env) e lista só os nomes das variáveis que faltam, nunca os valores.
+#    cada serviço instalado que usa a imagem backoffice ou a do motor (generator e
+#    generator-migrate, com o próprio check-env) e lista só os nomes das variáveis que faltam,
+#    nunca os valores.
 # 3. Guarda o .env atual e põe o candidato no lugar. Sobe os serviços já instalados com
 #    `up -d --wait`, em duas fases, para o Backoffice não esperar o build de site em andamento:
 #    a. tudo menos o build-runner e o docker-socket-proxy, com prazo (WAIT_TIMEOUT_S): o
@@ -25,8 +26,9 @@
 #    Entre as fases, a saúde da versão nova (workspace#132):
 #    - a sonda (src/bin/probe.ts, num `compose run` do backoffice-worker) prova que o
 #      processamento em segundo plano funciona, em até PROBE_TIMEOUT_S;
-#    - por WINDOW_S, nenhum container do projeto reinicia ou sai (o backoffice-migrate é one-shot
-#      e sai por desenho) e quem tem healthcheck, como o backoffice-web, segue healthy.
+#    - por WINDOW_S, nenhum container do projeto reinicia ou sai (o backoffice-migrate e o
+#      generator-migrate são one-shot e saem por desenho) e quem tem healthcheck, como o
+#      backoffice-web, segue healthy.
 # 4. Com sucesso, o compose.yaml da versão vira o da raiz, para os comandos manuais do runbook.
 #
 # Volta automática: uma falha na fase a, na sonda, na janela ou na fase b devolve o .env anterior
@@ -36,7 +38,8 @@
 #
 # Sobem só os serviços que já têm container no projeto `orakel`: o que a instalação (seção 10 do
 # runbook) ainda não criou, como o build-runner antes da workspace#108 e o motor antes da seção 16
-# do runbook, fica de fora. Nada fora do
+# do runbook, fica de fora. O generator-migrate, dependência do generator, sobe com ele no
+# primeiro deploy que o traz, mesmo sem container ainda. Nada fora do
 # projeto é tocado. Nenhum passo tenta de novo: a próxima tentativa é um novo deploy.
 #
 # Códigos de saída (lidos pelo deploy.yml):
@@ -155,7 +158,7 @@ fi
 # Conferência do ambiente: todos os serviços antes de barrar, para um deploy mostrar tudo o que
 # falta. O check-env sai 1 com o ambiente inválido (a lista vai direto para a saída de erro);
 # qualquer outro código é chamada errada ou erro do Docker, não barra.
-checks="$(echo "$services" | grep -x -e backoffice-migrate -e backoffice-web -e backoffice-worker -e build-runner -e generator || true)"
+checks="$(echo "$services" | grep -x -e backoffice-migrate -e backoffice-web -e backoffice-worker -e build-runner -e generator-migrate -e generator || true)"
 invalid=""
 for service in $checks; do
   echo "deploy: conferindo o ambiente de $service"
@@ -212,14 +215,15 @@ revert() {
 }
 
 # Retrato dos containers do projeto, um por linha: serviço, reinícios, estado e saúde ("-" sem
-# healthcheck). O backoffice-migrate fica de fora: é one-shot e sai depois de migrar.
+# healthcheck). O backoffice-migrate e o generator-migrate ficam de fora: são one-shot e saem
+# depois de migrar.
 snapshot() {
   ids="$(compose ps --all --quiet)"
   [ -n "$ids" ] || return 0
   # shellcheck disable=SC2086 # um id por palavra
   docker inspect --format \
     '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' \
-    $ids | grep -v '^backoffice-migrate ' | LC_ALL=C sort
+    $ids | grep -v -e '^backoffice-migrate ' -e '^generator-migrate ' | LC_ALL=C sort
 }
 
 # Serviços que reiniciaram, saíram ou não estão healthy entre os dois retratos, separados por

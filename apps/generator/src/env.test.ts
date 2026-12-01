@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { EnvError, parseEnv } from './env.ts';
 
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
-const FIXTURE = { GENERATOR_SERVICE_TOKEN: TOKEN, LLM_MODEL: 'fixture' };
+const DATABASE_URL = 'postgres://orakel:senha-do-banco@postgres:5432/orakel';
+const FIXTURE = { GENERATOR_SERVICE_TOKEN: TOKEN, DATABASE_URL, LLM_MODEL: 'fixture' };
 
 describe('parseEnv', () => {
   it('aplica os padrões de porta e versão', () => {
-    expect(parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN, LLM_MODEL: 'fixture' })).toEqual({
+    expect(parseEnv(FIXTURE)).toEqual({
       GENERATOR_PORT: 3100,
       GENERATOR_VERSION: 'local',
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      DATABASE_URL,
       LLM_MODEL: 'fixture',
     });
   });
@@ -22,6 +24,22 @@ describe('parseEnv', () => {
   it('cita a variável ausente', () => {
     expect(() => parseEnv({})).toThrow(EnvError);
     expect(() => parseEnv({})).toThrow(/GENERATOR_SERVICE_TOKEN/);
+  });
+
+  describe('DATABASE_URL', () => {
+    // O vazio é o que o compose repassa para uma variável não definida.
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, barra citando o nome', (_, url) => {
+      expect(() => parseEnv({ ...FIXTURE, DATABASE_URL: url })).toThrow(/DATABASE_URL/);
+    });
+
+    it('inválida, barra sem repetir a URL', () => {
+      const url = 'sem-esquema-senha-do-banco';
+      expect(() => parseEnv({ ...FIXTURE, DATABASE_URL: url })).toThrow(/DATABASE_URL/);
+      expect(() => parseEnv({ ...FIXTURE, DATABASE_URL: url })).not.toThrow(/senha-do-banco/);
+    });
   });
 
   it('nunca inclui o valor recebido na mensagem', () => {
@@ -40,8 +58,14 @@ describe('parseEnv', () => {
 
   describe('LLM', () => {
     it('usa o modelo da Anthropic por padrão e então exige a chave', () => {
-      expect(() => parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN })).toThrow(/LLM_API_KEY/);
-      const env = parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN, LLM_API_KEY: 'chave-do-provedor' });
+      expect(() => parseEnv({ GENERATOR_SERVICE_TOKEN: TOKEN, DATABASE_URL })).toThrow(
+        /LLM_API_KEY/,
+      );
+      const env = parseEnv({
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        DATABASE_URL,
+        LLM_API_KEY: 'chave-do-provedor',
+      });
       expect(env.LLM_MODEL).toBe('anthropic:claude-haiku-5-5');
       expect(env.LLM_API_KEY).toBe('chave-do-provedor');
     });

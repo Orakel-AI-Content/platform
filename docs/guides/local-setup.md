@@ -333,7 +333,7 @@ Detalhes no ADR 0010; o proxy do socket, nos ADRs 0011 e 0021.
   `*.localhost`, embora o curl e o Chromium resolvam; instale o `libnss-myhostname` (veja
   "Pré-requisitos"). O `local:check` acusa em "Hostnames".
 - **`local:check` falha em "Serviços"**: `infra/local/compose.sh logs <serviço>`. Um serviço
-  parado só é aceito se for one-shot (`backoffice-migrate`, `s3-init`).
+  parado só é aceito se for one-shot (`backoffice-migrate`, `generator-migrate`, `s3-init`).
 - **Imagem quebrada num site local**: `pnpm local:check` confere se cada `media.<site>.localhost`
   chega ao filer (`Server: SeaweedFS`; o edge-local também responde 404) e se o bucket existe.
   Sem o bucket, ponha o site em `infra/local/seeds/sites.json` e rode `local:up`; sem as

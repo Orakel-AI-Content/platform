@@ -814,6 +814,10 @@ O que cada grupo exige:
 - **As 17 primeiras** são obrigatórias no `compose.yaml` (`:?`). Sem uma delas, o Compose não
   sobe nada. O `GENERATOR_SERVICE_TOKEN` é a credencial com que o Backoffice chama o motor
   (seção 16), diferente do `GENERATOR_TOKEN`, que é a do sentido contrário.
+- **`DATABASE_URL` não entra no arquivo:** o `compose.yaml` a monta de `POSTGRES_USER` e
+  `POSTGRES_PASSWORD` para o Backoffice e para o motor (`generator` e `generator-migrate`), que
+  usam o mesmo usuário do Postgres; os dados do motor ficam no schema `generator`. O motor não
+  sobe sem ela, e o deploy a confere nos dois serviços do motor.
 - **`CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_ZONE_READ_TOKEN`:** com `DEPLOY_TARGET=cloudflare`, o
   `backoffice-worker` não sobe sem as duas preenchidas. Uma delas vazia barra o deploy.
 - **`LLM_API_KEY`:** sem ela, o Backoffice só sobe com `LLM_MODEL=fixture`, que gera sem LLM.
@@ -1700,13 +1704,16 @@ generator ok` e `código 0`. Senão, a lista nomeia as variáveis, sem os valore
    docker compose --profile production pull generator
    docker compose --profile production run --rm --no-deps --no-TTY generator \
      node src/bin/check-env.ts generator; echo "código $?"
+   docker compose --profile production run --rm --no-deps --no-TTY generator-migrate \
+     node src/bin/check-env.ts generator-migrate; echo "código $?"
    ```
 
-2. Suba o motor, nomeado. O `--wait` espera o healthcheck:
+2. Suba o motor, nomeado. Antes dele, o `generator-migrate` (dependência no compose) aplica as
+   migrações do motor e sai. O `--wait` espera o healthcheck:
 
    ```sh
    docker compose --profile production up -d --wait generator
-   docker compose ps generator
+   docker compose ps --all generator generator-migrate
    ```
 
 3. Chame o motor a partir do Backoffice. O comando faz uma chamada curta e real ao LLM, de
@@ -1721,6 +1728,7 @@ generator ok` e `código 0`. Senão, a lista nomeia as variáveis, sem os valore
 | O que conferir         | Como                                                                                                                                   |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | O motor está saudável  | No `ps`, `generator` como `Up ... (healthy)`                                                                                           |
+| Migrações aplicadas    | No `ps`, `generator-migrate` como `Exited (0)`; `docker compose logs generator-migrate` traz `migrações do motor aplicadas`            |
 | Ele aceitou o ambiente | `docker compose logs generator` traz `motor no ar` e não traz `Variáveis do motor inválidas`                                           |
 | Só a rede interna      | `docker inspect orakel-generator-1 --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'` mostra só `orakel-internal` |
 | Sem porta publicada    | `docker port orakel-generator-1` não mostra nada                                                                                       |
@@ -1728,6 +1736,8 @@ generator ok` e `código 0`. Senão, a lista nomeia as variáveis, sem os valore
 
 **Falhou?**
 
+- `falha ao migrar o banco do motor` no `logs generator-migrate`: o motor não sobe. Confira se
+  o `postgres` está `healthy` e repita o passo 2.
 - `Variáveis de generator inválidas` no passo 1: corrija o valor nomeado pelo 16.2 e, depois
   do deploy verde, repita a partir do passo 1.
 - O passo 3 mostra `o motor não respondeu em http://generator:3100`: veja
@@ -1745,8 +1755,9 @@ A partir de agora, o deploy inclui o motor. No próximo run do `Deploy` (um merg
 Backoffice ou o motor, ou **Actions** → **Deploy** → o último run → **Re-run all jobs**),
 confira no log do job `Implantar na VPS`:
 
-- a linha `deploy: serviços:` lista `generator`;
-- a linha `deploy: conferindo o ambiente de generator` não é seguida de erro;
+- a linha `deploy: serviços:` lista `generator` e `generator-migrate`;
+- as linhas `deploy: conferindo o ambiente de generator` e `de generator-migrate` não são
+  seguidas de erro;
 - o run termina verde.
 
 Os containers voltam sozinhos depois de um reboot, como os da seção 10.

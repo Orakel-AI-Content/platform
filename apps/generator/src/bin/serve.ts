@@ -1,8 +1,9 @@
 // Entrypoint do motor: node src/bin/serve.ts. Única borda com process: valida o ambiente,
 // sobe o servidor e encerra limpo no SIGTERM/SIGINT (o docker stop manda SIGTERM).
 //
-// Ambiente inválido (inclusive LLM_API_KEY ausente fora de fixture): sai com 1 e uma linha no
-// log que cita a variável, nunca o valor. O modelo do LLM é resolvido aqui, uma vez.
+// Ambiente inválido (inclusive LLM_API_KEY ausente fora de fixture, ou DATABASE_URL ausente):
+// sai com 1 e uma linha no log que cita a variável, nunca o valor. A DATABASE_URL já é exigida,
+// mas o servidor ainda não abre conexão; as migrações rodam antes, no generator-migrate. O modelo do LLM é resolvido aqui, uma vez.
 // Encerramento: server.close() para de aceitar conexões e espera as respostas em andamento.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';

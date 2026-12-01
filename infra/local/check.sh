@@ -25,7 +25,7 @@ echo "Serviços"
 # Sem pipe no laço: num subshell, as falhas não chegariam à contagem final. Campos com |,
 # porque Health vem vazio nos serviços sem healthcheck.
 # Só estes terminam de propósito; qualquer outro serviço parado é falha.
-ONE_SHOT="backoffice-migrate s3-init"
+ONE_SHOT="backoffice-migrate generator-migrate s3-init"
 services=$(compose ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}')
 while IFS='|' read -r service state health exit_code; do
   [ -n "$service" ] || continue
@@ -94,6 +94,10 @@ buckets=$(compose exec -T s3 sh -c 'echo s3.bucket.list | weed shell -master=loc
 for bucket in media-originals build-cache backups brasil $(local_sites | sed 's/^/media-/'); do
   printf '%s' "$buckets" | grep -qw "$bucket" && ok "bucket $bucket" || ko "bucket $bucket" "não existe"
 done
+# Migrações do motor (generator-migrate, ADR 0034): o schema próprio dele, com o controle das
+# migrações aplicadas.
+migrations=$(compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM generator.__drizzle_migrations"' 2>/dev/null)
+expect "Postgres: schema generator migrado" "$migrations" '[1-9][0-9]*'
 if audience_on; then
   table=$(clickhouse_query 'EXISTS TABLE analytics.events' 2>/dev/null)
   expect "ClickHouse: analytics.events" "$table" '1'

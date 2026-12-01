@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # Imagem do motor de geração (ADR 0034 da raiz), a partir de /repo/apps/generator:
 #   serve       node src/bin/serve.ts                   (padrão)
-#   check-env   node src/bin/check-env.ts generator     (conferência do ambiente, deploy.sh)
+#   migrate     node src/bin/migrate.ts                 (serviço one-shot generator-migrate)
+#   check-env   node src/bin/check-env.ts <serviço>     (conferência do ambiente, deploy.sh)
 # Mesmo molde de apps/backoffice/Dockerfile: o Node roda direto do .ts e não remove tipos dentro
 # de node_modules, então a imagem mantém o layout do workspace (o @orakel/generator-contract é
 # um link para /repo/packages, não uma cópia em node_modules). Sem passo de build.

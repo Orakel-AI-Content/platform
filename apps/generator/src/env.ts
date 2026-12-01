@@ -22,6 +22,11 @@ const EnvObjectSchema = z.object({
    * autentica o sentido contrário (motor → Backoffice): um token por consumidor.
    */
   GENERATOR_SERVICE_TOKEN: z.string().min(32, 'O token tem pelo menos 32 caracteres'),
+  /**
+   * Postgres do motor: a mesma URL do Backoffice (sem papel próprio), com os dados no schema
+   * `generator` (ADR 0034). O compose a monta a partir de POSTGRES_USER e POSTGRES_PASSWORD.
+   */
+  DATABASE_URL: blankAsUndefined(z.url()),
   /** Modelo único do motor, por enquanto; `fixture` responde sem chamar o provedor. */
   LLM_MODEL: blankAsUndefined(llmModel.default(DEFAULT_LLM_MODEL)),
   /** Chave do provedor; obrigatória fora de `fixture`. */
@@ -47,6 +52,12 @@ export const EnvSchema = EnvObjectSchema.refine(
   },
 );
 export type Env = z.infer<typeof EnvSchema>;
+
+/**
+ * Só o que as migrações (src/bin/migrate.ts) leem: o one-shot não precisa do token nem da chave
+ * do LLM, e não deve ser barrado por elas.
+ */
+export const DatabaseEnvSchema = EnvObjectSchema.pick({ DATABASE_URL: true });
 
 export class EnvError extends Error {
   override name = 'EnvError';

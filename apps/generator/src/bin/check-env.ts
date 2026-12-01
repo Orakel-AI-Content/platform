@@ -1,6 +1,6 @@
 import type * as z from 'zod';
 
-import { EnvSchema } from '../env.ts';
+import { DatabaseEnvSchema, EnvSchema } from '../env.ts';
 
 // Conferência do ambiente do motor (platform#1013): o deploy.sh a roda com a imagem da versão
 // nova antes da troca, para barrar a versão que exige uma variável ausente. Mesma interface do
@@ -8,10 +8,13 @@ import { EnvSchema } from '../env.ts';
 // o mesmo schema que o serve.ts aplica no boot, sem regra própria. Só o nome da variável e a
 // mensagem do schema, nunca o valor.
 //
-//   node src/bin/check-env.ts generator   0 ok · 1 ambiente inválido · 2 serviço desconhecido
+//   node src/bin/check-env.ts <serviço>   0 ok · 1 ambiente inválido · 2 serviço desconhecido
+//   (serviço: generator ou generator-migrate)
 
 /** Schemas que cada serviço aplica no boot; mude junto com src/bin/serve.ts. */
 export const SERVICE_SCHEMAS = {
+  /** src/bin/migrate.ts, pelo runMigrate: só a DATABASE_URL. */
+  'generator-migrate': [DatabaseEnvSchema],
   /** src/bin/serve.ts, pelo parseEnv. */
   generator: [EnvSchema],
 } satisfies Record<string, readonly z.ZodType[]>;

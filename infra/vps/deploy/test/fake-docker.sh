@@ -6,8 +6,8 @@
 # argumentos casam com ele sai 1); no `run` do check-env, FAKE_CHECK_FAIL (serviços com o
 # ambiente inválido) e FAKE_CHECK_RC (código deles, padrão 1); no `run` da sonda, FAKE_PROBE_RC.
 # O `inspect` da janela devolve um container por serviço de FAKE_SERVICES, rodando, sem reinício
-# e healthy (o backoffice-migrate saiu); da segunda chamada em diante, FAKE_AFTER ("<serviço>
-# <reinícios> <estado> <saúde>") troca a linha do serviço. O `run` da imagem do `sops` imprime o
+# e healthy (os one-shot backoffice-migrate e generator-migrate saíram); da segunda chamada em
+# diante, FAKE_AFTER ("<serviço> <reinícios> <estado> <saúde>") troca a linha do serviço. O `run` da imagem do `sops` imprime o
 # texto claro de FAKE_PLAIN, ou sai com FAKE_SOPS_RC (diferente de 0) e uma mensagem sem valores.
 # Cada chamada do compose guarda o ambiente que viu (veja abaixo), para o teste conferir o .env de
 # cada passo. O `pull` de topo cujos argumentos casam com FAKE_PULL_FAIL (glob) sai 1.
@@ -42,7 +42,7 @@ case "$1" in
     # shellcheck disable=SC2086 # um serviço por palavra
     for service in ${FAKE_SERVICES:-}; do
       line="$service 0 running healthy"
-      [ "$service" != backoffice-migrate ] || line="$service 0 exited -"
+      case "$service" in backoffice-migrate | generator-migrate) line="$service 0 exited -" ;; esac
       if [ "$(wc -l <"$calls")" -gt 1 ] && [ "${FAKE_AFTER:-}" != "" ] && [ "${FAKE_AFTER%% *}" = "$service" ]; then
         line="$FAKE_AFTER"
       fi

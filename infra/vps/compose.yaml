@@ -112,11 +112,29 @@ services:
       backoffice-migrate:
         condition: service_completed_successfully
 
+  # Migrações do motor (schema generator, ADR 0034); sai depois de aplicar (só aditivas). Mesma
+  # DATABASE_URL do Backoffice, sem papel nem segredo próprios. Sobe junto com o generator, que
+  # depende dele: o `up generator` da seção 16 do vps-setup.md e do deploy.sh o cria.
+  generator-migrate:
+    image: ${IMAGE_REGISTRY:-ghcr.io/orakel-ai-content}/generator:${BACKOFFICE_TAG:-local}
+    restart: 'no'
+    command: ['node', 'src/bin/migrate.ts']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orakel}
+    networks: [internal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Motor de geração (ADR 0034): o único que fala com o LLM, chamado só pelo Backoffice. Só na
   # rede internal, sem porta publicada e sem rota no cloudflared: nenhum endereço público o
   # alcança. Mesma tag do Backoffice (o grupo images constrói as imagens juntas). O deploy.sh
   # confere o ambiente dele (check-env) e o inclui na janela de saúde depois da primeira
-  # subida manual (vps-setup.md, seção 16).
+  # subida manual (vps-setup.md, seção 16). Só sobe depois das migrações do motor.
   generator:
     image: ${IMAGE_REGISTRY:-ghcr.io/orakel-ai-content}/generator:${BACKOFFICE_TAG:-local}
     restart: unless-stopped
@@ -125,6 +143,7 @@ services:
       NODE_ENV: production
       GENERATOR_VERSION: ${BACKOFFICE_TAG:-local}
       GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orakel}
       LLM_MODEL: ${LLM_MODEL:-anthropic:claude-haiku-5-5}
       # Chave própria do motor, não a LLM_API_KEY do Backoffice: cada uma troca ou é revogada
       # sem a outra. Fora de fixture é obrigatória; quem barra é o check-env, não o compose,
@@ -136,6 +155,9 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
+    depends_on:
+      generator-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:3100/health || exit 1']
       interval: 10s
