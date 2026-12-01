@@ -408,6 +408,48 @@ gh workflow enable deploy.yml --repo Orakel-AI-Content/platform
 Com o workflow desligado, as imagens seguem sendo publicadas. Ao religar, nada é implantado
 sozinho: a próxima versão entra no merge seguinte.
 
+## Provocar um erro de teste
+
+Comprova que um erro de cada parte (web, `backoffice-worker` e `build-runner`) chega ao Sentry e
+ao aviso no Slack. Rode depois de gravar ou trocar o `SENTRY_DSN` ou o webhook do Slack, e quando
+quiser conferir que os avisos seguem funcionando. Quem faz: o dono, **na VPS**, com a pilha no ar.
+
+```sh
+cd /opt/orakel
+docker compose --profile production run --rm --no-deps --no-TTY \
+  backoffice-worker node src/bin/error-test.ts
+```
+
+O comando enfileira um job de uma tentativa só para o `backoffice-worker` e outro para o
+`build-runner`, chama a rota interna de teste do web e espera os dois jobs falharem (até 90 s).
+Imprime uma linha de log por parte (campo `msg`) e sai com 0 quando as três confirmaram:
+
+```text
+web: erro de teste disparado; a rota lançou o erro de teste (HTTP 500)
+worker: erro de teste disparado; o job falhou: Erro de teste de diagnóstico (worker): ...
+build-runner: erro de teste disparado; o job falhou: Erro de teste de diagnóstico (build-runner): ...
+```
+
+Para conferir: no Sentry, três problemas com a mensagem `Erro de teste de diagnóstico`, um por
+valor da tag `part` (`web`, `worker`, `build-runner`); no Slack, o aviso de cada um em até 10
+minutos. Depois, marque os três como resolvidos no Sentry. Rodar de novo antes disso não gera
+aviso novo, porque o Sentry agrupa no mesmo problema.
+
+Quando uma parte não confirma, o comando sai com 1 e a linha dela diz `não confirmado`:
+
+- `o job não foi processado pelo build-runner`: dois builds em andamento ocupam o
+  `build-runner`, ou ele está parado. Confira com `docker compose ps build-runner` e rode de novo
+  depois dos builds.
+- `o job não foi processado pelo backoffice-worker`: o worker está parado ou travado. Confira
+  com `docker compose ps backoffice-worker` e o log dele.
+- `rota não alcançada` ou `HTTP 401`: o `backoffice-web` está fora do ar ou com outro
+  `GENERATOR_TOKEN`. Confira com `docker compose ps backoffice-web`.
+
+O comando tira os dois jobs da fila ao terminar, confirmados ou não. A linha confirmada prova
+que o processo pegou e falhou o job; se as três confirmam e o Sentry não mostra os problemas,
+confira se o `SENTRY_DSN` está preenchido no arquivo cifrado
+([listar os nomes](#variáveis-de-ambiente)).
+
 ## Manutenção
 
 | Quando                                    | O que fazer                                                                                                                                                                      | Quem |
