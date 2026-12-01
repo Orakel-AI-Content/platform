@@ -224,6 +224,31 @@ describe('GET /v1/sites/:siteId/cost', () => {
   });
 });
 
+describe('execução aberta (running)', () => {
+  const open = { outcome: 'running', durationMs: null, finishedAt: null, costUsd: 3 } as const;
+
+  it('não é encontrada pelo id', async () => {
+    const [id] = await insert(open);
+    const { status } = await get(`/v1/runs/${id ?? ''}`);
+    expect(status).toBe(404);
+  });
+
+  it('não entra nas execuções do conteúdo nem no total dele', async () => {
+    const [done] = await insert({ costUsd: 0.1 }, open);
+    const result = ContentRunsSchema.parse((await get('/v1/sites/site-a/contents/7/runs')).body);
+    expect(result.runs.map((run) => run.id)).toEqual([done]);
+    expect(result).toMatchObject({ knownCostUsd: 0.1, runCount: 1, unknownCostRunCount: 0 });
+  });
+
+  it('não entra no custo do site', async () => {
+    await insert({ costUsd: 0.1 }, open, { ...open, costUsd: null });
+    const cost = SiteCostSchema.parse(
+      (await get('/v1/sites/site-a/cost?from=2026-12-10&to=2026-12-10')).body,
+    );
+    expect(cost).toMatchObject({ knownCostUsd: 0.1, runCount: 1, unknownCostRunCount: 0 });
+  });
+});
+
 describe('chave do provedor', () => {
   it('nenhuma resposta das consultas contém a chave nem o token de serviço', () => {
     expect(bodies.length).toBeGreaterThan(0);
