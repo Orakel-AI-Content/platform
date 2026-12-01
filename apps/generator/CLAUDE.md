@@ -23,6 +23,9 @@ gerais no `CLAUDE.md` da raiz.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.
+- Receita nova: módulo em `src/recipes/`, acrescentado a `RECIPES` no `registry.ts`; o schema
+  de saída e o id ficam no `@orakel/generator-contract` (o Backoffice também valida a saída).
+  Mudou instruções ou formato → suba a `version`. A montagem do pedido continua pura.
 - Nunca importe `apps/backoffice`: o que os dois compartilham vira pacote.
 
 ## Documentação (leia sob demanda)

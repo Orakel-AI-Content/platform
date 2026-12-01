@@ -37,6 +37,27 @@ de o cliente desistir. A mensagem do provedor não é repassada nem logada; o lo
 status HTTP. Em `fixture`, a resposta sai do modelo simulado do AI SDK, sem rede, com texto e
 uso fixos (`src/llm/fixture.ts`).
 
+## Receitas
+
+Cada tipo de texto tem uma receita em `src/recipes/` (workspace#184): `id`, `version` (inteiro
+positivo, informado em cada geração), `requiredSections` (ids de `PROFILE_SECTION_IDS` do
+contrato), `outputSchema` (o schema de saída dela no `@orakel/generator-contract`, o mesmo que o
+Backoffice usa) e `instructions` (texto de base). Por enquanto só há a receita de exemplo
+(`EXAMPLE_RECIPE_ID`, `src/recipes/example.ts`).
+
+- **Registro** (`registry.ts`): `getRecipe(id)` devolve `{ ok: true, recipe }` ou, para id
+  desconhecido, `{ ok: false }`, sem lançar.
+- **Checagem** (`recipe.ts`): `missingSections(recipe, profile)` devolve os ids das seções
+  exigidas ausentes ou vazias, na ordem da receita; lista vazia quando a receita pode rodar.
+- **Montagem** (`prompt.ts`): `buildRecipePrompt(recipe, profile, extraInstructions?)` é função
+  pura e devolve `{ system, prompt }` no formato do `generateText`. O `system` leva as instruções
+  da receita e as regras estruturais; o `prompt` leva só as seções exigidas, com rótulo, e a
+  instrução extra do site num bloco próprio.
+
+Precedência: a receita prevalece no estrutural (formato da saída, uso dos fatos, regras de
+segurança); a instrução extra prevalece no resto (tom, estilo, ênfase, conteúdo). O bloco da
+instrução extra traz essa regra escrita, e sem instrução extra ele não aparece.
+
 ## Imagem e deploy
 
 Imagem `generator` (`apps/generator/Dockerfile`), no grupo `images` do bake, com a mesma tag do
