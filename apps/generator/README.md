@@ -2,17 +2,17 @@
 
 Motor de geração de conteúdo: serviço HTTP interno, chamado pelo Backoffice, único lugar da
 plataforma que fala com o LLM (ADR 0034). Nesta versão tem saúde, credencial, ambiente
-validado no boot, encerramento limpo, a chamada de teste ao LLM e "executar receita" no modo
-geração, todos com o modo `fixture`.
+validado no boot, encerramento limpo, a chamada de teste ao LLM e "executar receita" na geração
+e no ajuste por comentário, todos com o modo `fixture`.
 
 ## Rotas
 
-| Rota                  | Credencial | Resposta                                                                                                                                                                                                                                                                                                                                  |
-| --------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`         | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)                                                                                                                                                                                                                                                                              |
-| `POST /v1/test-call`  | Bearer     | 200, `TestCallResponseSchema` (`text`, `model`, `usage`); corpo fora do `TestCallRequestSchema`: 400 `bad_request`; erro ou prazo do provedor: 503 `provider_unavailable`                                                                                                                                                                 |
-| `POST /v1/run-recipe` | Bearer     | 200, `RunRecipeResponseSchema` (`output` no formato da receita, `recipe` com id e versão, `model`, `usage`, `summary` vazio); seção exigida ausente: 422 `MissingSectionsErrorSchema`; corpo fora do contrato, receita desconhecida ou modo `adjust`: 400 `bad_request`; erro, prazo ou saída fora do formato: 503 `provider_unavailable` |
-| qualquer outra        | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                                                                                                                                                                                  |
+| Rota                  | Credencial | Resposta                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`         | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)                                                                                                                                                                                                                                                                                                                                            |
+| `POST /v1/test-call`  | Bearer     | 200, `TestCallResponseSchema` (`text`, `model`, `usage`); corpo fora do `TestCallRequestSchema`: 400 `bad_request`; erro ou prazo do provedor: 503 `provider_unavailable`                                                                                                                                                                                                                               |
+| `POST /v1/run-recipe` | Bearer     | 200, `RunRecipeResponseSchema` (`output` no formato da receita, `recipe` com id e versão, `model`, `usage`, `summary` vazio na geração e atualizado no ajuste); seção exigida ausente: 422 `MissingSectionsErrorSchema`; corpo fora do contrato, receita desconhecida ou proposta atual fora do formato da receita: 400 `bad_request`; erro, prazo ou saída fora do formato: 503 `provider_unavailable` |
+| qualquer outra        | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                                                                                                                                                                                                                                                |
 
 Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract` (o de seção ausente, o
 `MissingSectionsErrorSchema`); quem chama decide pelo `error.code`, nunca pela mensagem. Teto
@@ -65,7 +65,13 @@ Backoffice usa) e `instructions` (texto de base). Por enquanto só há a receita
 - **Montagem** (`prompt.ts`): `buildRecipePrompt(recipe, profile, extraInstructions?)` é função
   pura e devolve `{ system, prompt }` no formato do `generateText`. O `system` leva as instruções
   da receita e as regras estruturais; o `prompt` leva só as seções exigidas, com rótulo, e a
-  instrução extra do site num bloco próprio.
+  instrução extra do site num bloco próprio. `buildAdjustPrompt(recipe, inputs)` monta o
+  ajuste: o mesmo `system` e o mesmo `prompt` da geração, seguidos da proposta atual, do resumo
+  dos ajustes anteriores (com a instrução de preservar o que ele registra), do comentário e de
+  como responder.
+- **Saída do ajuste** (`recipe.ts`): `adjustOutputSchema(recipe)` é `{ output, summary }`, com
+  a saída no schema da receita e o resumo não vazio até `SUMMARY_MAX_LENGTH` do contrato;
+  `outputName(id, modo)` nomeia a saída (`<id>` na geração, `<id>_adjust` no ajuste).
 
 Precedência: a receita prevalece no estrutural (formato da saída, uso dos fatos, regras de
 segurança); a instrução extra prevalece no resto (tom, estilo, ênfase, conteúdo). O bloco da
@@ -79,10 +85,18 @@ instrução extra traz essa regra escrita, e sem instrução extra ele não apar
 `generateText` com `Output.object` (schema de saída da receita, nomeado com o id dela). Uma
 tentativa só, até 4000 tokens de saída e prazo de 80 s, abaixo dos 90 s do cliente do
 Backoffice. Saída que não passa no schema da receita vira `provider_unavailable`; nem ela nem a
-mensagem do provedor vão para a resposta ou o log. O modo `adjust` responde `bad_request` até
-a #1024. Em `fixture`, o modelo simulado devolve a saída fixa da receita
-(`FIXTURE_RECIPE_OUTPUTS`, em `src/llm/fixture.ts`), sem rede: receita nova precisa de uma
-entrada ali. Nada é gravado: o registro da execução entra na #1035.
+mensagem do provedor vão para a resposta ou o log. Em `fixture`, o modelo simulado devolve a
+saída fixa da receita (`FIXTURE_RECIPE_OUTPUTS`, em `src/llm/fixture.ts`), sem rede: receita
+nova precisa de uma entrada ali. Nada é gravado: o registro da execução entra na #1035.
+
+No modo `adjust` (ajuste por comentário, workspace#184 R4), o pedido traz também a proposta
+aberta na tela (`currentOutput`), o comentário e o resumo dos ajustes anteriores (`summary`,
+vazio no primeiro). A proposta é validada pelo schema da receita (fora dele, 400) e a checagem
+de seções vale igual. O pedido sai do `buildAdjustPrompt`, e o LLM devolve, numa chamada só,
+a nova proposta e o resumo atualizado (`adjustOutputSchema`); a rota os devolve em `output` e
+`summary`. Resumo vazio ou acima do teto é saída fora do formato (503), nunca cortado. O resumo
+não é gravado: a tela o guarda enquanto a proposta está aberta e o reenvia no ajuste seguinte.
+Em `fixture`, o ajuste devolve a saída fixa da receita com `FIXTURE_ADJUST_SUMMARY`.
 
 ## Imagem e deploy
 

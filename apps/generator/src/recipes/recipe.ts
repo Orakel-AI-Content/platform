@@ -2,8 +2,12 @@
 // do perfil depende, o formato da saída e as instruções de base, com versão para cada geração
 // informar o que a produziu. Módulo TypeScript, não arquivo de dados, para o schema de saída
 // do @orakel/generator-contract ficar ligado ao tipo da saída.
-import type { Profile, ProfileSectionId } from '@orakel/generator-contract';
-import type { z } from 'zod';
+import {
+  SUMMARY_MAX_LENGTH,
+  type Profile,
+  type ProfileSectionId,
+} from '@orakel/generator-contract';
+import { z } from 'zod';
 
 export type Recipe<Output = unknown> = {
   readonly id: string;
@@ -41,4 +45,30 @@ export function sectionText(profile: Profile, id: ProfileSectionId): string {
  */
 export function missingSections(recipe: Recipe, profile: Profile): ProfileSectionId[] {
   return recipe.requiredSections.filter((id) => sectionText(profile, id) === '');
+}
+
+/**
+ * Saída pedida ao LLM no ajuste por comentário (workspace#184, R4): a nova proposta no formato
+ * da receita e o resumo atualizado dos ajustes, numa chamada só. O resumo tem o teto do
+ * contrato; acima dele a saída está fora do formato, e não é cortada.
+ */
+export type AdjustOutput<Output = unknown> = { output: Output; summary: string };
+
+export function adjustOutputSchema<Output>(
+  recipe: Recipe<Output>,
+): z.ZodType<AdjustOutput<Output>> {
+  return z.object({
+    output: recipe.outputSchema,
+    summary: z.string().trim().min(1).max(SUMMARY_MAX_LENGTH),
+  });
+}
+
+/**
+ * Nome da saída estruturada de cada modo: guia o provedor e diz ao fixture o que devolver. Só
+ * letras, dígitos, `_` e `-`, porque o nome vai ao provedor.
+ */
+export const ADJUST_OUTPUT_SUFFIX = '_adjust';
+
+export function outputName(recipeId: string, mode: 'generate' | 'adjust'): string {
+  return mode === 'adjust' ? `${recipeId}${ADJUST_OUTPUT_SUFFIX}` : recipeId;
 }
