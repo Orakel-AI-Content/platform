@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { Db } from '../db/client.ts';
 import type { BuildSettings } from '../domain/builds/plan.ts';
 import type { ContainerRuntime } from '../domain/builds/runtime.ts';
-import { CHECK_SITE_INFRA_TASK } from '../domain/builds/site-state.ts';
+import { CHECK_SITE_INFRA_TASK, CHECK_SITE_UP_TASK } from '../domain/builds/site-state.ts';
 import { resolveModel } from '../domain/generation/generate.ts';
 import { CORRECT_ARTICLE_TASK, GENERATE_ARTICLE_TASK } from '../domain/generation/runs.ts';
 import { RESTORE_MEDIA_TASK } from '../domain/media/schedule.ts';
@@ -49,6 +49,21 @@ describe('backoffice-worker', () => {
     expect(item).toBeDefined();
     expect(item?.options.maxAttempts).toBe(1);
     expect(WORKER_CRONTAB.split('\n')).toContain('*/5 * * * * check-site-infra ?max=1');
+  });
+
+  it('o cron confere os sites publicados no ar a cada minuto, numa tentativa só', () => {
+    const item = parseCrontab(WORKER_CRONTAB).find((i) => i.task === CHECK_SITE_UP_TASK);
+
+    expect(item?.options.maxAttempts).toBe(1);
+    expect(WORKER_CRONTAB.split('\n')).toContain('* * * * * check-site-up ?max=1');
+    const tasks = workerTasks({
+      db: {} as Db,
+      store: {} as ObjectStore,
+      generation: { model: resolveModel('fixture'), pricing: {} },
+      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
+      zones: {} as ZoneChecker,
+    });
+    expect(tasks[CHECK_SITE_UP_TASK]).toBeTypeOf('function');
   });
 
   it('o cron avisa erros novos no Slack a cada 5 minutos, mesmo sem variáveis', () => {

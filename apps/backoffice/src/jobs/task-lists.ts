@@ -7,7 +7,7 @@ import { RESTORE_MEDIA_TASK } from '../domain/media/schedule.ts';
 import { INGEST_TASK } from '../domain/media/upload.ts';
 import { EMPTY_SITE_MEDIA_TASK, VARIANTS_TASK } from '../domain/media/variants.ts';
 import { ROLLBACK_TASK } from '../domain/builds/schedule.ts';
-import { CHECK_SITE_INFRA_TASK } from '../domain/builds/site-state.ts';
+import { CHECK_SITE_INFRA_TASK, CHECK_SITE_UP_TASK } from '../domain/builds/site-state.ts';
 import { PUBLISH_SCHEDULED_TASK } from '../domain/publications/schedule.ts';
 import { RECONCILE_PREVIEW_TASK } from '../domain/preview/preview.ts';
 import { LINK_CHECK_TASK } from '../domain/reviews/link-checks.ts';
@@ -27,6 +27,7 @@ import { createBuildTask, type BuildTaskDeps } from './tasks/build.ts';
 import { createCheckContentLinksTask } from './tasks/check-content-links.ts';
 import { createCheckReleaseImageTask } from './tasks/check-release-image.ts';
 import { createCheckSiteInfraTask, type CheckSiteInfraTaskDeps } from './tasks/check-site-infra.ts';
+import { createCheckSiteUpTask } from './tasks/check-site-up.ts';
 import { createCorrectArticleTask } from './tasks/correct-article.ts';
 import { DEPLOY_PROBE_TASK, deployProbe } from './tasks/deploy-probe.ts';
 import {
@@ -96,6 +97,7 @@ export function workerTasks(deps: WorkerTaskDeps): TaskList {
     [CORRECT_ARTICLE_TASK]: createCorrectArticleTask(deps),
     [AGGREGATE_AUDIENCE_TASK]: createAggregateAudienceTask(deps),
     [CHECK_SITE_INFRA_TASK]: createCheckSiteInfraTask(deps),
+    [CHECK_SITE_UP_TASK]: createCheckSiteUpTask(deps),
     [LINK_CHECK_TASK]: createCheckContentLinksTask(deps),
     [REVIEW_OPINION_TASK]: createReviewOpinionTask(deps),
     [NOTIFY_NEW_ISSUES_TASK]: createNotifyNewIssuesTask(deps),
@@ -107,15 +109,17 @@ export function workerTasks(deps: WorkerTaskDeps): TaskList {
  * Cron embutido do Graphile Worker (formato crontab + nome da task). A consolidação da
  * audiência roda de hora em hora na fila `audience`, a mesma do comando da operação. A
  * conferência da infra roda a cada 5 minutos, numa tentativa só: a próxima é o próprio cron. O
- * aviso de erros no Slack também (platform#993): sem as variáveis, a task sai sem fazer nada. O
- * resumo semanal dos abertos (platform#994) sai segunda às 12h UTC, 9h em São Paulo (sem horário
- * de verão; o cron do Graphile é em UTC), com até 5 tentativas e `fill` de 6h para o worker parado
- * na hora.
+ * aviso de erros no Slack também (platform#993): sem as variáveis, a task sai sem fazer nada. A
+ * conferência de que os sites publicados estão no ar (workspace#156) roda a cada minuto, numa
+ * tentativa só, e sem HEARTBEAT_BASE_URL sai sem pedir página nenhuma. O resumo semanal dos
+ * abertos (platform#994) sai segunda às 12h UTC, 9h em São Paulo (sem horário de verão; o cron do
+ * Graphile é em UTC), com até 5 tentativas e `fill` de 6h para o worker parado na hora.
  */
 export const WORKER_CRONTAB = [
   '*/5 * * * * heartbeat',
   `0 * * * * ${AGGREGATE_AUDIENCE_TASK} ?queue=${AUDIENCE_QUEUE}`,
   `*/5 * * * * ${CHECK_SITE_INFRA_TASK} ?max=1`,
+  `* * * * * ${CHECK_SITE_UP_TASK} ?max=1`,
   `*/5 * * * * ${NOTIFY_NEW_ISSUES_TASK} ?max=1`,
   `0 12 * * 1 ${WEEKLY_ISSUES_SUMMARY_TASK} ?max=5&fill=6h`,
 ].join('\n');
