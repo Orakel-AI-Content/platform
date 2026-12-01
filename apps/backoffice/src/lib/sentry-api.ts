@@ -20,11 +20,19 @@ export type SentryIssue = {
   lastSeen: Date;
 };
 
+/** Problema ainda aberto, com o total de ocorrências (`count`) para o resumo semanal. */
+export type OpenSentryIssue = SentryIssue & { count: number };
+
 export type SentryResult<T> = { kind: 'ok'; value: T } | ProviderFailure;
 
 export interface SentryApi {
   /** Problemas com evento depois de `since` (todas as páginas). */
   issuesSeenSince(since: Date): Promise<SentryResult<SentryIssue[]>>;
+  /**
+   * Problemas não resolvidos do projeto (`is:unresolved`: sem os resolvidos e os arquivados),
+   * dos mais frequentes para os menos, com a contagem (todas as páginas).
+   */
+  unresolvedIssues(): Promise<SentryResult<OpenSentryIssue[]>>;
   /** Instante da regressão mais recente do problema (atividade `set_regression`), se houver. */
   lastRegression(issueId: string): Promise<SentryResult<Date | undefined>>;
   /** Valor mais frequente da tag `part` (web, worker, build-runner), se houver. */
@@ -32,7 +40,7 @@ export interface SentryApi {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-/** Teto de páginas de 100 por consulta: o cron de 5 min não deveria ver mais que isso. */
+/** Teto de páginas de 100 por consulta: nem o cron de 5 min nem o resumo deveriam ver mais. */
 const MAX_PAGES = 10;
 
 type SentryOptions = {
@@ -102,6 +110,18 @@ function toIssue(raw: unknown): SentryIssue | undefined {
   };
 }
 
+/** Total de ocorrências: o Sentry manda `count` como texto (`"150"`). */
+function count(value: unknown): number | undefined {
+  const parsed = typeof value === 'string' ? Number(value) : value;
+  return typeof parsed === 'number' && Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+function toOpenIssue(raw: unknown): OpenSentryIssue | undefined {
+  const issue = toIssue(raw);
+  const total = count((raw as Record<string, unknown> | null)?.count);
+  return issue === undefined || total === undefined ? undefined : { ...issue, count: total };
+}
+
 export function sentryApi(options: SentryOptions): SentryApi {
   const base = options.apiUrl.replace(/\/$/, '');
   const doFetch = options.fetch ?? fetch;
@@ -158,37 +178,49 @@ export function sentryApi(options: SentryOptions): SentryApi {
       `${base}/api/0/organizations/${encodeURIComponent(org)}/issues/${encodeURIComponent(issueId)}/${suffix}`,
     );
 
-  return {
-    async issuesSeenSince(since) {
-      const issues: SentryIssue[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < MAX_PAGES; page++) {
-        const url = new URL(
-          `${base}/api/0/projects/${encodeURIComponent(org)}/${encodeURIComponent(project)}/issues/`,
-        );
-        url.searchParams.set('query', `lastSeen:>=${searchDate(since)}`);
-        url.searchParams.set('statsPeriod', '');
-        url.searchParams.set('limit', '100');
-        if (cursor) url.searchParams.set('cursor', cursor);
-        const result = await get(url, 'lista de problemas');
-        if (result.kind === 'falha') return result;
-        if (!Array.isArray(result.body)) {
-          return failure('Resposta inesperada do Sentry (lista de problemas): não é lista', false);
-        }
-        for (const raw of result.body) {
-          const issue = toIssue(raw);
-          if (issue === undefined) {
-            return failure(
-              'Resposta inesperada do Sentry (lista de problemas): item incompleto',
-              false,
-            );
-          }
-          issues.push(issue);
-        }
-        cursor = nextCursor(result.link);
-        if (cursor === undefined) return { kind: 'ok', value: issues };
+  /** Lista de problemas do projeto, todas as páginas; item incompleto é resposta inesperada. */
+  async function listIssues<T>(
+    params: Record<string, string>,
+    convert: (raw: unknown) => T | undefined,
+  ): Promise<SentryResult<T[]>> {
+    const issues: T[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const url = new URL(
+        `${base}/api/0/projects/${encodeURIComponent(org)}/${encodeURIComponent(project)}/issues/`,
+      );
+      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+      url.searchParams.set('statsPeriod', '');
+      url.searchParams.set('limit', '100');
+      if (cursor) url.searchParams.set('cursor', cursor);
+      const result = await get(url, 'lista de problemas');
+      if (result.kind === 'falha') return result;
+      if (!Array.isArray(result.body)) {
+        return failure('Resposta inesperada do Sentry (lista de problemas): não é lista', false);
       }
-      return failure(`Mais de ${MAX_PAGES * 100} problemas na janela do aviso`, false);
+      for (const raw of result.body) {
+        const issue = convert(raw);
+        if (issue === undefined) {
+          return failure(
+            'Resposta inesperada do Sentry (lista de problemas): item incompleto',
+            false,
+          );
+        }
+        issues.push(issue);
+      }
+      cursor = nextCursor(result.link);
+      if (cursor === undefined) return { kind: 'ok', value: issues };
+    }
+    return failure(`Mais de ${MAX_PAGES * 100} problemas na lista`, false);
+  }
+
+  return {
+    issuesSeenSince(since) {
+      return listIssues({ query: `lastSeen:>=${searchDate(since)}` }, toIssue);
+    },
+
+    unresolvedIssues() {
+      return listIssues({ query: 'is:unresolved', sort: 'freq' }, toOpenIssue);
     },
 
     async lastRegression(issueId) {

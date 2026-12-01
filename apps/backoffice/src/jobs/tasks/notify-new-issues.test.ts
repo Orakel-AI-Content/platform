@@ -57,6 +57,7 @@ function fakes(world: World) {
   const sentry: SentryApi = {
     issuesSeenSince: () =>
       Promise.resolve(Array.isArray(world.issues) ? ok(world.issues) : world.issues),
+    unresolvedIssues: () => Promise.resolve(ok([])),
     lastRegression: (id) => Promise.resolve(ok(world.regressions?.[id])),
     part: (id) => Promise.resolve(ok(world.parts?.[id] ?? 'worker')),
   };
