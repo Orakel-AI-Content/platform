@@ -31,6 +31,7 @@ Geradas:
 - `apps/blog` – sites Astro por `SITE_ID` (estático) e visualização SSR (`/<site>/<caminho>`); exclui `worker/` do tsconfig e do ESLint
 - `apps/blog/worker` – Worker de borda `/_e/*`: valida pageviews e grava no Analytics Engine
 - `apps/backoffice` – Next.js: UI (layout e componentes do Ecme), API de exportação; processos worker (jobs e agregador) e build-runner (task `build`: render e publish pelo `docker-socket-proxy`)
+- `apps/generator` – motor de geração: serviço HTTP interno (`node:http`), único que fala com o LLM, chamado pelo Backoffice com Bearer (ADR 0034)
 - `packages/build-contract` – contrato do volume `/build` (`result.json`, `publish.json`), só Zod
 - `packages/generator-contract` – contrato HTTP entre o Backoffice e o motor de geração (saúde, chamada de teste, erro), só Zod
 - `tooling/build-site` – entrypoints `render`, `publish` e `ssr` da imagem `site-builder`
@@ -41,7 +42,6 @@ Previstas (gere com `/scaffold` no caminho da unidade):
 
 - `packages/ui` – ilhas React (último recurso)
 - `adapters/astro` – integração Astro
-- `apps/generator` – geração com LLM (fase 2)
 - `apps/backoffice` (retomada) – módulos da L4: Conteúdo, Mídia, Revisão, Publicação e ações do Registro de instâncias (retomar, rollback)
 
 ## Regras invioláveis

@@ -443,9 +443,9 @@ units:
   - {
       name: generator,
       path: apps/generator,
-      type: worker,
-      role: 'Motor de geração de conteúdo com LLM (fase 2)',
-      status: planned,
+      type: api,
+      role: 'Motor de geração: serviço HTTP interno (node:http), único que fala com o LLM, chamado pelo Backoffice com Bearer; contrato em @orakel/generator-contract (ADR 0034)',
+      status: generated,
     }
   - {
       name: content-model,
