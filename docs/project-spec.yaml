@@ -505,6 +505,13 @@ units:
       status: generated,
     }
   - {
+      name: generator-contract,
+      path: packages/generator-contract,
+      type: lib,
+      role: 'Contrato HTTP entre o Backoffice e o motor de geração (saúde, pedido e resposta da chamada de teste, erro), só Zod; servido pelo apps/generator e consumido pelo Backoffice',
+      status: generated,
+    }
+  - {
       name: build-site,
       path: tooling/build-site,
       type: cli,
