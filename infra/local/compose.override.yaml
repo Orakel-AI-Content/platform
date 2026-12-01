@@ -153,10 +153,13 @@ services:
 
   # Motor (ADR 0034): fixture por padrão, como os processos do Backoffice (ver
   # backoffice-migrate). A rodada com o LLM real: LOCAL_LLM_MODEL=anthropic:<modelo> e a
-  # GENERATOR_LLM_API_KEY no .env.local. Sem porta no host, como na VPS.
+  # GENERATOR_LLM_API_KEY no .env.local. Sem porta no host, como na VPS. O modelo por receita
+  # também só vem do shell (LOCAL_LLM_RECIPE_MODELS): o LLM_RECIPE_MODELS do .env.local não liga
+  # o provedor real no E2E.
   generator:
     environment:
       LLM_MODEL: ${LOCAL_LLM_MODEL:-fixture}
+      LLM_RECIPE_MODELS: ${LOCAL_LLM_RECIPE_MODELS:-}
 
   build-runner:
     environment:
