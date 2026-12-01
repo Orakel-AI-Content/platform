@@ -1,7 +1,8 @@
 // Executar receita, modo geração (workspace#184, R1 a R3): valida o pedido pelo contrato,
 // resolve a receita, barra seção exigida ausente antes de chamar o LLM e pede a saída no
 // formato da receita (saída estruturada do generateText). Devolve a saída com a receita e a
-// versão que a produziram, o modelo e o uso. O ajuste por comentário entra na #1024.
+// versão que a produziram, o modelo e o uso. O ajuste por comentário entra na #1024. O modelo é
+// o da receita (LLM_RECIPE_MODELS), ou o padrão (LLM_MODEL) quando o mapa não a cita.
 //
 // Uma tentativa só (maxRetries: 0) e prazo abaixo do cliente do Backoffice (90 s), para o
 // motor responder provider_unavailable antes de o cliente desistir. A mensagem do provedor e a
@@ -16,7 +17,7 @@ import {
 } from '@orakel/generator-contract';
 import { APICallError, generateText, NoObjectGeneratedError, Output } from 'ai';
 import type { Logger } from 'pino';
-import type { ResolvedModel } from '../llm/model.ts';
+import type { ModelSet } from '../llm/model.ts';
 import { buildRecipePrompt } from '../recipes/prompt.ts';
 import { missingSections } from '../recipes/recipe.ts';
 import { getRecipe } from '../recipes/registry.ts';
@@ -49,7 +50,7 @@ export type RunRecipeFailure =
 export type RunRecipeResult = { ok: true; value: RunRecipeResponse } | RunRecipeFailure;
 
 export async function runRecipe(
-  model: ResolvedModel,
+  models: ModelSet,
   body: unknown,
   { timeoutMs = RUN_PROVIDER_TIMEOUT_MS, logger }: RunRecipeOptions = {},
 ): Promise<RunRecipeResult> {
@@ -70,6 +71,7 @@ export async function runRecipe(
     return { ok: false, code: 'bad_request', message: `Receita desconhecida: ${found.recipeId}` };
   }
   const { recipe } = found;
+  const model = models.forRecipe(recipe.id);
 
   const missing = missingSections(recipe, request.data.profile);
   if (missing.length > 0) {

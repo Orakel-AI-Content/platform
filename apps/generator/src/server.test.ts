@@ -12,7 +12,7 @@ import {
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE, fixtureText } from './llm/fixture.ts';
-import { resolveModel } from './llm/model.ts';
+import { resolveModel, singleModel } from './llm/model.ts';
 import { exampleRecipe } from './recipes/example.ts';
 import { RUN_MAX_BODY_BYTES } from './routes/run-recipe.ts';
 import {
@@ -30,7 +30,7 @@ let base: string;
 beforeAll(async () => {
   server = createGeneratorServer(
     { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
-    resolveModel('fixture'),
+    singleModel(resolveModel('fixture')),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -231,6 +231,73 @@ describe('POST /v1/run-recipe', () => {
   });
 });
 
+describe('modelo por receita', () => {
+  const realFetch = globalThis.fetch;
+  const doGenerate = vi.fn(() =>
+    Promise.resolve({
+      content: [{ type: 'text' as const, text: JSON.stringify({ text: 'Apresentação.' }) }],
+      finishReason: { unified: 'stop' as const, raw: undefined },
+      usage: {
+        inputTokens: { total: 30, noCache: 30, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 12, text: 12, reasoning: undefined },
+      },
+      response: { modelId: 'claude-sonnet-5-5-20261101' },
+      warnings: [],
+    }),
+  );
+  const byRecipe = {
+    id: 'anthropic:claude-sonnet-5-5',
+    provider: 'anthropic' as const,
+    languageModel: new MockLanguageModelV4({ modelId: 'claude-sonnet-5-5', doGenerate }),
+  };
+  let mixed: Server;
+  let mixedBase: string;
+
+  beforeAll(async () => {
+    const fixture = resolveModel('fixture');
+    mixed = createGeneratorServer(
+      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      {
+        default: fixture,
+        forRecipe: (recipeId) => (recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture),
+      },
+    );
+    await new Promise<void>((resolve) => mixed.listen(0, '127.0.0.1', resolve));
+    mixedBase = `http://127.0.0.1:${(mixed.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => mixed.close(resolve));
+  });
+
+  const post = (path: string, body: unknown) =>
+    realFetch(`${mixedBase}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(body),
+    });
+
+  it('executar receita responde com o modelo da receita', async () => {
+    const res = await post('/v1/run-recipe', {
+      mode: 'generate',
+      recipeId: EXAMPLE_RECIPE_ID,
+      profile: { theme_audience: 'Receitas veganas.', editorial_style: 'Direto.' },
+    });
+    expect(res.status).toBe(200);
+    expect(RunRecipeResponseSchema.parse(await res.json()).model).toBe(
+      'anthropic:claude-sonnet-5-5-20261101',
+    );
+    expect(doGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a chamada de teste continua no modelo padrão', async () => {
+    const res = await post('/v1/test-call', { prompt: 'oi' });
+    expect(res.status).toBe(200);
+    expect(TestCallResponseSchema.parse(await res.json()).model).toBe('fixture');
+    expect(doGenerate).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /v1/test-call com o provedor sem responder', () => {
   it('responde 503 provider_unavailable antes dos 4 s do cliente', async () => {
     const hanging = new MockLanguageModelV4({
@@ -241,7 +308,11 @@ describe('POST /v1/test-call com o provedor sem responder', () => {
     });
     const slow = createGeneratorServer(
       { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
-      { id: 'anthropic:claude-haiku-5-5', provider: 'anthropic', languageModel: hanging },
+      singleModel({
+        id: 'anthropic:claude-haiku-5-5',
+        provider: 'anthropic',
+        languageModel: hanging,
+      }),
     );
     await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
     const started = Date.now();

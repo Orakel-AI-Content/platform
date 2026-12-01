@@ -5,7 +5,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE } from '../llm/fixture.ts';
-import { resolveModel, type ResolvedModel } from '../llm/model.ts';
+import { resolveModel, singleModel, type ResolvedModel } from '../llm/model.ts';
 import { exampleRecipe } from '../recipes/example.ts';
 import { buildRecipePrompt } from '../recipes/prompt.ts';
 import { RUN_PROVIDER_TIMEOUT_MS, runRecipe } from './run-recipe.ts';
@@ -73,8 +73,8 @@ afterEach(() => {
 
 describe('runRecipe', () => {
   it('em fixture, devolve sempre a mesma saída da receita, sem chamada de rede', async () => {
-    const first = await runRecipe(resolveModel('fixture'), GENERATE);
-    const second = await runRecipe(resolveModel('fixture'), GENERATE);
+    const first = await runRecipe(singleModel(resolveModel('fixture')), GENERATE);
+    const second = await runRecipe(singleModel(resolveModel('fixture')), GENERATE);
 
     expect(first).toEqual({
       ok: true,
@@ -96,7 +96,10 @@ describe('runRecipe', () => {
     );
     const extraInstructions = 'Cite o tempo de preparo.';
 
-    const result = await runRecipe(anthropicLike(doGenerate), { ...GENERATE, extraInstructions });
+    const result = await runRecipe(singleModel(anthropicLike(doGenerate)), {
+      ...GENERATE,
+      extraInstructions,
+    });
 
     expect(result).toEqual({
       ok: true,
@@ -119,10 +122,43 @@ describe('runRecipe', () => {
     expect(options?.responseFormat).toMatchObject({ type: 'json', name: EXAMPLE_RECIPE_ID });
   });
 
+  it('usa o modelo da receita, não o padrão, e o informa na resposta', async () => {
+    const doGenerate = vi.fn<DoGenerate>(() =>
+      Promise.resolve(answer(JSON.stringify({ text: 'Um site de receitas veganas.' }))),
+    );
+    const fixture = resolveModel('fixture');
+    const byRecipe = anthropicLike(doGenerate);
+    const forRecipe = vi.fn((recipeId: string) =>
+      recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture,
+    );
+
+    const result = await runRecipe({ default: fixture, forRecipe }, GENERATE);
+
+    expect(forRecipe).toHaveBeenCalledWith(EXAMPLE_RECIPE_ID);
+    expect(doGenerate).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { model: 'anthropic:claude-haiku-5-5-20261001' },
+    });
+  });
+
+  it('com o padrão na Anthropic e a receita em fixture, não chama o provedor', async () => {
+    const doGenerate = vi.fn<DoGenerate>();
+    const fixture = resolveModel('fixture');
+
+    const result = await runRecipe(
+      { default: anthropicLike(doGenerate), forRecipe: () => fixture },
+      GENERATE,
+    );
+
+    expect(doGenerate).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ ok: true, value: { model: 'fixture' } });
+  });
+
   it('com seção exigida vazia, devolve as seções que faltam sem chamar o modelo', async () => {
     const doGenerate = vi.fn<DoGenerate>();
 
-    const result = await runRecipe(anthropicLike(doGenerate), {
+    const result = await runRecipe(singleModel(anthropicLike(doGenerate)), {
       ...GENERATE,
       profile: { theme_audience: '   ', seo: 'palavras-chave' },
     });
@@ -146,7 +182,7 @@ describe('runRecipe', () => {
     ],
   ])('%s vira bad_request sem chamar o modelo', async (_, body) => {
     const doGenerate = vi.fn<DoGenerate>();
-    const result = await runRecipe(anthropicLike(doGenerate), body);
+    const result = await runRecipe(singleModel(anthropicLike(doGenerate)), body);
     expect(result).toMatchObject({ ok: false, code: 'bad_request' });
     expect(doGenerate).not.toHaveBeenCalled();
   });
@@ -157,7 +193,7 @@ describe('runRecipe', () => {
   ])('%s vira erro do contrato, sem a saída inválida na resposta nem no log', async (_, text) => {
     const { logger, output } = captureLogger();
     const result = await runRecipe(
-      anthropicLike(() => Promise.resolve(answer(text))),
+      singleModel(anthropicLike(() => Promise.resolve(answer(text)))),
       GENERATE,
       { logger },
     );
@@ -189,7 +225,7 @@ describe('runRecipe', () => {
       );
       const { logger, output } = captureLogger();
 
-      const result = await runRecipe(anthropicLike(doGenerate), GENERATE, { logger });
+      const result = await runRecipe(singleModel(anthropicLike(doGenerate)), GENERATE, { logger });
 
       expect(result).toEqual({
         ok: false,
@@ -214,7 +250,9 @@ describe('runRecipe', () => {
     );
     const started = Date.now();
 
-    const result = await runRecipe(anthropicLike(doGenerate), GENERATE, { timeoutMs: 50 });
+    const result = await runRecipe(singleModel(anthropicLike(doGenerate)), GENERATE, {
+      timeoutMs: 50,
+    });
 
     expect(result).toMatchObject({ ok: false, code: 'provider_unavailable' });
     expect(Date.now() - started).toBeLessThan(1000);
@@ -227,6 +265,6 @@ describe('runRecipe', () => {
 
   it('erro desconhecido sobe para o servidor responder internal', async () => {
     const model = anthropicLike(() => Promise.reject(new TypeError('quebrou')));
-    await expect(runRecipe(model, GENERATE)).rejects.toThrow('quebrou');
+    await expect(runRecipe(singleModel(model), GENERATE)).rejects.toThrow('quebrou');
   });
 });
