@@ -8,6 +8,8 @@ gerais no `CLAUDE.md` da raiz.
 ## Comandos (rodar nesta pasta)
 
 - Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN` e, fora de `LLM_MODEL=fixture`, `LLM_API_KEY`; ver `.env.example` da raiz)
+- Conferir o ambiente (o que o deploy roda): `node src/bin/check-env.ts generator`
+- Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
 
 ## Regras invioláveis
@@ -18,6 +20,8 @@ gerais no `CLAUDE.md` da raiz.
 - `GENERATOR_SERVICE_TOKEN` (Backoffice → motor) nunca é o `GENERATOR_TOKEN` (motor →
   Backoffice), nem aparece em log, erro ou resposta.
 - `process` só no `src/bin/`; o servidor recebe o ambiente já validado e o modelo já resolvido.
+- Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
+  serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.
 - Nunca importe `apps/backoffice`: o que os dois compartilham vira pacote.
 
