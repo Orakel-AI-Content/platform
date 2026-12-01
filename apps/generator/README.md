@@ -20,6 +20,7 @@ Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract`; quem ch
 | Variável                  | Padrão                       | Uso                                                        |
 | ------------------------- | ---------------------------- | ---------------------------------------------------------- |
 | `GENERATOR_SERVICE_TOKEN` | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
+| `DATABASE_URL`            | —                            | Postgres do motor; a mesma URL do Backoffice               |
 | `GENERATOR_PORT`          | `3100`                       | Porta do servidor                                          |
 | `GENERATOR_VERSION`       | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
 | `LLM_MODEL`               | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
@@ -74,10 +75,17 @@ Backoffice. No compose da VPS, o serviço `generator` fica só na rede `internal
 publicada, com healthcheck no `GET /health` e limite de CPU e memória. Lá, o `LLM_API_KEY` do
 motor vem da `GENERATOR_LLM_API_KEY`, separada da chave do Backoffice.
 
+O serviço one-shot `generator-migrate` (mesma imagem, `node src/bin/migrate.ts`) aplica as
+migrações e sai; o `generator` só sobe depois de ele terminar com sucesso. Os dois recebem a
+`DATABASE_URL` do Backoffice, montada no compose, sem segredo próprio. No `deploy.sh`, o
+`generator-migrate` fica fora da janela de saúde, como o `backoffice-migrate`.
+
 Antes da troca de versão, o `deploy.sh` roda a conferência do ambiente com a imagem nova:
 
 ```sh
-node src/bin/check-env.ts generator   # 0 ok · 1 ambiente inválido · 2 serviço desconhecido
+node src/bin/check-env.ts generator           # o ambiente inteiro do serve.ts
+node src/bin/check-env.ts generator-migrate   # só a DATABASE_URL
+# 0 ok · 1 ambiente inválido · 2 serviço desconhecido
 ```
 
 A primeira subida em produção é feita pelo dono (`docs/guides/vps-setup.md`, seção 16). Antes
@@ -99,8 +107,8 @@ pnpm db:migrate    # aplica o que falta; idempotente (lê DATABASE_URL)
 DATABASE_URL=postgres://… pnpm test:contract
 ```
 
-`DATABASE_URL` é lida só pelo `src/bin/migrate.ts` e pelos testes de contrato: o servidor ainda
-não usa o banco. Os testes de contrato criam um banco descartável por teste no servidor de
+`DATABASE_URL` é obrigatória para o servidor subir, mas ele ainda não abre conexão: só o
+`src/bin/migrate.ts` e os testes de contrato a usam. Os testes de contrato criam um banco descartável por teste no servidor de
 `DATABASE_URL` e o removem no fim, para nunca tocar o que a suíte do Backoffice usa no mesmo
 Postgres (no CI, ao mesmo tempo); por isso o usuário precisa poder criar banco. A convivência
 com o Backoffice aplica a pasta `apps/backoffice/drizzle` por caminho de arquivo.
