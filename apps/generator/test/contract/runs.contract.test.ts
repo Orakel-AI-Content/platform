@@ -1,0 +1,235 @@
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import {
+  ContentRunsSchema,
+  ErrorResponseSchema,
+  RunSchema,
+  SiteCostSchema,
+} from '@orakel/generator-contract';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { migrateGenerator } from '../../src/bin/migrate.ts';
+import { createDb, type Db } from '../../src/db/client.ts';
+import { executions } from '../../src/db/schema.ts';
+import { resolveModel } from '../../src/llm/model.ts';
+import { createGeneratorServer } from '../../src/server.ts';
+import { createTempDatabase, type TempDatabase } from './helpers.ts';
+
+const TOKEN = 'token-do-backoffice-para-o-motor-0001';
+// Chave falsa do provedor: o servidor a recebe no modelo e nenhuma resposta pode trazê-la.
+const API_KEY = 'sk-ant-chave-falsa-que-nunca-sai-0001';
+
+let temp: TempDatabase;
+let db: Db;
+let server: Server;
+let base: string;
+
+beforeAll(async () => {
+  temp = await createTempDatabase();
+  db = createDb(temp.pool);
+  await migrateGenerator(db);
+  server = createGeneratorServer(
+    { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+    resolveModel('anthropic:claude-haiku-5-5', API_KEY),
+    db,
+  );
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  await temp.drop();
+});
+beforeEach(async () => {
+  await db.delete(executions);
+});
+
+const bodies: string[] = [];
+async function get(path: string): Promise<{ status: number; body: unknown }> {
+  const res = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const text = await res.text();
+  bodies.push(text);
+  return { status: res.status, body: JSON.parse(text) as unknown };
+}
+
+const seed = {
+  siteId: 'site-a',
+  contentId: 7,
+  recipeId: 'example',
+  recipeVersion: 1,
+  inputs: {
+    mode: 'generate',
+    recipeId: 'example',
+    source: { siteId: 'site-a', contentId: 7 },
+    profile: { theme_audience: 'Jardinagem' },
+  },
+  prompt: 'Escreva um texto curto.',
+  model: 'anthropic:claude-haiku-5-5',
+  inputTokens: 10,
+  outputTokens: 20,
+  costUsd: 0.1,
+  durationMs: 1200,
+  outcome: 'succeeded',
+  startedAt: new Date('2026-12-10T10:00:00Z'),
+  finishedAt: new Date('2026-12-10T10:00:01.2Z'),
+} satisfies typeof executions.$inferInsert;
+
+type Insert = typeof executions.$inferInsert;
+async function insert(...rows: Partial<Insert>[]): Promise<string[]> {
+  const ids = await db
+    .insert(executions)
+    .values(rows.map((row) => ({ ...seed, ...row })))
+    .returning({ id: executions.id });
+  return ids.map((r) => String(r.id));
+}
+
+describe('GET /v1/runs/:id', () => {
+  it('devolve receita e versão, modelo, entradas, tokens, custo, duração e desfecho', async () => {
+    const [id] = await insert({
+      recipeVersion: 3,
+      inputs: {
+        mode: 'adjust',
+        recipeId: 'example',
+        profile: { seo: 'palavras' },
+        currentOutput: { text: 'atual' },
+        comment: 'mais curto',
+        summary: 'encurtado',
+      },
+    });
+    const { status, body } = await get(`/v1/runs/${id ?? ''}`);
+    expect(status).toBe(200);
+    expect(RunSchema.parse(body)).toEqual({
+      id,
+      source: { siteId: 'site-a', contentId: 7 },
+      recipe: { id: 'example', version: 3 },
+      inputs: {
+        mode: 'adjust',
+        profile: { seo: 'palavras' },
+        currentOutput: { text: 'atual' },
+        comment: 'mais curto',
+        summary: 'encurtado',
+      },
+      model: 'anthropic:claude-haiku-5-5',
+      usage: { inputTokens: 10, outputTokens: 20 },
+      costUsd: 0.1,
+      durationMs: 1200,
+      startedAt: '2026-12-10T10:00:00.000Z',
+      outcome: { status: 'succeeded' },
+    });
+  });
+
+  it('id inexistente responde 404 not_found', async () => {
+    const { status, body } = await get('/v1/runs/999999');
+    expect(status).toBe(404);
+    expect(ErrorResponseSchema.parse(body).error.code).toBe('not_found');
+  });
+
+  it('a falha antes do modelo sai com tokens zerados, custo nulo e o motivo', async () => {
+    const [id] = await insert({
+      prompt: null,
+      inputTokens: null,
+      outputTokens: null,
+      costUsd: null,
+      outcome: 'failed',
+      failureReason: 'provider_unavailable',
+    });
+    const run = RunSchema.parse((await get(`/v1/runs/${id ?? ''}`)).body);
+    expect(run.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
+    expect(run.costUsd).toBeNull();
+    expect(run.outcome).toEqual({ status: 'failed', reason: 'provider_unavailable' });
+  });
+});
+
+describe('GET /v1/sites/:siteId/contents/:contentId/runs', () => {
+  it('devolve só as execuções do conteúdo, em ordem de início, com o custo somado', async () => {
+    const [later, earlier, unknown] = await insert(
+      { startedAt: new Date('2026-12-10T12:00:00Z'), costUsd: 0.2 },
+      { startedAt: new Date('2026-12-10T09:00:00Z'), costUsd: 0.1 },
+      { startedAt: new Date('2026-12-10T15:00:00Z'), costUsd: null },
+      { contentId: 8, costUsd: 5 },
+      { siteId: 'site-b', costUsd: 7 },
+      { siteId: null, contentId: null, costUsd: 9 },
+    );
+    const { status, body } = await get('/v1/sites/site-a/contents/7/runs');
+    expect(status).toBe(200);
+    const result = ContentRunsSchema.parse(body);
+    expect(result.runs.map((run) => run.id)).toEqual([earlier, later, unknown]);
+    expect(result.runs[2]?.costUsd).toBeNull();
+    expect(result).toMatchObject({
+      siteId: 'site-a',
+      contentId: 7,
+      knownCostUsd: 0.3,
+      runCount: 3,
+      unknownCostRunCount: 1,
+    });
+  });
+
+  it('conteúdo sem execuções responde 200 com lista vazia e totais zerados', async () => {
+    const result = ContentRunsSchema.parse((await get('/v1/sites/site-a/contents/1/runs')).body);
+    expect(result).toEqual({
+      siteId: 'site-a',
+      contentId: 1,
+      runs: [],
+      knownCostUsd: 0,
+      runCount: 0,
+      unknownCostRunCount: 0,
+    });
+  });
+});
+
+describe('GET /v1/sites/:siteId/cost', () => {
+  it('soma o custo do site no período, inclusive as falhas, e conta o desconhecido à parte', async () => {
+    await insert(
+      // dentro do período (1º a 31 de dezembro, inclusivos, em UTC)
+      { startedAt: new Date('2026-12-01T00:00:00Z'), costUsd: 0.123456 },
+      { startedAt: new Date('2026-12-31T23:59:59.999Z'), costUsd: 0.000001 },
+      {
+        startedAt: new Date('2026-12-15T10:00:00Z'),
+        costUsd: 0.5,
+        outcome: 'failed',
+        failureReason: 'provider_unavailable',
+      },
+      { startedAt: new Date('2026-12-16T10:00:00Z'), costUsd: null },
+      { startedAt: new Date('2026-12-17T10:00:00Z'), contentId: null, costUsd: 1 },
+      // fora: antes, depois, outro site e sem site
+      { startedAt: new Date('2026-11-30T23:59:59.999Z'), costUsd: 10 },
+      { startedAt: new Date('2027-01-01T00:00:00Z'), costUsd: 20 },
+      { siteId: 'site-b', costUsd: 30 },
+      { siteId: null, contentId: null, costUsd: 40 },
+    );
+    const { status, body } = await get('/v1/sites/site-a/cost?from=2026-12-01&to=2026-12-31');
+    expect(status).toBe(200);
+    expect(SiteCostSchema.parse(body)).toEqual({
+      siteId: 'site-a',
+      from: '2026-12-01',
+      to: '2026-12-31',
+      knownCostUsd: 1.623457,
+      runCount: 5,
+      unknownCostRunCount: 1,
+    });
+  });
+
+  it('custo desconhecido não entra como zero: só desconhecidos somam 0 e contam à parte', async () => {
+    await insert({ costUsd: null }, { costUsd: null });
+    const cost = SiteCostSchema.parse(
+      (await get('/v1/sites/site-a/cost?from=2026-12-10&to=2026-12-10')).body,
+    );
+    expect(cost).toMatchObject({ knownCostUsd: 0, runCount: 2, unknownCostRunCount: 2 });
+  });
+
+  it('fim antes do início responde 400 bad_request', async () => {
+    const { status, body } = await get('/v1/sites/site-a/cost?from=2026-12-31&to=2026-12-01');
+    expect(status).toBe(400);
+    expect(ErrorResponseSchema.parse(body).error.code).toBe('bad_request');
+  });
+});
+
+describe('chave do provedor', () => {
+  it('nenhuma resposta das consultas contém a chave nem o token de serviço', () => {
+    expect(bodies.length).toBeGreaterThan(0);
+    for (const body of bodies) {
+      expect(body).not.toContain(API_KEY);
+      expect(body).not.toContain(TOKEN);
+    }
+  });
+});
