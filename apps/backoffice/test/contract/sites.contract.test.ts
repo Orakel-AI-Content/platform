@@ -19,6 +19,7 @@ import { configureBuildWindow } from '../../src/domain/builds/schedule.ts';
 import { createAuthor } from '../../src/domain/content/authors.ts';
 import {
   CHECK_SITE_INFRA_TASK,
+  markPublished,
   pauseSite,
   pauseSiteManually,
   recordInfraDrift,
@@ -27,6 +28,7 @@ import {
   setBuildWindow,
   setDailyPublishLimit,
   sitesForInfraDrift,
+  sitesForUpCheck,
 } from '../../src/domain/builds/site-state.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
 import { configureDailyPublishLimit } from '../../src/domain/publications/publish.ts';
@@ -1200,6 +1202,38 @@ describe('conferência da infra contra a descrição (#846)', () => {
     ).toEqual([
       { at: null, error: null },
       { at: null, error: null },
+    ]);
+  });
+});
+
+describe('sites a conferir no ar (workspace#156)', () => {
+  it('lista só os publicados, com o domínio principal da configuração mais recente', async () => {
+    expect(await sitesForUpCheck(db)).toEqual([]);
+
+    await db.transaction((tx) => markPublished(tx, 'exemplo-b'));
+    const line = (await readFixture('exemplo-b')).find((l) => l.type === 'config');
+    if (line?.type !== 'config') throw new Error('fixture sem config');
+    const updated = await db.transaction((tx) =>
+      updateSiteConfig(tx, SYSTEM_ACTOR, 'exemplo-b', {
+        ...line.data,
+        domains: ['novo-exemplo-b.com.br', ...line.data.domains],
+      }),
+    );
+    if (!updated.ok) throw new Error(JSON.stringify(updated.issues));
+
+    expect(await sitesForUpCheck(db)).toEqual([
+      { siteId: 'exemplo-b', domain: 'novo-exemplo-b.com.br' },
+    ]);
+  });
+
+  it('site pausado continua na conferência', async () => {
+    await db.transaction(async (tx) => {
+      await markPublished(tx, 'exemplo-a');
+      await pauseSite(tx, 'exemplo-a', 'build falhou');
+    });
+
+    expect(await sitesForUpCheck(db)).toEqual([
+      { siteId: 'exemplo-a', domain: 'exemplo-a.com.br' },
     ]);
   });
 });

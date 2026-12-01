@@ -826,6 +826,14 @@ O que cada grupo exige:
   `SENTRY_API_URL` fica vazio na região dos EUA e vale `https://de.sentry.io` na UE.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
+  `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e
+  `HEARTBEAT_BASE_URL` vazias desligam os erros e os heartbeats.
+- **Sinais no vigia (`HEARTBEAT_BASE_URL`):** além do `backoffice-worker` (a cada 5 minutos), o
+  worker confere a cada minuto a página inicial de cada site publicado e, se ela responde 2xx,
+  envia o sinal `site-<id do site>` (ex.: `site-exemplo-a`); quem avisa no Slack é o vigia, pela
+  ausência do sinal. No Healthchecks.io, crie um sinal por site com esse nome (slug), período de
+  1 minuto e tolerância de 3 minutos. Site novo publicado precisa do sinal criado lá: sem ele, a
+  conferência roda, mas ninguém é avisado. O pedido usa o user-agent `orakel-site-up-check`.
   `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` vazia desliga os erros.
 - **Sinal de vida (`HEARTBEAT_BASE_URL`):** o endereço do projeto no Healthchecks.io, no
   formato `https://hc-ping.com/<ping key>`, sem o nome do sinal no fim: o processo acrescenta
