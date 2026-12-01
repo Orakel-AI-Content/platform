@@ -4,9 +4,11 @@
 //
 // Pedido de texto (chamada de teste): devolve fixtureText do prompt. Pedido de saída
 // estruturada (executar receita): a rota nomeia a saída com o id da receita, e o fixture
-// devolve a saída fixa dela em FIXTURE_RECIPE_OUTPUTS, já no formato da receita.
+// devolve a saída fixa dela em FIXTURE_RECIPE_OUTPUTS, já no formato da receita. No ajuste por
+// comentário, o nome leva o sufixo do ajuste, e a resposta é a mesma saída com um resumo fixo.
 import { EXAMPLE_RECIPE_ID, type ExampleRecipeOutput } from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
+import { ADJUST_OUTPUT_SUFFIX, type AdjustOutput } from '../recipes/recipe.ts';
 
 /** Tokens fixos de cada chamada do fixture, para o uso ser reproduzível nos testes. */
 export const FIXTURE_USAGE = { inputTokens: 10, outputTokens: 20 } as const;
@@ -24,6 +26,9 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
   } satisfies ExampleRecipeOutput,
 };
 
+/** Resumo fixo que o fixture devolve em todo ajuste. */
+export const FIXTURE_ADJUST_SUMMARY = 'Resumo de teste do modo fixture: proposta ajustada.';
+
 function userText(prompt: Prompt): string {
   return prompt
     .flatMap((message) => (message.role === 'user' ? message.content : []))
@@ -36,14 +41,21 @@ export function fixtureText(prompt: string): string {
   return `Resposta de teste do modo fixture para: ${prompt}`;
 }
 
+/** A saída da receita nomeada: a fixa dela, ou, no ajuste, a fixa com o resumo fixo. */
+function recipeOutput(name: string): unknown {
+  const adjust = name.endsWith(ADJUST_OUTPUT_SUFFIX);
+  const recipeId = adjust ? name.slice(0, -ADJUST_OUTPUT_SUFFIX.length) : name;
+  const output = FIXTURE_RECIPE_OUTPUTS[recipeId];
+  if (output === undefined) {
+    throw new Error(`Fixture sem saída para a receita ${name === '' ? '(sem nome)' : name}`);
+  }
+  return adjust ? ({ output, summary: FIXTURE_ADJUST_SUMMARY } satisfies AdjustOutput) : output;
+}
+
 /** O texto da resposta: a saída da receita nomeada, em JSON, ou o eco do prompt. */
 function responseText({ prompt, responseFormat }: CallOptions): string {
   if (responseFormat?.type === 'json') {
-    const output = FIXTURE_RECIPE_OUTPUTS[responseFormat.name ?? ''];
-    if (output === undefined) {
-      throw new Error(`Fixture sem saída para a receita ${responseFormat.name ?? '(sem nome)'}`);
-    }
-    return JSON.stringify(output);
+    return JSON.stringify(recipeOutput(responseFormat.name ?? ''));
   }
   return fixtureText(userText(prompt));
 }
