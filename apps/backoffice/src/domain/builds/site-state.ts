@@ -671,6 +671,14 @@ export async function sitesForInfraCheck(
       ),
     )
     .orderBy(sites.id);
+  return withMainDomain(db, rows);
+}
+
+/** Cada site com o domínio principal (`domains[0]`) da configuração corrente, na mesma ordem. */
+async function withMainDomain(
+  db: Executor,
+  rows: readonly { id: string }[],
+): Promise<InfraCheckTarget[]> {
   const targets: InfraCheckTarget[] = [];
   for (const { id } of rows) {
     const [config] = await db
@@ -682,6 +690,25 @@ export async function sitesForInfraCheck(
     targets.push({ siteId: id, domain: config?.config.domains[0] });
   }
   return targets;
+}
+
+/** Conferência de que o site está no ar (workspace#156): task do backoffice-worker, cron de 1 minuto. */
+export const CHECK_SITE_UP_TASK = 'check-site-up';
+
+/** Site a conferir no ar: a mesma forma do alvo da conferência da infra. */
+export type SiteUpTarget = InfraCheckTarget;
+
+/**
+ * Sites a conferir no ar: os em `publicado`, em ordem de id, com o domínio principal da
+ * configuração corrente. Pausados entram: a versão publicada continua no ar.
+ */
+export async function sitesForUpCheck(db: Executor): Promise<SiteUpTarget[]> {
+  const rows = await db
+    .select({ id: sites.id })
+    .from(sites)
+    .where(eq(sites.lifecycle, 'publicado'))
+    .orderBy(sites.id);
+  return withMainDomain(db, rows);
 }
 
 /**
