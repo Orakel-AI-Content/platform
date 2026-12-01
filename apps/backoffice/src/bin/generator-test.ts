@@ -56,4 +56,8 @@ if (import.meta.main) {
     const { text, model, usage } = outcome.response;
     logger.info({ model, usage }, `o motor respondeu: ${text}`);
   });
+  // O fetch do Node não fecha o socket que ainda estava conectando quando o prazo aborta a
+  // chamada: ele seguraria o processo até o prazo de conexão do undici (10 s). Com a resposta
+  // já dada, sai na hora, com o código que o runProcess definiu.
+  process.exit();
 }

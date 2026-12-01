@@ -88,11 +88,11 @@ describe('testCall', () => {
     const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     const result = await client(timeout).call();
     expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
-    expect(result.ok ? '' : result.error.message).toContain('sem resposta em 5 s');
+    expect(result.ok ? '' : result.error.message).toContain('sem resposta em 4 s');
   });
 
-  it('o prazo padrão é de 5 s', () => {
-    expect(GENERATOR_TIMEOUT_MS).toBe(5000);
+  it('o prazo padrão é de 4 s, para o comando caber em 5 s', () => {
+    expect(GENERATOR_TIMEOUT_MS).toBe(4000);
   });
 
   it('prompt vazio é erro de programação, não chega ao motor', async () => {

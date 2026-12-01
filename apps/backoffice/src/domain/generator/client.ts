@@ -13,8 +13,11 @@ import {
 /** Rota da chamada de teste no motor (#1011 serve a mesma). */
 export const TEST_CALL_PATH = '/v1/test-call';
 
-/** Prazo da chamada inteira: com o motor fora do ar, a falha aparece em até 5 s. */
-export const GENERATOR_TIMEOUT_MS = 5000;
+/**
+ * Prazo da chamada inteira. 4 s, e não 5, para o comando de teste (boot incluído) terminar em
+ * até 5 s com o motor fora do ar.
+ */
+export const GENERATOR_TIMEOUT_MS = 4000;
 
 export type GeneratorClientOptions = {
   baseUrl: string;
