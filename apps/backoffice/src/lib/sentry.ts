@@ -4,7 +4,7 @@ import type { WorkerEvents } from 'graphile-worker';
 /** Rastreio de erros nos processos Node (worker, build-runner). Desligado sem SENTRY_DSN. */
 export function initSentry(service: string, dsn: string | undefined): void {
   if (!dsn) return;
-  Sentry.init({ dsn, serverName: service, tracesSampleRate: 0 });
+  Sentry.init({ ...sentryOptions(partOf(service), dsn), serverName: service });
 }
 
 /** Falha definitiva a relatar: o erro original e as marcas que o Sentry mostra e deixa filtrar. */
