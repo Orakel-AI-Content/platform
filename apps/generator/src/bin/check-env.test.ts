@@ -1,0 +1,89 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import { EnvSchema } from '../env.ts';
+import { checkEnv, EXIT_INVALID, EXIT_OK, EXIT_USAGE, SERVICE_SCHEMAS } from './check-env.ts';
+
+// Ambiente de produção: modelo real, chave e credencial do Backoffice.
+const generator = {
+  GENERATOR_VERSION: 'abc123',
+  GENERATOR_SERVICE_TOKEN: 's'.repeat(32),
+  LLM_MODEL: 'anthropic:claude-haiku-5-5',
+  LLM_API_KEY: 'sk-ant-chave-do-motor-de-teste',
+};
+
+describe('checkEnv: ambiente do motor com o schema do boot', () => {
+  it('o motor aplica o schema do próprio boot', () => {
+    expect(SERVICE_SCHEMAS).toEqual({ generator: [EnvSchema] });
+  });
+
+  it('ambiente completo passa', () => {
+    expect(checkEnv('generator', generator)).toEqual({ kind: 'ok' });
+  });
+
+  it('fixture dispensa a chave do provedor', () => {
+    expect(
+      checkEnv('generator', { ...generator, LLM_MODEL: 'fixture', LLM_API_KEY: undefined }),
+    ).toEqual({ kind: 'ok' });
+  });
+
+  const linesOf = (source: Record<string, string | undefined>) => {
+    const result = checkEnv('generator', source);
+    return result.kind === 'invalid' ? result.lines.join('\n') : result.kind;
+  };
+
+  it('nomeia a credencial do Backoffice que falta', () => {
+    expect(linesOf({ ...generator, GENERATOR_SERVICE_TOKEN: undefined })).toMatch(
+      /^- GENERATOR_SERVICE_TOKEN: /,
+    );
+  });
+
+  // O vazio é o que o compose repassa para uma variável não definida.
+  it('fora de fixture, a chave vazia conta como ausente', () => {
+    expect(linesOf({ ...generator, LLM_API_KEY: '' })).toMatch(/^- LLM_API_KEY: /);
+  });
+
+  it('serviço desconhecido ou ausente', () => {
+    expect(checkEnv('backoffice-web', generator)).toEqual({ kind: 'unknown-service' });
+    expect(checkEnv(undefined, generator)).toEqual({ kind: 'unknown-service' });
+  });
+});
+
+describe('check-env.ts como entrypoint', () => {
+  const script = fileURLToPath(new URL('./check-env.ts', import.meta.url));
+  const run = (args: string[], env: Record<string, string | undefined>) => {
+    // Só o PATH do ambiente do Vitest: o resto vem da fixture.
+    const childEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH, ...env };
+    const result = spawnSync(process.execPath, [script, ...args], {
+      env: childEnv,
+      encoding: 'utf8',
+    });
+    return { status: result.status, output: result.stdout + result.stderr };
+  };
+
+  it('sai com 0 no ambiente completo', () => {
+    expect(run(['generator'], generator).status).toBe(EXIT_OK);
+  });
+
+  it('sai com 1 e nomeia a variável, sem imprimir valor nenhum', () => {
+    const secret = 'token-curto-xyz';
+    const { status, output } = run(['generator'], {
+      ...generator,
+      GENERATOR_SERVICE_TOKEN: secret,
+    });
+    expect(status).toBe(EXIT_INVALID);
+    expect(output).toMatch(/GENERATOR_SERVICE_TOKEN/);
+    expect(output).not.toContain(secret);
+    expect(output).not.toContain(generator.LLM_API_KEY);
+  });
+
+  it('sai com 2 com serviço desconhecido ou sem serviço', () => {
+    for (const args of [['backoffice-web'], []]) {
+      const { status, output } = run(args, generator);
+      expect(status).toBe(EXIT_USAGE);
+      expect(output).toMatch(/Serviço desconhecido/);
+    }
+  });
+});
