@@ -86,4 +86,31 @@ Totais: `knownCostUsd` (soma do custo conhecido), `runCount` (execuções) e
 `unknownCostRunCount` (execuções com custo desconhecido, nunca acima de `runCount`). Numa
 execução com falha, tokens e custo são os gastos até ela.
 
+## Produzir artigo
+
+O Backoffice pede a produção de um artigo e o motor responde na hora com o id, sem esperar as
+etapas; o andamento é consultado depois pelo id. O pipeline é a lista ordenada de etapas
+registrada no motor (pipeline desconhecido é `bad_request`). A pauta e os anexos trafegam como
+texto, no formato mínimo do pipeline de exemplo; estruturá-los depois é mudança aditiva.
+
+```ts
+import { ProductionProgressSchema } from '@orakel/generator-contract';
+
+const progress = ProductionProgressSchema.parse(body);
+if (progress.status === 'stopped') showStop(progress.stopReason, progress.stoppedAtStage);
+```
+
+| Schema                         | Sentido            | Conteúdo                                                                                                                                                                      |
+| ------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ProduceArticleRequestSchema`  | Backoffice → motor | `siteId`, `pipelineId`, `brief` (pauta), `attachments` opcional (textos), `profile` e `extraInstructions` opcional, como em "executar receita"                                |
+| `ProduceArticleResponseSchema` | motor → Backoffice | `productionId` (id opaco)                                                                                                                                                     |
+| `ProductionProgressSchema`     | motor → Backoffice | `status`, `productionId`, `siteId`, `pipelineId`, `completedStages`, `currentStage` (só em `running`), `contentId` (ou `null`); em `stopped`, `stopReason` e `stoppedAtStage` |
+
+Estados (`PRODUCTION_STATUSES`): `queued` (em espera por vaga), `running` (em produção),
+`completed` (concluída) e `stopped` (parada). Motivos de parada (`PRODUCTION_STOP_REASONS`):
+`attempts_exhausted` (tentativas da etapa esgotadas), `cost_ceiling` (teto de custo) e
+`stalled` (prazo sem progresso). Etapas são identificadas pelo id dentro do pipeline, nunca
+pela posição; uma etapa não se repete entre as concluídas nem aparece lá enquanto está em curso
+ou é a da parada. Tetos: `BRIEF_MAX_LENGTH`, `ATTACHMENT_MAX_LENGTH` e `ATTACHMENTS_MAX_COUNT`.
+
 Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`.
