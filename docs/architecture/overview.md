@@ -58,7 +58,8 @@ flowchart LR
   (`apps/generator/drizzle`, `pnpm db:migrate` da unidade), sem chave estrangeira para o
   Backoffice: as duas migrações rodam em qualquer ordem (ADR 0034). A fila do motor (Graphile
   Worker, no mesmo processo do `generator`) fica no schema `generator_worker`, separada do
-  `graphile_worker` do Backoffice.
+  `graphile_worker` do Backoffice; nela, cada etapa de uma produção de artigo é um job, na fila
+  nomeada da produção, e o resultado de cada etapa fica em `generator.production_steps`.
 - **Entrega:** a imagem `site-builder` lê a API de exportação e gera o site estático de
   cada `SITE_ID`; o `wrangler.jsonc` de cada site é gerado pelo `build-site`. O SSR do
   `apps/blog` existe só para a visualização no Backoffice: a prévia, um container que o

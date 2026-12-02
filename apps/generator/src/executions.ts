@@ -32,6 +32,8 @@ export type OpenExecution = {
   /** Modelo configurado para a receita; trocado pelo que respondeu ao fechar. */
   model: string;
   startedAt: Date;
+  /** A etapa de produção que paga a execução (`production_steps.id`); ausente fora de produção. */
+  stepId?: number;
 };
 
 /** Como a execução terminou: desfecho, modelo, uso e custo. */
@@ -62,7 +64,7 @@ export class ExecutionNotOpenError extends Error {
 
 export function createExecutionLog(db: Db): ExecutionLog {
   return {
-    async open({ source, recipe, inputs, prompt, model, startedAt }) {
+    async open({ source, recipe, inputs, prompt, model, startedAt, stepId }) {
       const [row] = await db
         .insert(executions)
         .values({
@@ -75,6 +77,7 @@ export function createExecutionLog(db: Db): ExecutionLog {
           model,
           outcome: 'running',
           startedAt,
+          stepId: stepId ?? null,
         })
         .returning({ id: executions.id });
       if (row === undefined) throw new Error('INSERT da execução não devolveu o id');

@@ -2,18 +2,44 @@ import type { JobHelpers } from 'graphile-worker';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 
-import { generatorTasks } from './task-list.ts';
+import type { Db } from '../db/client.ts';
+import { resolveModel, singleModel } from '../llm/model.ts';
+import { memoryExecutionLog } from '../testing/memory-executions.ts';
+import { generatorTasks, type GeneratorTaskDeps } from './task-list.ts';
 import { PROBE_TASK } from './tasks/probe.ts';
+import { RUN_STAGE_TASK } from './tasks/run-stage.ts';
+
+function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
+  return {
+    logger,
+    // A sonda e o payload inválido não tocam no banco.
+    db: {} as Db,
+    models: singleModel(resolveModel('fixture')),
+    log: memoryExecutionLog(),
+  };
+}
 
 describe('generatorTasks', () => {
   it('registra a sonda, que só loga o job executado', async () => {
     const lines: string[] = [];
     const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
-    const tasks = generatorTasks({ logger });
+    const tasks = generatorTasks(deps(logger));
 
-    expect(Object.keys(tasks)).toEqual([PROBE_TASK]);
+    expect(Object.keys(tasks)).toEqual([PROBE_TASK, RUN_STAGE_TASK]);
     await tasks[PROBE_TASK]?.({}, { job: { id: '42' } } as unknown as JobHelpers);
 
     expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({ jobId: '42', msg: 'sonda executada' });
+  });
+
+  it('falha o job de etapa com payload fora do formato, sem tocar no banco', async () => {
+    const tasks = generatorTasks(deps(pino({ level: 'silent' })));
+    const helpers = { job: { id: '7' } } as unknown as JobHelpers;
+    for (const payload of [
+      {},
+      { productionId: 0, stage: 'brief' },
+      { productionId: 1, stage: '' },
+    ]) {
+      await expect(tasks[RUN_STAGE_TASK]?.(payload, helpers)).rejects.toThrow('fora do formato');
+    }
   });
 });

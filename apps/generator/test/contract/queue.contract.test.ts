@@ -2,6 +2,9 @@ import { quickAddJob, runMigrations } from 'graphile-worker';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createDb } from '../../src/db/client.ts';
+import { resolveModel, singleModel } from '../../src/llm/model.ts';
+import { memoryExecutionLog } from '../../src/testing/memory-executions.ts';
 import { QUEUE_SCHEMA, startQueueRunner, type QueueRunner } from '../../src/jobs/runner.ts';
 import { generatorTasks } from '../../src/jobs/task-list.ts';
 import { PROBE_TASK } from '../../src/jobs/tasks/probe.ts';
@@ -35,7 +38,13 @@ describe('fila do motor', () => {
   it('executa a sonda enfileirada no schema do motor; a fila do Backoffice fica vazia', async () => {
     const lines: string[] = [];
     const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
-    queue = startQueueRunner({ pool: db.pool, taskList: generatorTasks({ logger }), logger });
+    const taskList = generatorTasks({
+      logger,
+      db: createDb(db.pool),
+      models: singleModel(resolveModel('fixture')),
+      log: memoryExecutionLog(),
+    });
+    queue = startQueueRunner({ pool: db.pool, taskList, logger });
 
     const job = await quickAddJob({ pgPool: db.pool, schema: QUEUE_SCHEMA }, PROBE_TASK, {});
     expect(await pendingJobs('graphile_worker')).toBe(0);

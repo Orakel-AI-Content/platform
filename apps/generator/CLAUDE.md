@@ -39,6 +39,9 @@ gerais no `CLAUDE.md` da raiz.
   (`QUEUE_SCHEMA`), nunca no `graphile_worker` do Backoffice.
 - Task nova da fila: fábrica em `src/jobs/tasks/`, acrescentada a `generatorTasks` no
   `src/jobs/task-list.ts`. O runner roda no processo do `serve.ts`; nada de serviço à parte.
+- Pipeline novo: módulo em `src/pipelines/`, acrescentado a `PIPELINES` no `registry.ts`. A etapa
+  só devolve um objeto JSON; a chamada paga dela passa pelo `callRecipe` do contexto (execução
+  ligada à etapa). Concluir a etapa e enfileirar a seguinte ficam na mesma transação.
 - Teste de contrato só toca banco descartável próprio (`test/contract/helpers.ts`): o CI roda o
   do Backoffice no mesmo Postgres, ao mesmo tempo.
 
