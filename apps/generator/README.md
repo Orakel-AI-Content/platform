@@ -24,18 +24,19 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acim
 
 ## Variáveis
 
-| Variável                  | Padrão                       | Uso                                                        |
-| ------------------------- | ---------------------------- | ---------------------------------------------------------- |
-| `GENERATOR_SERVICE_TOKEN` | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
-| `BACKOFFICE_URL`          | —                            | Backoffice na rede interna, para ler o publicado           |
-| `GENERATOR_TOKEN`         | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)    |
-| `DATABASE_URL`            | —                            | Postgres do motor; a mesma URL do Backoffice               |
-| `GENERATOR_PORT`          | `3100`                       | Porta do servidor                                          |
-| `GENERATOR_VERSION`       | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
-| `LLM_MODEL`               | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
-| `LLM_RECIPE_MODELS`       | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão   |
-| `LLM_API_KEY`             | —                            | Chave do provedor; obrigatória fora de `fixture`           |
-| `LOG_LEVEL`               | `info`                       | Nível do pino                                              |
+| Variável                            | Padrão                       | Uso                                                        |
+| ----------------------------------- | ---------------------------- | ---------------------------------------------------------- |
+| `GENERATOR_SERVICE_TOKEN`           | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
+| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna, para ler o publicado           |
+| `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)    |
+| `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice               |
+| `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                          |
+| `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
+| `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
+| `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão   |
+| `LLM_API_KEY`                       | —                            | Chave do provedor; obrigatória fora de `fixture`           |
+| `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)   |
+| `LOG_LEVEL`                         | `info`                       | Nível do pino                                              |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
 problema, nunca o valor.
@@ -271,7 +272,14 @@ lê a pauta, `published` lê o publicado do site e grava só as contagens, `intr
 receita de exemplo) e `assemble` junta `brief` e `intro`.
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
-  senão, grava a produção como `running` e enfileira a primeira etapa, na mesma transação.
+  senão, grava a produção como `queued` e a admite, na mesma transação.
+- **Admissão** (`src/productions/admission.ts`): a única passagem de `queued` para `running`.
+  Sob um advisory lock transacional, conta as `running` e promove as `queued` mais antigas
+  (ordem de chegada) até o `GENERATOR_MAX_RUNNING_PRODUCTIONS`, enfileirando a primeira etapa
+  de cada uma. Roda ao iniciar, na transação que leva uma produção a estado final (concluída ou
+  parada) e a cada vez que a fila conecta (a partida). O limite conta produções, não etapas: a
+  produção entre duas etapas continua `running` e ocupa a vaga; a `concurrency` do Graphile não
+  entra na conta. Todo caminho novo que encerra uma produção chama `admitQueued` antes do commit.
 - **Etapa** (`src/productions/run-stage.ts`, task `run-stage`): um job por etapa, na fila
   `production:<id>` (uma etapa por vez em cada produção), com `job_key`
   `production:<id>:<etapa>`. O job abre a linha da etapa em `generator.production_steps` (ou
@@ -291,7 +299,7 @@ receita de exemplo) e `assemble` junta `brief` e `intro`.
   o publicado. Backoffice fora do ar, token recusado ou snapshot inválido viram `StageError`
   com o site e os códigos, nunca o token: a etapa falha e o job tenta de novo.
 
-Rotas de pedido e de andamento, espera por vaga, limites de tentativa e de custo e a
+Rotas de pedido e de andamento, limites de tentativa e de custo e a
 recuperação depois de queda ficam nas Tasks seguintes da workspace#186.
 
 ## Encerramento

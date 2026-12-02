@@ -91,12 +91,13 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     log,
     logger,
     readPublished,
+    maxRunning: 2,
     ...overrides,
   };
 }
 
 async function start(): Promise<number> {
-  const started = await startProduction(db, request);
+  const started = await startProduction(db, request, { maxRunning: 2 });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -136,7 +137,7 @@ const introText = (FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID] as { text: string }
 
 describe('iniciar produção', () => {
   it('grava a produção em curso e enfileira a primeira etapa na fila dela', async () => {
-    const started = await startProduction(db, request);
+    const started = await startProduction(db, request, { maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
     expect(started.productionId).toMatch(/^[1-9]\d*$/);
     const id = Number(started.productionId);
@@ -160,7 +161,11 @@ describe('iniciar produção', () => {
   });
 
   it('recusa pipeline desconhecido sem gravar produção nem job', async () => {
-    const started = await startProduction(db, { ...request, pipelineId: 'nao-existe' });
+    const started = await startProduction(
+      db,
+      { ...request, pipelineId: 'nao-existe' },
+      { maxRunning: 2 },
+    );
     expect(started).toEqual({ ok: false, code: 'unknown_pipeline', pipelineId: 'nao-existe' });
     expect(await db.select().from(productions)).toEqual([]);
     expect(await jobs()).toEqual([]);
@@ -168,7 +173,9 @@ describe('iniciar produção', () => {
 
   it('não grava a produção se o enfileiramento falhar', async () => {
     const failing = () => Promise.reject(new Error('fila fora do ar'));
-    await expect(startProduction(db, request, { enqueue: failing })).rejects.toThrow('fila fora');
+    await expect(startProduction(db, request, { maxRunning: 2, enqueue: failing })).rejects.toThrow(
+      'fila fora',
+    );
     expect(await db.select().from(productions)).toEqual([]);
   });
 });
@@ -177,7 +184,14 @@ describe('produção em etapas', () => {
   it('roda o pipeline de exemplo pela fila, da primeira à última etapa, e conclui', async () => {
     queue = startQueueRunner({
       pool: temp.pool,
-      taskList: generatorTasks({ logger, db, models: deps().models, log, readPublished }),
+      taskList: generatorTasks({
+        logger,
+        db,
+        models: deps().models,
+        log,
+        readPublished,
+        maxRunning: 2,
+      }),
       logger,
     });
     const id = await start();

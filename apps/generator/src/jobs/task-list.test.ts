@@ -17,6 +17,7 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
     models: singleModel(resolveModel('fixture')),
     log: memoryExecutionLog(),
     readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
+    maxRunning: 2,
   };
 }
 

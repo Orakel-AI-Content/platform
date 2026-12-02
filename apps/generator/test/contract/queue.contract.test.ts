@@ -44,6 +44,7 @@ describe('fila do motor', () => {
       models: singleModel(resolveModel('fixture')),
       log: memoryExecutionLog(),
       readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
+      maxRunning: 2,
     });
     queue = startQueueRunner({ pool: db.pool, taskList, logger });
 

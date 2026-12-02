@@ -76,6 +76,12 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     });
   });
 
+  it('nomeia o teto de produções simultâneas inválido', () => {
+    expect(linesOf({ ...generator, GENERATOR_MAX_RUNNING_PRODUCTIONS: '0' })).toMatch(
+      /^- GENERATOR_MAX_RUNNING_PRODUCTIONS: /,
+    );
+  });
+
   it('fora de fixture, a chave vazia conta como ausente', () => {
     expect(linesOf({ ...generator, LLM_API_KEY: '' })).toMatch(/^- LLM_API_KEY: /);
   });

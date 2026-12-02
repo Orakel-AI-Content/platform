@@ -9,7 +9,8 @@
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
 // os mesmos modelos e o mesmo registro de execuções do HTTP, e leem o publicado no Backoffice
-// (BACKOFFICE_URL, com o GENERATOR_TOKEN).
+// (BACKOFFICE_URL, com o GENERATOR_TOKEN). A cada vez que a fila conecta, as produções em espera
+// são admitidas até o GENERATOR_MAX_RUNNING_PRODUCTIONS (platform#1070).
 // Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
@@ -21,6 +22,7 @@ import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
 import { generatorTasks } from '../jobs/task-list.ts';
 import { resolveModels } from '../llm/model.ts';
+import { admitQueued } from '../productions/admission.ts';
 import { createGeneratorServer } from '../server.ts';
 
 interface SignalSource {
@@ -96,9 +98,11 @@ export async function serve(
       version: parsed.GENERATOR_VERSION,
       model: models.default.id,
       recipeModels: parsed.LLM_RECIPE_MODELS,
+      maxRunningProductions: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
     },
     'motor no ar',
   );
+  const maxRunning = parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS;
   const taskList = generatorTasks({
     logger,
     db,
@@ -108,8 +112,13 @@ export async function serve(
       baseUrl: parsed.BACKOFFICE_URL,
       token: parsed.GENERATOR_TOKEN,
     }),
+    maxRunning,
   });
-  const queue = startQueueRunner({ pool, taskList, logger });
+  const admit = async () => {
+    const admitted = await db.transaction((tx) => admitQueued(tx, { maxRunning }));
+    if (admitted.length > 0) logger.info({ admitted }, 'produções em espera admitidas na partida');
+  };
+  const queue = startQueueRunner({ pool, taskList, logger, onStart: admit });
   stopQueue = () => queue.stop();
   await closed;
   await pool.end();

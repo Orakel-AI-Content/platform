@@ -24,12 +24,34 @@ describe('parseEnv', () => {
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
+      GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
     });
   });
 
   it('converte a porta recebida como texto', () => {
     const env = parseEnv({ ...FIXTURE, GENERATOR_PORT: '4000' });
     expect(env.GENERATOR_PORT).toBe(4000);
+  });
+
+  describe('GENERATOR_MAX_RUNNING_PRODUCTIONS', () => {
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, usa o padrão provisório 2', (_, value) => {
+      const env = parseEnv({ ...FIXTURE, GENERATOR_MAX_RUNNING_PRODUCTIONS: value });
+      expect(env.GENERATOR_MAX_RUNNING_PRODUCTIONS).toBe(2);
+    });
+
+    it('converte o limite recebido como texto', () => {
+      const env = parseEnv({ ...FIXTURE, GENERATOR_MAX_RUNNING_PRODUCTIONS: '5' });
+      expect(env.GENERATOR_MAX_RUNNING_PRODUCTIONS).toBe(5);
+    });
+
+    it.each(['0', '-1', '1.5', 'dois'])('%s, barra citando o nome', (value) => {
+      expect(() => parseEnv({ ...FIXTURE, GENERATOR_MAX_RUNNING_PRODUCTIONS: value })).toThrow(
+        /GENERATOR_MAX_RUNNING_PRODUCTIONS/,
+      );
+    });
   });
 
   it('cita a variável ausente', () => {

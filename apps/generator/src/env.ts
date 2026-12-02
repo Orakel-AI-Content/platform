@@ -49,6 +49,9 @@ const llmRecipeModels = z.string().transform((value, ctx): RecipeModels => {
   return Object.fromEntries(entries);
 });
 
+/** Padrão provisório do teto de produções simultâneas; o definitivo sai de uma rodada real. */
+export const DEFAULT_MAX_RUNNING_PRODUCTIONS = 2;
+
 const EnvObjectSchema = z.object({
   /** Porta do servidor HTTP, só na rede interna. */
   GENERATOR_PORT: z.coerce.number().int().min(1).max(65535).default(3100),
@@ -80,6 +83,17 @@ const EnvObjectSchema = z.object({
   LLM_RECIPE_MODELS: blankAsUndefined(llmRecipeModels.default({})),
   /** Chave do provedor; obrigatória fora de `fixture`. */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
+  /**
+   * Teto de artigos em produção ao mesmo tempo (platform#1070): conta produções `running`, não
+   * etapas; a produção além dele espera a vez (src/productions/admission.ts).
+   */
+  GENERATOR_MAX_RUNNING_PRODUCTIONS: blankAsUndefined(
+    z.coerce
+      .number()
+      .int('Use um número inteiro')
+      .min(1, 'Use 1 ou mais')
+      .default(DEFAULT_MAX_RUNNING_PRODUCTIONS),
+  ),
 });
 
 /**
