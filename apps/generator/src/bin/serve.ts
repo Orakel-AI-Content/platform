@@ -112,6 +112,7 @@ export async function serve(
       baseUrl: parsed.BACKOFFICE_URL,
       token: parsed.GENERATOR_TOKEN,
     }),
+    costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
     maxRunning,
   });
   const admit = async () => {

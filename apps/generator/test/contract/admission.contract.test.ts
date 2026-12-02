@@ -8,6 +8,7 @@ import { createPublishedReader } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { productions } from '../../src/db/schema.ts';
+import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue, QUEUE_SCHEMA } from '../../src/jobs/runner.ts';
 import { fixtureModel } from '../../src/llm/fixture.ts';
@@ -63,6 +64,7 @@ function deps(maxRunning = LIMIT): RunStageDeps {
     log: createExecutionLog(db),
     logger,
     readPublished,
+    costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning,
   };
 }
