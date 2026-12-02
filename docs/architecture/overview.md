@@ -102,26 +102,27 @@ No local, o driver `local` dispensa o GitHub e etiqueta a `site-builder:local` d
 
 ## Mapa das unidades
 
-Estado atual: a raiz, `packages/content-model`, `packages/content-client`, `packages/core`, `packages/elements`, `packages/tokens`, `packages/events`, `packages/build-contract`, `packages/generator-contract`, `apps/blog`, `apps/blog/worker`, `apps/backoffice`, `apps/generator`, `tooling/build-site`, `infra/local/edge-local` e `infra/site` (com o módulo `infra/modules/site`). Cada unidade é gerada com `/scaffold` (modo `unit`) e
+Estado atual: a raiz, `packages/content-model`, `packages/content-client`, `packages/core`, `packages/elements`, `packages/tokens`, `packages/events`, `packages/build-contract`, `packages/generator-contract`, `packages/monitoring`, `apps/blog`, `apps/blog/worker`, `apps/backoffice`, `apps/generator`, `tooling/build-site`, `infra/local/edge-local` e `infra/site` (com o módulo `infra/modules/site`). Cada unidade é gerada com `/scaffold` (modo `unit`) e
 passa a constar do `CLAUDE.md` da raiz e de `units:` em `docs/project-spec.yaml`.
 
-| Caminho                       | Pacote                       | Camada ESLint              | Papel                                                                  |
-| ----------------------------- | ---------------------------- | -------------------------- | ---------------------------------------------------------------------- |
-| `apps/blog`                   | `@orakel/blog`               | app                        | App Astro dos sites, por `SITE_ID` (estático + SSR de visualização)    |
-| `apps/blog/worker`            | `@orakel/blog-worker`        | app                        | Worker de borda `/_e/*`                                                |
-| `apps/backoffice`             | `@orakel/backoffice`         | app                        | UI, Publish API, API de exportação; worker (e agregador), build-runner |
-| `apps/generator`              | `@orakel/generator`          | app                        | Motor de geração: serviço HTTP interno, único que fala com o LLM       |
-| `packages/content-model`      | `@orakel/content-model`      | domain                     | Schemas Zod de conteúdo e configuração                                 |
-| `packages/content-client`     | `@orakel/content-client`     | domain (`/astro`: adapter) | Cliente da API de exportação                                           |
-| `packages/core`               | `@orakel/core`               | domain                     | SEO, sitemap, RSS, robots, `_redirects`, `_headers`                    |
-| `packages/tokens`             | `@orakel/tokens`             | domain                     | Temas → variáveis CSS, contraste AA                                    |
-| `packages/elements`           | `@orakel/elements`           | domain                     | Web Components                                                         |
-| `packages/events`             | `@orakel/events`             | domain                     | Formato versionado dos eventos                                         |
-| `packages/build-contract`     | `@orakel/build-contract`     | domain                     | Contrato do volume `/build` do site-builder                            |
-| `packages/generator-contract` | `@orakel/generator-contract` | domain                     | Contrato HTTP entre o Backoffice e o motor de geração                  |
-| `packages/ui`                 | `@orakel/ui`                 | ui                         | Ilhas React (último recurso)                                           |
-| `adapters/astro`              | `@orakel/astro`              | adapter                    | Integração Astro                                                       |
-| `tooling/build-site`          | `@orakel/build-site`         | app                        | Render e publish; base de `docker/site-builder`                        |
+| Caminho                       | Pacote                       | Camada ESLint              | Papel                                                                          |
+| ----------------------------- | ---------------------------- | -------------------------- | ------------------------------------------------------------------------------ |
+| `apps/blog`                   | `@orakel/blog`               | app                        | App Astro dos sites, por `SITE_ID` (estático + SSR de visualização)            |
+| `apps/blog/worker`            | `@orakel/blog-worker`        | app                        | Worker de borda `/_e/*`                                                        |
+| `apps/backoffice`             | `@orakel/backoffice`         | app                        | UI, Publish API, API de exportação; worker (e agregador), build-runner         |
+| `apps/generator`              | `@orakel/generator`          | app                        | Motor de geração: serviço HTTP interno, único que fala com o LLM               |
+| `packages/content-model`      | `@orakel/content-model`      | domain                     | Schemas Zod de conteúdo e configuração                                         |
+| `packages/content-client`     | `@orakel/content-client`     | domain (`/astro`: adapter) | Cliente da API de exportação                                                   |
+| `packages/core`               | `@orakel/core`               | domain                     | SEO, sitemap, RSS, robots, `_redirects`, `_headers`                            |
+| `packages/tokens`             | `@orakel/tokens`             | domain                     | Temas → variáveis CSS, contraste AA                                            |
+| `packages/elements`           | `@orakel/elements`           | domain                     | Web Components                                                                 |
+| `packages/events`             | `@orakel/events`             | domain                     | Formato versionado dos eventos                                                 |
+| `packages/build-contract`     | `@orakel/build-contract`     | domain                     | Contrato do volume `/build` do site-builder                                    |
+| `packages/generator-contract` | `@orakel/generator-contract` | domain                     | Contrato HTTP entre o Backoffice e o motor de geração                          |
+| `packages/monitoring`         | `@orakel/monitoring`         | domain                     | Sentry (filtro e opções), webhook do Slack e sinal de vida, nos processos Node |
+| `packages/ui`                 | `@orakel/ui`                 | ui                         | Ilhas React (último recurso)                                                   |
+| `adapters/astro`              | `@orakel/astro`              | adapter                    | Integração Astro                                                               |
+| `tooling/build-site`          | `@orakel/build-site`         | app                        | Render e publish; base de `docker/site-builder`                                |
 
 ## Raiz do repositório
 
