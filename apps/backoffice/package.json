@@ -33,6 +33,7 @@
     "@orakel/core": "workspace:*",
     "@orakel/events": "workspace:*",
     "@orakel/generator-contract": "workspace:*",
+    "@orakel/monitoring": "workspace:*",
     "@orakel/tokens": "workspace:*",
     "@sentry/nextjs": "catalog:",
     "@sentry/node": "catalog:",

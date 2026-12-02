@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../db/client.ts';
 import type { ProviderFailure } from '../../lib/cloudflare.ts';
 import type { SentryApi, SentryIssue, SentryResult } from '../../lib/sentry-api.ts';
-import type { SlackWebhook } from '../../lib/slack.ts';
+import type { SlackWebhook } from '@orakel/monitoring/slack';
 import { createNotifyNewIssuesTask, NOTIFY_MARGIN_MS, noticeText } from './notify-new-issues.ts';
 
 // A marca fica em memória; a tabela de verdade está no contrato (alert-mark.contract.test.ts).

@@ -1,7 +1,8 @@
 import type { Task } from 'graphile-worker';
 
+import { slackEscape } from '@orakel/monitoring/slack';
+
 import type { OpenSentryIssue, SentryApi } from '../../lib/sentry-api.ts';
-import { slackEscape } from '../../lib/slack.ts';
 import type { SentryAlerts } from './notify-new-issues.ts';
 
 export const WEEKLY_ISSUES_SUMMARY_TASK = 'weekly-issues-summary';

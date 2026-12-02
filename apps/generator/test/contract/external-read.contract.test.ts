@@ -1,0 +1,159 @@
+import { EXAMPLE_RECIPE_ID, ProduceArticleRequestSchema } from '@orakel/generator-contract';
+import { eq } from 'drizzle-orm';
+import { MockLanguageModelV4 } from 'ai/test';
+import pino from 'pino';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { migrateGenerator } from '../../src/bin/migrate.ts';
+import { createDb, type Db } from '../../src/db/client.ts';
+import { executions, productionSteps } from '../../src/db/schema.ts';
+import { DEFAULT_LLM_MODEL, DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
+import { createExecutionLog } from '../../src/executions.ts';
+import { migrateQueue } from '../../src/jobs/runner.ts';
+import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
+import { singleModel, type ResolvedModel } from '../../src/llm/model.ts';
+import type { Pipeline } from '../../src/pipelines/pipeline.ts';
+import { costUsd, WEB_SEARCH_PRICE_USD } from '../../src/pricing.ts';
+import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
+import { startProduction } from '../../src/productions/start.ts';
+import { exampleRecipe } from '../../src/recipes/example.ts';
+import { buildRecipePrompt } from '../../src/recipes/prompt.ts';
+import { createTempDatabase, type TempDatabase } from './helpers.ts';
+
+// Leitura externa (platform#1090) no Postgres de verdade: a etapa que lê a web pelo
+// `callRecipeWithWeb` do contexto abre e fecha uma linha em generator.executions, ligada à
+// etapa, com o custo das buscas somado ao dos tokens. Pipeline de teste de uma etapa, no lugar
+// do registro (nenhum pipeline real lê a web ainda: workspace#171).
+
+const WEB_PIPELINE_ID = 'leitura-web';
+const webPipeline: Pipeline = {
+  id: WEB_PIPELINE_ID,
+  stages: [
+    {
+      id: 'research',
+      run: async ({ request, callRecipeWithWeb }) => {
+        const prompt = buildRecipePrompt(exampleRecipe, request.profile);
+        return { ...(await callRecipeWithWeb(exampleRecipe, prompt)) };
+      },
+    },
+  ],
+};
+
+vi.mock('../../src/pipelines/registry.ts', () => ({
+  getPipeline: (pipelineId: string) =>
+    pipelineId === WEB_PIPELINE_ID
+      ? { ok: true, pipeline: webPipeline }
+      : { ok: false, pipelineId },
+}));
+
+const logger = pino({ level: 'silent' });
+const OUTPUT = FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID];
+
+let temp: TempDatabase;
+let db: Db;
+beforeEach(async () => {
+  temp = await createTempDatabase();
+  db = createDb(temp.pool);
+  await migrateGenerator(db);
+  await migrateQueue(temp.pool, logger);
+});
+afterEach(async () => {
+  await temp.drop();
+});
+
+const request = ProduceArticleRequestSchema.parse({
+  siteId: 'jardim',
+  pipelineId: WEB_PIPELINE_ID,
+  brief: 'Como podar roseiras no inverno.',
+  attachments: [],
+  profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+});
+
+function deps(model: ResolvedModel): RunStageDeps {
+  return {
+    db,
+    models: singleModel(model),
+    log: createExecutionLog(db),
+    logger,
+    maxAttempts: 3,
+    readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
+    deliverContent: () => Promise.reject(new Error('entrega inesperada')),
+    costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+    maxRunning: 2,
+    enqueue: () => Promise.resolve(),
+  };
+}
+
+async function runWebStage(model: ResolvedModel) {
+  const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+  if (!started.ok) throw new Error('produção não iniciada');
+  const productionId = Number(started.productionId);
+  const outcome = await runStage(deps(model), { productionId, stage: 'research' });
+  const [step] = await db
+    .select()
+    .from(productionSteps)
+    .where(eq(productionSteps.productionId, productionId));
+  const rows = await db.select().from(executions);
+  return { outcome, step, rows };
+}
+
+describe('leitura externa de uma etapa', () => {
+  it('com fixture, responde sem rede e grava a execução ligada à etapa, com custo zero', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+
+    const { outcome, step, rows } = await runWebStage({
+      id: 'fixture',
+      provider: 'fixture',
+      languageModel: fixtureModel(),
+    });
+
+    expect(outcome).toBe('completed_production');
+    expect(step?.result).toEqual(OUTPUT);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ stepId: step?.id, outcome: 'succeeded', costUsd: 0 });
+    expect(rows[0]?.finishedAt).not.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it('soma ao custo dos tokens o das buscas que o provedor informou', async () => {
+    let tools: string[] = [];
+    const languageModel = new MockLanguageModelV4({
+      provider: 'anthropic.messages',
+      modelId: 'claude-haiku-5-5',
+      doGenerate: (options) => {
+        tools = (options.tools ?? []).map((tool) => tool.name);
+        return Promise.resolve({
+          content: [{ type: 'text', text: JSON.stringify(OUTPUT) }],
+          finishReason: { unified: 'stop', raw: undefined },
+          usage: {
+            inputTokens: {
+              total: 5_000,
+              noCache: 5_000,
+              cacheRead: undefined,
+              cacheWrite: undefined,
+            },
+            outputTokens: { total: 300, text: 300, reasoning: undefined },
+          },
+          providerMetadata: {
+            anthropic: { usage: { server_tool_use: { web_search_requests: 4 } } },
+          },
+          response: { modelId: 'claude-haiku-5-5-20261001' },
+          warnings: [],
+        });
+      },
+    });
+
+    const { step, rows } = await runWebStage({
+      id: DEFAULT_LLM_MODEL,
+      provider: 'anthropic',
+      languageModel,
+    });
+
+    expect(tools.sort()).toEqual(['web_fetch', 'web_search']);
+    const tokens = costUsd(DEFAULT_LLM_MODEL, { inputTokens: 5_000, outputTokens: 300 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ stepId: step?.id, outcome: 'succeeded' });
+    expect(rows[0]?.costUsd).toBeCloseTo(tokens! + 4 * WEB_SEARCH_PRICE_USD.anthropic, 9);
+  });
+});

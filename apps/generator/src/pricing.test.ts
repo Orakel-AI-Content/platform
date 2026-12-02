@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LLM_MODEL } from './env.ts';
-import { costUsd, PRICING, type PricingTable } from './pricing.ts';
+import {
+  costUsd,
+  costWithSearchesUsd,
+  PRICING,
+  WEB_SEARCH_PRICE_USD,
+  type PricingTable,
+} from './pricing.ts';
 
 const TABLE: PricingTable = {
   plano: { input: 3, output: 15 },
@@ -49,5 +55,42 @@ describe('PRICING', () => {
     expect(PRICING).toHaveProperty([DEFAULT_LLM_MODEL]);
     expect(PRICING).toHaveProperty(['fixture']);
     expect(costUsd('fixture', { inputTokens: 10, outputTokens: 20 })).toBe(0);
+  });
+});
+
+describe('costWithSearchesUsd', () => {
+  it('soma ao custo dos tokens US$ 10 por 1.000 buscas da Anthropic', () => {
+    const usage = { inputTokens: 2_000_000, outputTokens: 500_000 };
+    expect(costWithSearchesUsd('plano', usage, { provider: 'anthropic', count: 3 }, TABLE)).toBe(
+      13.53,
+    );
+    expect(WEB_SEARCH_PRICE_USD.anthropic).toBe(0.01);
+  });
+
+  it('sem busca, é o custo dos tokens', () => {
+    const usage = { inputTokens: 1_000, outputTokens: 1_000 };
+    expect(costWithSearchesUsd('plano', usage, { provider: 'anthropic', count: 0 }, TABLE)).toBe(
+      costUsd('plano', usage, TABLE),
+    );
+  });
+
+  it('a busca do fixture custa zero', () => {
+    expect(
+      costWithSearchesUsd(
+        'fixture',
+        { inputTokens: 10, outputTokens: 20 },
+        { provider: 'fixture', count: 4 },
+      ),
+    ).toBe(0);
+  });
+
+  it('fica desconhecido (null) quando o custo dos tokens é desconhecido', () => {
+    expect(
+      costWithSearchesUsd(
+        'anthropic:outro',
+        { inputTokens: 1, outputTokens: 1 },
+        { provider: 'anthropic', count: 2 },
+      ),
+    ).toBeNull();
   });
 });

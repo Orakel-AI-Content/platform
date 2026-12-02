@@ -23,7 +23,9 @@ gerais no `CLAUDE.md` da raiz.
   Backoffice); nenhum dos dois aparece em log, erro, resposta ou linha do banco.
 - Acesso ao Backoffice só em `src/backoffice/`, com `BACKOFFICE_URL` e `GENERATOR_TOKEN`; a
   leitura do publicado é pelo `@orakel/content-client/v1`, nunca cliente próprio. A etapa o usa
-  pelo `readPublished` do contexto, já preso ao site do pedido.
+  pelo `readPublished` do contexto, já preso ao site do pedido. A única escrita é a entrega do
+  artigo "em revisão" (`POST /api/internal/v1/contents`, pelo `deliver` do contexto); o motor
+  nunca chama rota de aprovação ou publicação.
 - `process` só no `src/bin/`; o servidor recebe o ambiente já validado e o modelo já resolvido.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
@@ -45,6 +47,10 @@ gerais no `CLAUDE.md` da raiz.
 - Pipeline novo: módulo em `src/pipelines/`, acrescentado a `PIPELINES` no `registry.ts`. A etapa
   só devolve um objeto JSON; a chamada paga dela passa pelo `callRecipe` do contexto (execução
   ligada à etapa). Concluir a etapa e enfileirar a seguinte ficam na mesma transação.
+- Leitura da web só pelo `callRecipeWithWeb` do contexto, com as ferramentas fechadas em
+  `src/llm/search.ts` (buscar e ler, nada mais; ADR 0035 da raiz). Nunca acrescente ferramenta
+  a uma chamada nem passe ferramenta por parâmetro; outro provedor de busca ou outra versão das
+  ferramentas muda a ADR.
 - Teste de contrato só toca banco descartável próprio (`test/contract/helpers.ts`): o CI roda o
   do Backoffice no mesmo Postgres, ao mesmo tempo.
 
@@ -52,4 +58,5 @@ gerais no `CLAUDE.md` da raiz.
 
 - `README.md` – rotas, variáveis, banco e encerramento
 - `docs/decisions/0034-motor-de-geracao-como-servico-proprio.md` (raiz) – por que é assim
+- `docs/decisions/0035-leitura-externa-do-motor-so-busca-e-le.md` (raiz) – leitura da web, preço e limites da busca
 - `packages/generator-contract/README.md` – os schemas

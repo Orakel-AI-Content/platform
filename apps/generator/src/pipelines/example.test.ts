@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
+import { ContentSchema } from '@orakel/content-model/v1';
 import { ProduceArticleRequestSchema } from '@orakel/generator-contract';
 import { describe, expect, it, vi } from 'vitest';
 import { exampleRecipe } from '../recipes/example.ts';
 import { buildRecipePrompt } from '../recipes/prompt.ts';
 import { createPublishedReader } from '../backoffice/published.ts';
-import { examplePipeline } from './example.ts';
+import { exampleArticle, examplePipeline } from './example.ts';
 import { StageError, type StageContext, type StageResult } from './pipeline.ts';
 
 const request = ProduceArticleRequestSchema.parse({
@@ -24,21 +25,25 @@ function stage(id: string) {
 
 function context(overrides: Partial<StageContext> = {}): StageContext {
   return {
+    productionId: 7,
     request,
     previous: {},
     callRecipe: vi.fn(() => Promise.reject(new Error('chamada paga inesperada'))),
+    callRecipeWithWeb: vi.fn(() => Promise.reject(new Error('leitura externa inesperada'))),
     readPublished: vi.fn(() => Promise.reject(new Error('leitura do publicado inesperada'))),
+    deliver: vi.fn(() => Promise.reject(new Error('entrega inesperada'))),
     ...overrides,
   };
 }
 
 describe('pipeline de exemplo', () => {
-  it('roda brief, published, intro e assemble, nessa ordem', () => {
+  it('roda brief, published, intro, assemble e deliver, nessa ordem', () => {
     expect(examplePipeline.stages.map((s) => s.id)).toEqual([
       'brief',
       'published',
       'intro',
       'assemble',
+      'deliver',
     ]);
   });
 
@@ -102,5 +107,48 @@ describe('pipeline de exemplo', () => {
 
   it('assemble falha sem o resultado de uma etapa anterior', async () => {
     await expect(stage('assemble').run(context())).rejects.toThrow(StageError);
+  });
+
+  const assembled: StageResult = { brief: 'Como podar roseiras.', intro: 'Apresentação.' };
+
+  it('deliver entrega o artigo de exemplo e devolve o id do conteúdo, sem chamada paga', async () => {
+    const deliver = vi.fn(() => Promise.resolve({ id: 42 }));
+    const ctx = context({ previous: { assemble: assembled }, deliver });
+
+    expect(await stage('deliver').run(ctx)).toEqual({ contentId: 42 });
+    expect(deliver).toHaveBeenCalledOnce();
+    const [article] = deliver.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(article).toMatchObject({ kind: 'article', slug: 'exemplo-producao-7' });
+    expect(ctx.callRecipe).not.toHaveBeenCalled();
+  });
+
+  it('o artigo de exemplo passa no ContentSchema (com o id que o Backoffice aloca)', () => {
+    const article = exampleArticle(7, assembled, new Date('2026-12-01T12:00:00Z'));
+    const parsed = ContentSchema.safeParse({ ...article, id: 1 });
+    expect(parsed.error?.issues).toBeUndefined();
+    expect(article).toMatchObject({
+      title: 'Como podar roseiras.',
+      authorIds: [],
+      taxonomyIds: [],
+      publishedAt: '2026-12-01T12:00:00.000Z',
+    });
+  });
+
+  it('o título do artigo de exemplo é cortado quando a pauta é longa', () => {
+    const article = exampleArticle(7, { ...assembled, brief: 'a'.repeat(500) }, new Date());
+    expect((article.title as string).length).toBeLessThanOrEqual(120);
+    expect(ContentSchema.safeParse({ ...article, id: 1 }).success).toBe(true);
+  });
+
+  it('deliver falha a etapa quando a entrega falha', async () => {
+    const deliver = vi.fn(() => Promise.reject(new StageError('Entrega recusada (422)')));
+    const ctx = context({ previous: { assemble: assembled }, deliver });
+    await expect(stage('deliver').run(ctx)).rejects.toThrow(StageError);
+  });
+
+  it('deliver falha sem o resultado de assemble, sem entregar', async () => {
+    const ctx = context();
+    await expect(stage('deliver').run(ctx)).rejects.toThrow(StageError);
+    expect(ctx.deliver).not.toHaveBeenCalled();
   });
 });

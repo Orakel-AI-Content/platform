@@ -8,8 +8,8 @@ import { WORKER_CRONTAB, workerTasks } from '../jobs/task-lists.ts';
 import { zoneCheckerFrom } from '../lib/cloudflare.ts';
 import { createS3Client, s3ObjectStore } from '../lib/s3.ts';
 import { sentryApi } from '../lib/sentry-api.ts';
-import { slackWebhook } from '../lib/slack.ts';
-import { reportJobFailures } from '../lib/sentry.ts';
+import { slackWebhook } from '@orakel/monitoring/slack';
+import { reportJobFailures } from '@orakel/monitoring/sentry';
 import { runProcess } from './run-process.ts';
 
 // backoffice-worker: jobs gerais (mídia, publicação agendada, geração) e, pelo cron, agregador da

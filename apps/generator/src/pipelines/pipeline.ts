@@ -2,10 +2,12 @@
 // etapa roda num job da fila do motor e devolve um resultado em JSON, gravado em
 // generator.production_steps; a seguinte recebe o pedido da produção e os resultados das
 // anteriores. A etapa não fala com o banco nem com o LLM direto: a chamada paga passa pelo
-// `callRecipe` do contexto, já registrada em generator.executions e ligada à etapa; a leitura do
-// publicado, pelo `readPublished`, já presa ao site do pedido.
+// `callRecipe` do contexto, já registrada em generator.executions e ligada à etapa; a leitura da
+// web, pelo `callRecipeWithWeb`, só com as ferramentas de buscar e ler; a leitura do publicado, pelo `readPublished`, já presa ao site do pedido; a entrega do artigo, pelo `deliver`,
+// presa ao site e à chave de entrega da produção.
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ProduceArticleRequest } from '@orakel/generator-contract';
+import type { DeliveredContent } from '../backoffice/contents.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 
@@ -13,6 +15,8 @@ import type { Recipe } from '../recipes/recipe.ts';
 export type StageResult = Readonly<Record<string, unknown>>;
 
 export type StageContext = {
+  /** Id da produção: estável entre as tentativas (ex.: para derivar o slug do artigo). */
+  readonly productionId: number;
   /** O pedido da produção, como o Backoffice o mandou (já validado pelo contrato). */
   readonly request: ProduceArticleRequest;
   /** Resultados das etapas anteriores, pelo id da etapa. */
@@ -24,10 +28,27 @@ export type StageContext = {
    */
   readonly callRecipe: <Output>(recipe: Recipe<Output>, prompt: RecipePrompt) => Promise<Output>;
   /**
+   * Leitura externa (platform#1090): a mesma chamada paga, com o modelo podendo buscar e ler
+   * páginas da web — e nada além disso. As ferramentas são as da busca do provedor do modelo
+   * (llm/search.ts), fixas; quem chama não passa ferramenta. O custo das buscas entra na execução.
+   */
+  readonly callRecipeWithWeb: <Output>(
+    recipe: Recipe<Output>,
+    prompt: RecipePrompt,
+  ) => Promise<Output>;
+  /**
    * Snapshot publicado do site do pedido, pela API de exportação do Backoffice (só leitura). A
    * etapa não escolhe o site nem vê a credencial; Backoffice fora do ar vira StageError.
    */
   readonly readPublished: () => Promise<ReadSnapshot>;
+  /**
+   * Entrega o artigo ao Backoffice, que o cria "em revisão" (rota interna de conteúdos), e devolve
+   * o id do conteúdo no site. A etapa não escolhe o site nem a chave de entrega (a da produção,
+   * a mesma em toda tentativa) e não vê a credencial; recusa ou Backoffice fora do ar viram
+   * StageError. A etapa que entrega devolve `{ contentId }`: na última etapa, ele vira o
+   * `contentId` da produção concluída.
+   */
+  readonly deliver: (content: DeliveredContent) => Promise<{ id: number }>;
 };
 
 export type Stage = {

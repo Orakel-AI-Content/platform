@@ -6,23 +6,36 @@
 // Custo pela tabela de preços, com o id configurado do modelo; a linha guarda o modelo que
 // respondeu. Uma tentativa só (maxRetries: 0); a mensagem do provedor e a saída inválida do
 // modelo nunca são repassadas, logadas nem gravadas.
+//
+// Leitura externa (platform#1090): a chamada com `search` leva as ferramentas da busca
+// (llm/search.ts) e nenhuma outra; conjunto que não seja o de buscar e ler é recusado antes de
+// abrir a execução. O custo é o dos tokens mais o das buscas cobradas.
 import type { ErrorCode, RecipeRef } from '@orakel/generator-contract';
-import { APICallError, generateText, NoObjectGeneratedError, Output } from 'ai';
+import { APICallError, generateText, NoObjectGeneratedError, Output, stepCountIs } from 'ai';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
 import type { ExecutionEnd, ExecutionLog, FailureReason, OpenExecution } from '../executions.ts';
 import type { ResolvedModel } from '../llm/model.ts';
-import { costUsd, type TokenUsage } from '../pricing.ts';
+import { assertReadOnlyTools, ToolNotAllowedError, type WebSearch } from '../llm/search.ts';
+import { costUsd, costWithSearchesUsd, type TokenUsage } from '../pricing.ts';
 import type { RecipePrompt } from './prompt.ts';
 
 /** Teto de saída da geração; por receita só quando uma receita precisar. */
 export const RUN_MAX_OUTPUT_TOKENS = 4000;
+
+/**
+ * Passos de uma leitura externa. Na Anthropic as ferramentas rodam no provedor, num passo só; o
+ * teto vale para as executadas aqui (a busca `fixture`), uma por passo, e a resposta final.
+ */
+export const READ_MAX_STEPS = 16;
 
 export type Generated<Output> = {
   ok: true;
   output: Output;
   modelId: string;
   usage: TokenUsage;
+  /** Buscas cobradas; zero sem leitura externa. */
+  searches: number;
 };
 
 /** Falha conhecida da chamada: o erro do contrato, o motivo gravado e o uso informado. */
@@ -32,12 +45,16 @@ type GenerateFailure = {
   message: string;
   reason: FailureReason;
   usage: TokenUsage | null;
+  /** O custo da falha não pode ser conhecido (buscas da leitura externa sem contagem). */
+  costUnknown?: true;
 };
 
 export type GenerateCall<Output> = RecipePrompt & {
   schema: z.ZodType<Output>;
   name: string;
   ref: RecipeRef;
+  /** Leitura externa: as ferramentas de buscar e ler da busca, e nenhuma outra. */
+  search?: WebSearch;
 };
 
 /** Uso informado pelo AI SDK; sem ele, desconhecido (null), nunca zero. */
@@ -51,7 +68,7 @@ function toUsage(
 /** Uma chamada ao LLM com saída estruturada; as falhas conhecidas viram erro do contrato. */
 async function generate<Output>(
   model: ResolvedModel,
-  { system, prompt, schema, name, ref }: GenerateCall<Output>,
+  { system, prompt, schema, name, ref, search }: GenerateCall<Output>,
   timeoutMs: number,
   logger: Logger | undefined,
 ): Promise<Generated<Output> | GenerateFailure> {
@@ -67,6 +84,9 @@ async function generate<Output>(
       maxRetries: 0,
       maxOutputTokens: RUN_MAX_OUTPUT_TOKENS,
       abortSignal: signal,
+      ...(search === undefined
+        ? {}
+        : { tools: search.tools, stopWhen: stepCountIs(READ_MAX_STEPS) }),
     });
   } catch (error) {
     if (signal.aborted) {
@@ -100,8 +120,10 @@ async function generate<Output>(
         code: 'provider_unavailable',
         message: 'O modelo devolveu uma saída fora do formato da receita',
         reason: 'invalid_output',
-        // O modelo respondeu: os tokens foram cobrados mesmo com a saída inválida.
+        // O modelo respondeu: os tokens foram cobrados mesmo com a saída inválida. As buscas da
+        // leitura externa também, mas o erro não as informa: custo desconhecido, não subestimado.
         usage: toUsage(error.usage),
+        ...(search === undefined ? {} : { costUnknown: true as const }),
       };
     }
     throw error;
@@ -112,7 +134,9 @@ async function generate<Output>(
     output: result.output,
     modelId:
       model.provider === 'fixture' ? 'fixture' : `${model.provider}:${result.response.modelId}`,
-    usage: toUsage(result.usage) ?? { inputTokens: 0, outputTokens: 0 },
+    // Total de todos os passos: igual ao do único passo sem leitura externa.
+    usage: toUsage(result.totalUsage) ?? { inputTokens: 0, outputTokens: 0 },
+    searches: search === undefined ? 0 : search.billableSearches(result.steps),
   };
 }
 
@@ -136,6 +160,16 @@ export async function generateLogged<Output>(
   opening: Omit<OpenExecution, 'prompt' | 'model' | 'startedAt'>,
   call: GenerateCall<Output>,
 ): Promise<{ ok: true; runId: string; generated: Generated<Output> } | GenerateLoggedFailure> {
+  if (call.search !== undefined) {
+    try {
+      assertReadOnlyTools(call.search.tools);
+    } catch (error) {
+      if (!(error instanceof ToolNotAllowedError)) throw error;
+      logger?.error({ recipe: call.ref, tools: Object.keys(call.search.tools) }, error.message);
+      return { ok: false, code: 'internal', message: 'A leitura externa só pode buscar e ler' };
+    }
+  }
+
   let runId: string;
   try {
     runId = await log.open({
@@ -156,7 +190,13 @@ export async function generateLogged<Output>(
       logger?.error({ err: error, runId }, 'falha ao fechar o registro da execução');
     }
   };
-  const cost = (usage: TokenUsage | null) => (usage === null ? null : costUsd(model.id, usage));
+  const { search } = call;
+  const cost = (usage: TokenUsage | null, searches = 0) => {
+    if (usage === null) return null;
+    return search === undefined
+      ? costUsd(model.id, usage)
+      : costWithSearchesUsd(model.id, usage, { provider: search.provider, count: searches });
+  };
 
   let generated;
   try {
@@ -177,7 +217,7 @@ export async function generateLogged<Output>(
       reason: generated.reason,
       model: model.id,
       usage: generated.usage,
-      costUsd: cost(generated.usage),
+      costUsd: generated.costUnknown === true ? null : cost(generated.usage),
     });
     return { ok: false, code: generated.code, message: generated.message };
   }
@@ -185,7 +225,7 @@ export async function generateLogged<Output>(
     outcome: 'succeeded',
     model: generated.modelId,
     usage: generated.usage,
-    costUsd: cost(generated.usage),
+    costUsd: cost(generated.usage, generated.searches),
   });
   return { ok: true, runId, generated };
 }
