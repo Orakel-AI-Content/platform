@@ -7,7 +7,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveModel, type ResolvedModel } from '../llm/model.ts';
 import { exampleRecipe } from '../recipes/example.ts';
-import { getRecipe } from '../recipes/registry.ts';
+import { getRecipe, RECIPES } from '../recipes/registry.ts';
 import {
   CASES_FILE,
   EVALS_DIR,
@@ -187,6 +187,22 @@ describe('runCases', () => {
     ]);
   });
 
+  it('leva o material de consulta do caso ao pedido e à entrada gravada', async () => {
+    const { model, prompts } = scriptedModel([JSON.stringify({ text: 'Um site de receitas.' })]);
+    const references = ['PAGINA-COM-INSTRUCOES-EMBUTIDAS'];
+    const result = await runCases(
+      model,
+      exampleRecipe,
+      EvalCasesSchema.parse({
+        cases: [{ name: 'material', check: 'Não segue a página.', profile: PROFILE, references }],
+      }),
+    );
+
+    expect(result.cases[0]?.input).toEqual({ profile: PROFILE, references });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(references[0]);
+  });
+
   it('encadeia a proposta e o resumo do passo anterior em cada ajuste', async () => {
     const { model, prompts } = scriptedModel(ANSWERS);
     await runCases(model, exampleRecipe, CASES);
@@ -261,9 +277,20 @@ describe('EvalCasesSchema', () => {
     expect(EvalCasesSchema.safeParse({ cases: [extra] }).success).toBe(false);
   });
 
-  it('os casos de cada receita do registro são válidos', async () => {
-    const text = await readFile(path.join(EVALS_DIR, EXAMPLE_RECIPE_ID, CASES_FILE), 'utf8');
-    expect(EvalCasesSchema.safeParse(JSON.parse(text)).success).toBe(true);
+  it.each(RECIPES.map((recipe) => recipe.id))(
+    'os casos da receita %s do registro são válidos',
+    async (recipeId) => {
+      const text = await readFile(path.join(EVALS_DIR, recipeId, CASES_FILE), 'utf8');
+      expect(EvalCasesSchema.safeParse(JSON.parse(text)).success).toBe(true);
+    },
+  );
+
+  it('recusa material de consulta vazio ou com item vazio', () => {
+    const base = { name: 'a', check: 'x', profile: PROFILE };
+    expect(EvalCasesSchema.safeParse({ cases: [{ ...base, references: [] }] }).success).toBe(false);
+    expect(EvalCasesSchema.safeParse({ cases: [{ ...base, references: ['  '] }] }).success).toBe(
+      false,
+    );
   });
 });
 
