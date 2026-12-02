@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
-import { executions } from '../../src/db/schema.ts';
+import { executions, productionSteps, productions } from '../../src/db/schema.ts';
 import {
   createExecutionLog,
   ExecutionNotOpenError,
@@ -33,6 +33,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.delete(executions);
+  await db.delete(productionSteps);
+  await db.delete(productions);
 });
 
 const STARTED = new Date('2026-12-01T10:00:00.000Z');
@@ -72,7 +74,20 @@ describe('registro de execuções no Postgres', () => {
 
   it('sem origem, abre sem site nem conteúdo', async () => {
     const id = await log.open({ ...open, source: undefined });
-    expect(await row(id)).toMatchObject({ siteId: null, contentId: null });
+    expect(await row(id)).toMatchObject({ siteId: null, contentId: null, stepId: null });
+  });
+
+  it('abre ligada à etapa de produção que a paga', async () => {
+    const [production] = await db
+      .insert(productions)
+      .values({ siteId: 'exemplo-a', pipeline: 'example', request: {}, state: 'running' })
+      .returning({ id: productions.id });
+    const [step] = await db
+      .insert(productionSteps)
+      .values({ productionId: Number(production?.id), step: 'intro' })
+      .returning({ id: productionSteps.id });
+    const id = await log.open({ ...open, stepId: step?.id });
+    expect(await row(id)).toMatchObject({ stepId: step?.id });
   });
 
   it('fecha com sucesso: modelo que respondeu, tokens, custo e duração', async () => {
