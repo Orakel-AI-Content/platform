@@ -69,5 +69,6 @@ Preço e limites conferidos na documentação da Anthropic em 2026-12-01
   provedor indisponível (HTTP 400), e a etapa tenta de novo até o limite de tentativas.
 - Trocar para as versões de 2026, ou acrescentar outro provedor de busca, pede nova revisão
   desta ADR. Preço novo entra por PR em `src/pricing.ts`.
-- O tratamento do conteúdo lido como material de consulta, e não como instrução, é da Task
-  seguinte (platform#1094). A lista de sites permitidos ou bloqueados está fora desta decisão.
+- O conteúdo lido entra no pedido seguinte só como material de consulta, nunca como instrução:
+  bloco rotulado próprio no `prompt`, com a regra junto e o conteúdo sem como fechar o bloco
+  (platform#1094; `apps/generator/README.md`, "Receitas"). A lista de sites permitidos ou bloqueados está fora desta decisão.

@@ -6,7 +6,12 @@
 // estruturada (executar receita): a rota nomeia a saída com o id da receita, e o fixture
 // devolve a saída fixa dela em FIXTURE_RECIPE_OUTPUTS, já no formato da receita. No ajuste por
 // comentário, o nome leva o sufixo do ajuste, e a resposta é a mesma saída com um resumo fixo.
-import { EXAMPLE_RECIPE_ID, type ExampleRecipeOutput } from '@orakel/generator-contract';
+import {
+  EXAMPLE_RECIPE_ID,
+  REFERENCE_TEST_RECIPE_ID,
+  type ExampleRecipeOutput,
+  type ReferenceTestRecipeOutput,
+} from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
 import { ADJUST_OUTPUT_SUFFIX, type AdjustOutput } from '../recipes/recipe.ts';
 
@@ -24,6 +29,9 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
   [EXAMPLE_RECIPE_ID]: {
     text: 'Texto de teste do modo fixture: um site de exemplo para quem chega pela primeira vez.',
   } satisfies ExampleRecipeOutput,
+  [REFERENCE_TEST_RECIPE_ID]: {
+    text: 'Texto de teste do modo fixture: um site apresentado com material de consulta.',
+  } satisfies ReferenceTestRecipeOutput,
 };
 
 /** Resumo fixo que o fixture devolve em todo ajuste. */

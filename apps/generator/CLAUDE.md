@@ -51,6 +51,10 @@ gerais no `CLAUDE.md` da raiz.
   `src/llm/search.ts` (buscar e ler, nada mais; ADR 0035 da raiz). Nunca acrescente ferramenta
   a uma chamada nem passe ferramenta por parâmetro; outro provedor de busca ou outra versão das
   ferramentas muda a ADR.
+- Conteúdo de fora (página lida na web, anexo) só entra no pedido ao LLM como material de
+  consulta, pelo parâmetro `references` do `buildRecipePrompt`: nunca no `system`, nunca como
+  instrução extra, nunca concatenado à mão. Não mude o bloco nem a regra dele sem rodar
+  `pnpm eval reference-test`.
 - Teste de contrato só toca banco descartável próprio (`test/contract/helpers.ts`): o CI roda o
   do Backoffice no mesmo Postgres, ao mesmo tempo.
 

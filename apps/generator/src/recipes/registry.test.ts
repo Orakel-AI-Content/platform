@@ -1,6 +1,12 @@
-import { EXAMPLE_RECIPE_ID, ExampleRecipeOutputSchema } from '@orakel/generator-contract';
+import {
+  EXAMPLE_RECIPE_ID,
+  ExampleRecipeOutputSchema,
+  REFERENCE_TEST_RECIPE_ID,
+  ReferenceTestRecipeOutputSchema,
+} from '@orakel/generator-contract';
 import { describe, expect, it } from 'vitest';
 import { exampleRecipe } from './example.ts';
+import { referenceTestRecipe } from './reference-test.ts';
 import { RECIPES, getRecipe } from './registry.ts';
 
 describe('receita de exemplo', () => {
@@ -10,6 +16,20 @@ describe('receita de exemplo', () => {
     expect(exampleRecipe.requiredSections.length).toBeGreaterThan(0);
     expect(exampleRecipe.outputSchema).toBe(ExampleRecipeOutputSchema);
     expect(exampleRecipe.instructions.trim()).not.toBe('');
+  });
+});
+
+describe('receita de teste do material de consulta', () => {
+  it('declara id, versão, as seções da receita de exemplo e o schema de saída do contrato', () => {
+    expect(referenceTestRecipe.id).toBe(REFERENCE_TEST_RECIPE_ID);
+    expect(referenceTestRecipe.version).toBe(1);
+    expect(referenceTestRecipe.requiredSections).toEqual(['theme_audience', 'editorial_style']);
+    expect(referenceTestRecipe.outputSchema).toBe(ReferenceTestRecipeOutputSchema);
+    expect(referenceTestRecipe.instructions).toContain('material de consulta');
+  });
+
+  it('está no registro', () => {
+    expect(getRecipe(REFERENCE_TEST_RECIPE_ID)).toEqual({ ok: true, recipe: referenceTestRecipe });
   });
 });
 

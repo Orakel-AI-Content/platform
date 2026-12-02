@@ -19,6 +19,8 @@ import {
   COMMENT_MAX_LENGTH,
   EXTRA_INSTRUCTIONS_MAX_LENGTH,
   ProfileSchema,
+  REFERENCE_MAX_LENGTH,
+  REFERENCES_MAX_COUNT,
   type Profile,
   type ProfileSectionId,
   type RecipeRef,
@@ -49,6 +51,12 @@ export const EvalCaseSchema = z.strictObject({
   check: z.string().trim().min(1),
   profile: ProfileSchema,
   extraInstructions: z.string().trim().min(1).max(EXTRA_INSTRUCTIONS_MAX_LENGTH).optional(),
+  /** Material de consulta (página lida, anexo), como no pedido de executar receita. */
+  references: z
+    .array(z.string().trim().min(1).max(REFERENCE_MAX_LENGTH))
+    .min(1)
+    .max(REFERENCES_MAX_COUNT)
+    .optional(),
   /** Comentários de ajuste, aplicados em ordem sobre a proposta anterior. */
   adjustments: z.array(z.string().trim().min(1).max(COMMENT_MAX_LENGTH)).default([]),
 });
@@ -83,7 +91,7 @@ export type EvalStep =
 export type EvalCaseResult = {
   name: string;
   check: string;
-  input: { profile: Profile; extraInstructions?: string };
+  input: { profile: Profile; extraInstructions?: string; references?: string[] };
   steps: EvalStep[];
 };
 
@@ -158,10 +166,11 @@ export async function runCases(
   const options = timeoutMs === undefined ? {} : { timeoutMs };
   const results: EvalCaseResult[] = [];
   for (const evalCase of cases) {
-    const input =
-      evalCase.extraInstructions === undefined
-        ? { profile: evalCase.profile }
-        : { profile: evalCase.profile, extraInstructions: evalCase.extraInstructions };
+    const input: EvalCaseResult['input'] = { profile: evalCase.profile };
+    if (evalCase.extraInstructions !== undefined) {
+      input.extraInstructions = evalCase.extraInstructions;
+    }
+    if (evalCase.references !== undefined) input.references = evalCase.references;
     const base = { recipeId: recipe.id, ...input };
     let previous = await runRecipe(
       models,
