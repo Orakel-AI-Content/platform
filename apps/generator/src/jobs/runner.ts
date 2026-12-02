@@ -5,6 +5,10 @@
 // O run() do Graphile conecta (e migra a fila) ao começar. Para o boot não depender do Postgres,
 // startQueueRunner tenta em segundo plano e, se falhar ou o runner cair, tenta de novo depois de
 // `retryMs`, até stop(). Os sinais são do serve.ts (noHandleSignals).
+//
+// `beforeFirstRun` (a recuperação depois de queda, platform#1068) roda antes do primeiro run() e
+// é tentado de novo com ele enquanto falhar; depois de dar certo, não roda mais neste processo: um
+// runner que cai e volta no mesmo processo não deixou trava de processo morto.
 import {
   Logger as GraphileLogger,
   run,
@@ -42,12 +46,18 @@ export interface QueueRunnerOptions {
   taskList: TaskList;
   logger: Logger;
   retryMs?: number;
+  /** Roda uma vez, antes do primeiro run(); se falhar, é tentado de novo junto com ele. */
+  beforeFirstRun?: () => Promise<void>;
+  /** Cron embutido do Graphile (formato crontab + nome da task). */
+  crontab?: string;
   /** Só para os testes; em produção, o run() do Graphile. */
   run?: typeof run;
 }
 
 export function startQueueRunner(options: QueueRunnerOptions): QueueRunner {
   const { pool, taskList, logger, retryMs = RETRY_MS, run: start = run } = options;
+  const { beforeFirstRun, crontab } = options;
+  let prepared = beforeFirstRun === undefined;
   let stopped = false;
   let runner: Runner | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -62,12 +72,18 @@ export function startQueueRunner(options: QueueRunnerOptions): QueueRunner {
   const loop = async () => {
     while (!stopped) {
       try {
+        if (!prepared) {
+          await beforeFirstRun?.();
+          prepared = true;
+          if (stopped) return;
+        }
         runner = await start({
           pgPool: pool,
           schema: QUEUE_SCHEMA,
           taskList,
           concurrency: QUEUE_CONCURRENCY,
           noHandleSignals: true,
+          ...(crontab !== undefined && { crontab }),
           logger: graphileLogger(logger),
         });
         if (stopped) {
