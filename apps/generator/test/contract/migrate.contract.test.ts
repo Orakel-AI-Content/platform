@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 describe('comando de migração do motor (src/bin/migrate.ts)', () => {
-  it('num Postgres vazio, cria o schema generator com a tabela de execuções e o controle', async () => {
+  it('num Postgres vazio, cria o schema generator com as tabelas do motor e o controle', async () => {
     const run = await runMigrateCommand(db.url);
     expect(run.code, run.output).toBe(0);
 
@@ -28,7 +28,12 @@ describe('comando de migração do motor (src/bin/migrate.ts)', () => {
       `select table_name from information_schema.tables where table_schema = 'generator'
         order by table_name`,
     );
-    expect(rows.map((r) => r.table_name)).toEqual(['__drizzle_migrations', 'executions']);
+    expect(rows.map((r) => r.table_name)).toEqual([
+      '__drizzle_migrations',
+      'executions',
+      'production_steps',
+      'productions',
+    ]);
     expect(await migrationRows(db.pool, 'generator')).toHaveLength(generatorMigrationCount());
     expect(await describeSchema(db.pool, 'public')).toEqual([]);
   });
