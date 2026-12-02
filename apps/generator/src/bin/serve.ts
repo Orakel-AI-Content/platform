@@ -97,7 +97,13 @@ export async function serve(
     },
     'motor no ar',
   );
-  const taskList = generatorTasks({ logger, db, models, log: createExecutionLog(db) });
+  const taskList = generatorTasks({
+    logger,
+    db,
+    models,
+    log: createExecutionLog(db),
+    costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
+  });
   const queue = startQueueRunner({ pool, taskList, logger });
   stopQueue = () => queue.stop();
   await closed;
