@@ -37,7 +37,11 @@ beforeAll(async () => {
   await migrateGenerator(db);
   await migrateQueue(temp.pool, logger);
   server = createGeneratorServer(
-    { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+    {
+      GENERATOR_VERSION: '1.2.3',
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+    },
     singleModel(resolveModel('fixture')),
     db,
   );

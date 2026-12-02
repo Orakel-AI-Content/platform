@@ -179,7 +179,11 @@ describe('executar receita com o registro no Postgres', () => {
         }),
       );
     const server = createGeneratorServer(
-      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+      },
       singleModel({
         id: 'anthropic:claude-haiku-5-5',
         provider: 'anthropic',

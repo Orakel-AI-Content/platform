@@ -60,7 +60,7 @@ export function matchProductionRoute(
 export async function produceArticle(
   db: Db,
   body: unknown,
-  options: { enqueue?: EnqueueStage } = {},
+  options: { maxRunning: number; enqueue?: EnqueueStage },
 ): Promise<QueryResult<ProduceArticleResponse>> {
   const parsed = ProduceArticleRequestSchema.safeParse(body);
   if (!parsed.success) {

@@ -47,7 +47,11 @@ const executions = memoryExecutionLog();
 
 beforeAll(async () => {
   server = createGeneratorServer(
-    { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+    {
+      GENERATOR_VERSION: '1.2.3',
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+    },
     singleModel(resolveModel('fixture')),
     db,
     undefined,
@@ -443,7 +447,11 @@ describe('POST /v1/run-recipe e o registro da execução', () => {
       languageModel: new MockLanguageModelV4({ modelId: 'claude-haiku-5-5', doGenerate }),
     };
     const srv = createGeneratorServer(
-      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+      },
       singleModel(model),
       db,
       undefined,
@@ -537,7 +545,11 @@ describe('modelo por receita', () => {
   beforeAll(async () => {
     const fixture = resolveModel('fixture');
     mixed = createGeneratorServer(
-      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+      },
       {
         default: fixture,
         forRecipe: (recipeId) => (recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture),
@@ -591,7 +603,11 @@ describe('POST /v1/test-call com o provedor sem responder', () => {
         }),
     });
     const slow = createGeneratorServer(
-      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+      },
       singleModel({
         id: 'anthropic:claude-haiku-5-5',
         provider: 'anthropic',

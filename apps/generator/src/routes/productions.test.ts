@@ -45,18 +45,22 @@ describe('produceArticle', () => {
   };
 
   it('pedido fora do contrato é bad_request, antes do banco', async () => {
-    expect(await produceArticle(untouchable, { ...valid, brief: '' })).toMatchObject({
+    expect(
+      await produceArticle(untouchable, { ...valid, brief: '' }, { maxRunning: 2 }),
+    ).toMatchObject({
       ok: false,
       code: 'bad_request',
     });
-    expect(await produceArticle(untouchable, null)).toMatchObject({
+    expect(await produceArticle(untouchable, null, { maxRunning: 2 })).toMatchObject({
       ok: false,
       code: 'bad_request',
     });
   });
 
   it('pipeline desconhecido é bad_request, antes do banco', async () => {
-    expect(await produceArticle(untouchable, { ...valid, pipelineId: 'nao-existe' })).toEqual({
+    expect(
+      await produceArticle(untouchable, { ...valid, pipelineId: 'nao-existe' }, { maxRunning: 2 }),
+    ).toEqual({
       ok: false,
       code: 'bad_request',
       message: 'Pipeline desconhecido: nao-existe',
