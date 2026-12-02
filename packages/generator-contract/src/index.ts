@@ -10,6 +10,9 @@
 //                    falha               RunRecipeErrorResponseSchema
 //   execuções        motor → Backoffice  RunSchema (uma), ContentRunsSchema (de um conteúdo)
 //   custo            motor → Backoffice  SiteCostSchema (total de um site num período)
+//   produzir artigo  Backoffice → motor  ProduceArticleRequestSchema
+//                    motor → Backoffice  ProduceArticleResponseSchema (id da produção)
+//   andamento        motor → Backoffice  ProductionProgressSchema
 //   qualquer falha   motor → Backoffice  ErrorResponseSchema
 import { z } from 'zod';
 
@@ -258,3 +261,84 @@ export const SiteCostSchema = z
   .refine(unknownWithinTotal, UNKNOWN_ABOVE_TOTAL)
   .refine((value) => value.from <= value.to, 'período com início depois do fim');
 export type SiteCost = z.infer<typeof SiteCostSchema>;
+
+// Produzir artigo: o Backoffice pede, o motor produz em etapas (uma fila por produção) e
+// responde na hora com o id; o andamento é consultado depois. Os estados e os motivos de
+// parada já cobrem a espera por vaga, as tentativas, o teto de custo e o prazo sem progresso.
+
+/** Tetos da pauta e dos anexos, no formato mínimo do pipeline de exemplo. */
+export const BRIEF_MAX_LENGTH = 4000;
+export const ATTACHMENT_MAX_LENGTH = 20_000;
+export const ATTACHMENTS_MAX_COUNT = 10;
+
+/** Id do pipeline (lista ordenada de etapas) registrado no motor. */
+export const PipelineIdSchema = z.string().min(1).max(100);
+/** Id de uma etapa dentro do pipeline; por nome, não por posição, para o pipeline poder crescer. */
+export const StageIdSchema = z.string().min(1).max(100);
+/** Id opaco da produção registrada pelo motor; o Backoffice só o guarda e o devolve. */
+export const ProductionIdSchema = RunIdSchema;
+
+export const ProduceArticleRequestSchema = z.object({
+  siteId: RunSourceSchema.shape.siteId,
+  pipelineId: PipelineIdSchema,
+  /** Pauta do artigo, como texto; estruturá-la depois é mudança aditiva. */
+  brief: z.string().trim().min(1).max(BRIEF_MAX_LENGTH),
+  /** Anexos da pauta, como textos. */
+  attachments: z
+    .array(z.string().trim().min(1).max(ATTACHMENT_MAX_LENGTH))
+    .max(ATTACHMENTS_MAX_COUNT)
+    .optional(),
+  ...inputFields,
+});
+export type ProduceArticleRequest = z.infer<typeof ProduceArticleRequestSchema>;
+
+export const ProduceArticleResponseSchema = z.object({
+  productionId: ProductionIdSchema,
+});
+export type ProduceArticleResponse = z.infer<typeof ProduceArticleResponseSchema>;
+
+/** Em espera por vaga, em produção, concluída ou parada. */
+export const PRODUCTION_STATUSES = ['queued', 'running', 'completed', 'stopped'] as const;
+export type ProductionStatus = (typeof PRODUCTION_STATUSES)[number];
+
+/** Por que a produção parou: tentativas da etapa esgotadas, teto de custo ou prazo sem progresso. */
+export const PRODUCTION_STOP_REASONS = ['attempts_exhausted', 'cost_ceiling', 'stalled'] as const;
+export const ProductionStopReasonSchema = z.enum(PRODUCTION_STOP_REASONS);
+export type ProductionStopReason = z.infer<typeof ProductionStopReasonSchema>;
+
+const progressFields = {
+  productionId: ProductionIdSchema,
+  siteId: RunSourceSchema.shape.siteId,
+  pipelineId: PipelineIdSchema,
+  /** Etapas concluídas, na ordem em que terminaram. */
+  completedStages: z.array(StageIdSchema),
+  /** Conteúdo entregue ao Backoffice (id por site); nulo enquanto não houve entrega. */
+  contentId: z.number().int().positive().nullable(),
+};
+
+/**
+ * Andamento de uma produção. Só a produção em curso tem etapa atual; só a parada tem motivo e
+ * a etapa em que parou, e as duas são obrigatórias nela.
+ */
+export const ProductionProgressSchema = z
+  .discriminatedUnion('status', [
+    z.object({ status: z.literal('queued'), ...progressFields, currentStage: z.null() }),
+    z.object({ status: z.literal('running'), ...progressFields, currentStage: StageIdSchema }),
+    z.object({ status: z.literal('completed'), ...progressFields, currentStage: z.null() }),
+    z.object({
+      status: z.literal('stopped'),
+      ...progressFields,
+      currentStage: z.null(),
+      stopReason: ProductionStopReasonSchema,
+      stoppedAtStage: StageIdSchema,
+    }),
+  ])
+  .refine(
+    (value) => new Set(value.completedStages).size === value.completedStages.length,
+    'etapa concluída repetida',
+  )
+  .refine((value) => {
+    const pending = value.status === 'stopped' ? value.stoppedAtStage : value.currentStage;
+    return pending === null || !value.completedStages.includes(pending);
+  }, 'etapa em curso ou da parada já está entre as concluídas');
+export type ProductionProgress = z.infer<typeof ProductionProgressSchema>;

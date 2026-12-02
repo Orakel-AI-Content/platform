@@ -25,6 +25,7 @@ const row = {
   failureReason: null,
   startedAt: new Date('2026-12-01T10:00:00Z'),
   finishedAt: new Date('2026-12-01T10:00:01.2Z'),
+  stepId: null,
 } satisfies typeof executions.$inferSelect;
 
 describe('toRun', () => {

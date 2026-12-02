@@ -28,7 +28,12 @@ describe('comando de migração do motor (src/bin/migrate.ts)', () => {
       `select table_name from information_schema.tables where table_schema = 'generator'
         order by table_name`,
     );
-    expect(rows.map((r) => r.table_name)).toEqual(['__drizzle_migrations', 'executions']);
+    expect(rows.map((r) => r.table_name)).toEqual([
+      '__drizzle_migrations',
+      'executions',
+      'production_steps',
+      'productions',
+    ]);
     expect(await migrationRows(db.pool, 'generator')).toHaveLength(generatorMigrationCount());
     expect(await describeSchema(db.pool, 'public')).toEqual([]);
     // A fila do motor tem as tabelas do Graphile; o `graphile_worker` do Backoffice não nasce.

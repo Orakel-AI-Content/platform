@@ -2,7 +2,7 @@
   "name": "@orakel/generator-contract",
   "version": "0.0.0",
   "private": true,
-  "description": "Contrato HTTP entre o Backoffice e o motor de geração (apps/generator): saúde, chamada de teste, executar receita e erro",
+  "description": "Contrato HTTP entre o Backoffice e o motor de geração (apps/generator): saúde, chamada de teste, executar receita, execuções e custo, produzir artigo e andamento, e erro",
   "type": "module",
   "sideEffects": false,
   "exports": {
