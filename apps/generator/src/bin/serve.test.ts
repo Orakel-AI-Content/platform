@@ -62,6 +62,24 @@ describe('node src/bin/serve.ts', () => {
     expect(motor.output()).toContain('motor encerrado');
   });
 
+  it('com o Postgres fora do ar, sobe, responde a saúde e a fila espera em segundo plano', async () => {
+    const port = await freePort();
+    const motor = start({
+      GENERATOR_PORT: String(port),
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      DATABASE_URL,
+      LLM_MODEL: 'fixture',
+    });
+    await motor.ready();
+    expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
+    await expect.poll(() => motor.output()).toContain('fila do motor indisponível');
+
+    motor.child.kill('SIGTERM');
+    expect(await motor.exited).toBe(0);
+    expect(motor.output()).toContain('motor encerrado');
+    expect(motor.output()).not.toContain('senha-do-banco');
+  });
+
   it('sem variável obrigatória, sai com código diferente de zero citando o nome, nunca o valor', async () => {
     const motor = start({ GENERATOR_SERVICE_TOKEN: 'valor-curto-secreto' });
     expect(await motor.exited).not.toBe(0);
@@ -150,7 +168,7 @@ describe('closeOnSignal', () => {
     const { port } = server.address() as AddressInfo;
 
     const signals = new EventEmitter();
-    const closed = closeOnSignal(server, silent, signals);
+    const closed = closeOnSignal(server, silent, { signals });
     const response = fetch(`http://127.0.0.1:${port}/lento`).then((res) => res.text());
     await inFlight;
     signals.emit('SIGTERM');
@@ -158,5 +176,26 @@ describe('closeOnSignal', () => {
     expect(await response).toBe('pronto');
     await closed;
     expect(server.listening).toBe(false);
+  });
+
+  it('no SIGTERM, para a fila antes de fechar o servidor', async () => {
+    const server: Server = createServer((_, res) => res.end());
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const order: string[] = [];
+    server.on('close', () => order.push('servidor'));
+
+    const signals = new EventEmitter();
+    const closed = closeOnSignal(server, silent, {
+      signals,
+      beforeClose: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(server.listening).toBe(true);
+        order.push('fila');
+      },
+    });
+    signals.emit('SIGTERM');
+
+    await closed;
+    expect(order).toEqual(['fila', 'servidor']);
   });
 });

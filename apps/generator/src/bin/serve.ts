@@ -1,16 +1,21 @@
 // Entrypoint do motor: node src/bin/serve.ts. Única borda com process: valida o ambiente,
-// sobe o servidor e encerra limpo no SIGTERM/SIGINT (o docker stop manda SIGTERM).
+// sobe o servidor e a fila e encerra limpo no SIGTERM/SIGINT (o docker stop manda SIGTERM).
 //
 // Ambiente inválido (inclusive LLM_API_KEY ausente fora de fixture, ou DATABASE_URL ausente):
 // sai com 1 e uma linha no log que cita a variável, nunca o valor. O pool do banco abre aqui e
-// só conecta na primeira consulta (o boot não espera o Postgres); serve as consultas e o registro
-// de execuções, e as migrações rodam antes, no generator-migrate. Os modelos do LLM (o padrão e o de cada receita) são resolvidos aqui, uma vez.
-// Encerramento: server.close() para de aceitar conexões e espera as respostas em andamento;
-// depois o pool fecha.
+// só conecta na primeira consulta (o boot não espera o Postgres); serve as consultas, o registro
+// de execuções e a fila, e as migrações rodam antes, no generator-migrate. Os modelos do LLM (o
+// padrão e o de cada receita) são resolvidos aqui, uma vez.
+// Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
+// novo em segundo plano enquanto o Postgres estiver fora.
+// Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
+// conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';
 import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
+import { startQueueRunner } from '../jobs/runner.ts';
+import { generatorTasks } from '../jobs/task-list.ts';
 import { resolveModels } from '../llm/model.ts';
 import { createGeneratorServer } from '../server.ts';
 
@@ -27,15 +32,31 @@ export function createLogger(): Logger {
   });
 }
 
-/** Resolve quando o primeiro SIGTERM/SIGINT chega e o servidor termina as respostas em curso. */
-export function closeOnSignal(server: Server, logger: Logger, signals: SignalSource = process) {
+interface CloseOptions {
+  signals?: SignalSource;
+  /** Roda antes de fechar o servidor: parar a fila. */
+  beforeClose?: () => Promise<void>;
+}
+
+/**
+ * Resolve quando o primeiro SIGTERM/SIGINT chega, o `beforeClose` termina e o servidor termina as
+ * respostas em curso.
+ */
+export function closeOnSignal(
+  server: Server,
+  logger: Logger,
+  { signals = process, beforeClose }: CloseOptions = {},
+) {
   return new Promise<void>((resolve, reject) => {
     let closing = false;
     const close = (signal: NodeJS.Signals) => {
       if (closing) return;
       closing = true;
       logger.info({ signal }, 'encerrando o motor');
-      server.close((error) => (error === undefined ? resolve() : reject(error)));
+      void (beforeClose?.() ?? Promise.resolve()).then(
+        () => server.close((error) => (error === undefined ? resolve() : reject(error))),
+        reject,
+      );
     };
     signals.once('SIGTERM', () => close('SIGTERM'));
     signals.once('SIGINT', () => close('SIGINT'));
@@ -57,7 +78,9 @@ export async function serve(
   const models = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, parsed.LLM_API_KEY);
   const pool = createPool(parsed.DATABASE_URL, logger);
   const server = createGeneratorServer(parsed, models, createDb(pool), logger);
-  const closed = closeOnSignal(server, logger);
+  // Sinal antes de a fila subir: não há o que parar.
+  let stopQueue = (): Promise<void> => Promise.resolve();
+  const closed = closeOnSignal(server, logger, { beforeClose: () => stopQueue() });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(parsed.GENERATOR_PORT, resolve);
@@ -71,6 +94,8 @@ export async function serve(
     },
     'motor no ar',
   );
+  const queue = startQueueRunner({ pool, taskList: generatorTasks({ logger }), logger });
+  stopQueue = () => queue.stop();
   await closed;
   await pool.end();
   logger.info('motor encerrado');
