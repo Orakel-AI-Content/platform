@@ -11,6 +11,11 @@ const ENTRY = new URL('./serve.ts', import.meta.url).pathname;
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
 // O pool só conecta na primeira consulta, e estes testes não consultam: a URL só precisa ser válida.
 const DATABASE_URL = 'postgres://orakel:senha-do-banco@127.0.0.1:1/orakel';
+// Backoffice da leitura do publicado: o boot não o chama, só valida o endereço e o token.
+const BACKOFFICE = {
+  BACKOFFICE_URL: 'http://127.0.0.1:1',
+  GENERATOR_TOKEN: 'token-do-motor-para-o-backoffice-0001',
+};
 const silent = pino({ level: 'silent' });
 
 async function freePort(): Promise<number> {
@@ -48,6 +53,7 @@ describe('node src/bin/serve.ts', () => {
       GENERATOR_PORT: String(port),
       GENERATOR_VERSION: '9.9.9',
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      ...BACKOFFICE,
       DATABASE_URL,
       LLM_MODEL: 'fixture',
     });
@@ -67,6 +73,7 @@ describe('node src/bin/serve.ts', () => {
     const motor = start({
       GENERATOR_PORT: String(port),
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      ...BACKOFFICE,
       DATABASE_URL,
       LLM_MODEL: 'fixture',
     });
@@ -92,15 +99,33 @@ describe('node src/bin/serve.ts', () => {
   });
 
   it('sem DATABASE_URL não sobe e cita o nome', async () => {
-    const motor = start({ GENERATOR_SERVICE_TOKEN: TOKEN, LLM_MODEL: 'fixture' });
+    const motor = start({ GENERATOR_SERVICE_TOKEN: TOKEN, ...BACKOFFICE, LLM_MODEL: 'fixture' });
     expect(await motor.exited).not.toBe(0);
     expect(motor.output()).toContain('DATABASE_URL');
+  });
+
+  it('sem a URL ou o token do Backoffice não sobe e cita o nome, nunca o valor', async () => {
+    const base = { GENERATOR_SERVICE_TOKEN: TOKEN, DATABASE_URL, LLM_MODEL: 'fixture' };
+    const semUrl = start({ ...base, GENERATOR_TOKEN: BACKOFFICE.GENERATOR_TOKEN });
+    expect(await semUrl.exited).not.toBe(0);
+    expect(semUrl.output()).toContain('BACKOFFICE_URL');
+    expect(semUrl.output()).not.toContain(BACKOFFICE.GENERATOR_TOKEN);
+
+    const tokenCurto = start({
+      ...base,
+      BACKOFFICE_URL: BACKOFFICE.BACKOFFICE_URL,
+      GENERATOR_TOKEN: 'curto-secreto',
+    });
+    expect(await tokenCurto.exited).not.toBe(0);
+    expect(tokenCurto.output()).toContain('GENERATOR_TOKEN');
+    expect(tokenCurto.output()).not.toContain('curto-secreto');
   });
 
   it('loga o modelo padrão e o de cada receita ao subir', async () => {
     const motor = start({
       GENERATOR_PORT: String(await freePort()),
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      ...BACKOFFICE,
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: JSON.stringify({ example: 'fixture' }),
@@ -121,6 +146,7 @@ describe('node src/bin/serve.ts', () => {
   it('com LLM_RECIPE_MODELS inválida, não sobe e cita o nome, nunca o valor', async () => {
     const motor = start({
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      ...BACKOFFICE,
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: JSON.stringify({ 'receita-sigilosa': 'fixture' }),
@@ -134,6 +160,7 @@ describe('node src/bin/serve.ts', () => {
   it('com LLM_MODEL=fixture e uma receita na Anthropic, sem LLM_API_KEY não sobe', async () => {
     const motor = start({
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      ...BACKOFFICE,
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: JSON.stringify({ example: 'anthropic:claude-haiku-5-5' }),

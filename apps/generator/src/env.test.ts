@@ -3,7 +3,15 @@ import { EnvError, parseEnv } from './env.ts';
 
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
 const DATABASE_URL = 'postgres://orakel:senha-do-banco@postgres:5432/orakel';
-const FIXTURE = { GENERATOR_SERVICE_TOKEN: TOKEN, DATABASE_URL, LLM_MODEL: 'fixture' };
+const BACKOFFICE_URL = 'http://backoffice-web:3000';
+const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
+const FIXTURE = {
+  GENERATOR_SERVICE_TOKEN: TOKEN,
+  BACKOFFICE_URL,
+  GENERATOR_TOKEN,
+  DATABASE_URL,
+  LLM_MODEL: 'fixture',
+};
 
 describe('parseEnv', () => {
   it('aplica os padrões de porta e versão', () => {
@@ -11,6 +19,8 @@ describe('parseEnv', () => {
       GENERATOR_PORT: 3100,
       GENERATOR_VERSION: 'local',
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      BACKOFFICE_URL,
+      GENERATOR_TOKEN,
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
@@ -25,6 +35,24 @@ describe('parseEnv', () => {
   it('cita a variável ausente', () => {
     expect(() => parseEnv({})).toThrow(EnvError);
     expect(() => parseEnv({})).toThrow(/GENERATOR_SERVICE_TOKEN/);
+  });
+
+  describe('Backoffice', () => {
+    it.each(['BACKOFFICE_URL', 'GENERATOR_TOKEN'])(
+      '%s ausente ou vazia, barra citando o nome',
+      (name) => {
+        expect(() => parseEnv({ ...FIXTURE, [name]: undefined })).toThrow(new RegExp(name));
+        expect(() => parseEnv({ ...FIXTURE, [name]: '' })).toThrow(new RegExp(name));
+      },
+    );
+
+    it('token curto ou URL inválida barram sem repetir o valor', () => {
+      const env = { ...FIXTURE, GENERATOR_TOKEN: 'segredo-curto', BACKOFFICE_URL: 'sem-esquema' };
+      expect(() => parseEnv(env)).toThrow(
+        /GENERATOR_TOKEN.*BACKOFFICE_URL|BACKOFFICE_URL.*GENERATOR_TOKEN/,
+      );
+      expect(() => parseEnv(env)).not.toThrow(/segredo-curto|sem-esquema/);
+    });
   });
 
   describe('DATABASE_URL', () => {
@@ -64,6 +92,8 @@ describe('parseEnv', () => {
       );
       const env = parseEnv({
         GENERATOR_SERVICE_TOKEN: TOKEN,
+        BACKOFFICE_URL,
+        GENERATOR_TOKEN,
         DATABASE_URL,
         LLM_API_KEY: 'chave-do-provedor',
       });
