@@ -846,6 +846,9 @@ O que cada grupo exige:
   `event:read` e `project:read`), `SENTRY_ORG`, `SENTRY_PROJECT` e `SLACK_WEBHOOK_URL` (Incoming
   Webhook do canal). Qualquer uma delas vazia desliga o aviso, sem barrar o deploy. O
   `SENTRY_API_URL` fica vazio na região dos EUA e vale `https://de.sentry.io` na UE.
+- **Aviso de produção parada (motor):** o `SLACK_WEBHOOK_URL` chega também ao `generator`, que
+  publica no mesmo canal toda produção parada (tentativas esgotadas, teto de custo ou falta de
+  progresso). Vazio, o motor sobe e não avisa; fora de `https`, o deploy barra a versão.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
   `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e
