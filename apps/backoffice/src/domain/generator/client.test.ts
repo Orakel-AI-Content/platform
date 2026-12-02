@@ -1,15 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { RunRecipeRequest } from '@orakel/generator-contract';
+import type { ProduceArticleRequest, RunRecipeRequest } from '@orakel/generator-contract';
 
 import {
   GENERATOR_RUN_TIMEOUT_MS,
   GENERATOR_TIMEOUT_MS,
+  PRODUCTIONS_PATH,
   RUN_RECIPE_PATH,
   TEST_CALL_PATH,
   getContentRuns,
+  getProductionProgress,
   getRun,
   getSiteCost,
+  produceArticle,
   runRecipe,
   testCall,
   type GeneratorClientOptions,
@@ -285,6 +288,15 @@ describe('consultas de execuções e de custo', () => {
     runCount: 3,
     unknownCostRunCount: 1,
   };
+  const progress = {
+    status: 'running',
+    productionId: '9',
+    siteId: 'jardim',
+    pipelineId: 'example',
+    completedStages: ['brief'],
+    currentStage: 'published',
+    contentId: null,
+  };
 
   type Query = (options: GeneratorClientOptions) => Promise<GeneratorResult<unknown>>;
   const queries: [string, Query, string, unknown][] = [
@@ -301,6 +313,7 @@ describe('consultas de execuções e de custo', () => {
       '/v1/sites/jardim/cost?from=2026-11-01&to=2026-11-30',
       siteCost,
     ],
+    ['getProductionProgress', (o) => getProductionProgress(o, '9'), '/v1/productions/9', progress],
   ];
 
   function queryClient(response: Response | Error) {
@@ -349,7 +362,10 @@ describe('consultas de execuções e de custo', () => {
     });
 
     it.each([
-      ['200 fora do contrato', json(200, { ...(body as object), runCount: -1, id: '' })],
+      [
+        '200 fora do contrato',
+        json(200, { ...(body as object), runCount: -1, id: '', productionId: '' }),
+      ],
       ['200 que não é JSON', new Response('<html>', { status: 200 })],
       ['erro fora do contrato', json(500, { message: 'oops' })],
     ])('%s vira contract', async (_, response) => {
@@ -387,6 +403,7 @@ describe('consultas de execuções e de custo', () => {
 
   it.each([
     ['id vazio', (o: GeneratorClientOptions) => getRun(o, '')],
+    ['produção sem id', (o: GeneratorClientOptions) => getProductionProgress(o, '')],
     ['conteúdo não positivo', (o: GeneratorClientOptions) => getContentRuns(o, 'jardim', 0)],
     [
       'data fora do formato',
@@ -401,6 +418,88 @@ describe('consultas de execuções e de custo', () => {
   ])('%s é erro de programação, não chega ao motor', async (_, query) => {
     const { doFetch, options } = queryClient(json(200, {}));
     await expect(query(options)).rejects.toThrow();
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('produceArticle', () => {
+  const request: ProduceArticleRequest = {
+    siteId: 'jardim',
+    pipelineId: 'example',
+    brief: '  Como podar roseiras.  ',
+    profile: { theme_audience: 'Jardinagem.', editorial_style: 'Direto.' },
+  };
+
+  function produceClient(response: Response | Error) {
+    const doFetch = vi.fn<typeof fetch>(() =>
+      response instanceof Error ? Promise.reject(response) : Promise.resolve(response),
+    );
+    const options = { baseUrl: 'http://generator:8080', token: TOKEN, fetch: doFetch };
+    return { doFetch, call: () => produceArticle(options, request) };
+  }
+
+  it('faz POST do pedido validado, com a credencial só no cabeçalho, e devolve o id', async () => {
+    const { doFetch, call } = produceClient(json(200, { productionId: '9' }));
+    expect(await call()).toEqual({ ok: true, value: { productionId: '9' } });
+
+    const [url, init] = doFetch.mock.calls[0] ?? [];
+    expect(url).toEqual(new URL(`http://generator:8080${PRODUCTIONS_PATH}`));
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(init?.body as string)).toEqual({ ...request, brief: 'Como podar roseiras.' });
+    expect((url as URL).href).not.toContain(TOKEN);
+  });
+
+  it('a rota é /v1/productions e o prazo é o curto: o motor responde sem esperar etapas', async () => {
+    expect(PRODUCTIONS_PATH).toBe('/v1/productions');
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    await produceClient(json(200, { productionId: '9' })).call();
+    expect(spy.mock.calls).toEqual([[GENERATOR_TIMEOUT_MS]]);
+    spy.mockRestore();
+  });
+
+  it.each([
+    ['rede recusada', new TypeError('fetch failed')],
+    ['prazo esgotado', new DOMException('aborted due to timeout', 'TimeoutError')],
+  ])('%s vira unreachable, sem a credencial', async (_, error) => {
+    const result = await produceClient(error).call();
+    expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+    expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
+  it.each([
+    ['401 sem corpo', new Response(null, { status: 401 })],
+    ['código unauthorized', json(403, { error: { code: 'unauthorized', message: 'não' } })],
+  ])('credencial recusada (%s) vira unauthorized', async (_, response) => {
+    const result = await produceClient(response).call();
+    expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+    expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
+  it.each([
+    ['200 sem o id', json(200, { id: '9' })],
+    ['id vazio', json(200, { productionId: '' })],
+    ['erro fora do contrato', json(500, { message: 'oops' })],
+  ])('%s vira contract', async (_, response) => {
+    const result = await produceClient(response).call();
+    expect(result).toMatchObject({ ok: false, error: { kind: 'contract' } });
+  });
+
+  it('pipeline desconhecido volta como falha do motor, com o código', async () => {
+    const body = { error: { code: 'bad_request', message: 'Pipeline desconhecido: x' } };
+    expect(await produceClient(json(400, body)).call()).toEqual({
+      ok: false,
+      error: {
+        kind: 'generator',
+        message: 'o motor respondeu com erro bad_request (HTTP 400): Pipeline desconhecido: x',
+      },
+    });
+  });
+
+  it('pedido inválido é erro de programação, não chega ao motor', async () => {
+    const doFetch = vi.fn<typeof fetch>();
+    const options = { baseUrl: 'http://generator:8080', token: TOKEN, fetch: doFetch };
+    await expect(produceArticle(options, { ...request, brief: '   ' })).rejects.toThrow();
     expect(doFetch).not.toHaveBeenCalled();
   });
 });

@@ -29,6 +29,7 @@ function context(overrides: Partial<StageContext> = {}): StageContext {
     request,
     previous: {},
     callRecipe: vi.fn(() => Promise.reject(new Error('chamada paga inesperada'))),
+    callRecipeWithWeb: vi.fn(() => Promise.reject(new Error('leitura externa inesperada'))),
     readPublished: vi.fn(() => Promise.reject(new Error('leitura do publicado inesperada'))),
     deliver: vi.fn(() => Promise.reject(new Error('entrega inesperada'))),
     ...overrides,

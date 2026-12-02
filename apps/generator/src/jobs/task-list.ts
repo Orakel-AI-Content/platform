@@ -7,6 +7,7 @@ import type { Db } from '../db/client.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
 import { createErrorTestTask, ERROR_TEST_TASK } from './tasks/error-test.ts';
+import { createHeartbeatTask, HEARTBEAT_TASK } from './tasks/heartbeat.ts';
 import { createProbeTask, PROBE_TASK } from './tasks/probe.ts';
 import { createRunStageTask, RUN_STAGE_TASK } from './tasks/run-stage.ts';
 import { createSweepStalledTask, SWEEP_STALLED_TASK } from './tasks/sweep-stalled.ts';
@@ -26,17 +27,31 @@ export interface GeneratorTaskDeps {
   costCeilingUsd: number;
   /** Teto de produções `running` (GENERATOR_MAX_RUNNING_PRODUCTIONS), para a admissão. */
   maxRunning: number;
+  /** HEARTBEAT_BASE_URL; sem ela, o sinal de vida não sai. */
+  heartbeatBaseUrl: string | undefined;
 }
 
 /**
  * Tasks que o runner do motor executa: a sonda, as etapas das produções, a varredura das
- * produções sem progresso (no cron, `GENERATOR_CRONTAB`) e o erro de teste (`bin/error-test.ts`).
+ * produções sem progresso e o sinal de vida (essas duas no cron, `GENERATOR_CRONTAB`) e o erro
+ * de teste (`bin/error-test.ts`).
  */
 export function generatorTasks(deps: GeneratorTaskDeps): TaskList {
   return {
     [PROBE_TASK]: createProbeTask(deps.logger),
     [RUN_STAGE_TASK]: createRunStageTask(deps),
     [SWEEP_STALLED_TASK]: createSweepStalledTask(deps),
+    [HEARTBEAT_TASK]: createHeartbeatTask(deps),
     [ERROR_TEST_TASK]: createErrorTestTask(),
   };
 }
+
+/**
+ * Cron embutido do runner do motor, a cada 5 minutos e numa tentativa só (a próxima é o próprio
+ * cron): a varredura das produções sem progresso (platform#1068) e o sinal de vida `generator`
+ * (platform#1092). O sinal sai pela fila: com ela parada, ele para, e o Healthchecks.io avisa.
+ */
+export const GENERATOR_CRONTAB = [
+  `*/5 * * * * ${SWEEP_STALLED_TASK} ?max=1`,
+  `*/5 * * * * ${HEARTBEAT_TASK} ?max=1`,
+].join('\n');

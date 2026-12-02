@@ -37,33 +37,50 @@ type World = {
   parts?: Record<string, string>;
   partFails?: boolean;
   slack?: SlackResult;
+  /** Segundo projeto da lista (platform#1089), com os abertos e as partes dele. */
+  generator?: { issues: OpenSentryIssue[] | ProviderFailure; parts?: Record<string, string> };
 };
 
-async function run(world: World, alerts = true) {
-  const posted: string[] = [];
+function fakeSentry(
+  issues: OpenSentryIssue[] | ProviderFailure,
+  parts: Record<string, string> | undefined,
+  partFails = false,
+) {
   const unresolvedIssues = vi.fn(() =>
-    Promise.resolve(Array.isArray(world.issues) ? ok(world.issues) : world.issues),
+    Promise.resolve(Array.isArray(issues) ? ok(issues) : issues),
   );
   const part = vi.fn((id: string) =>
-    Promise.resolve(world.partFails ? fail : ok<string | undefined>(world.parts?.[id])),
+    Promise.resolve(partFails ? fail : ok<string | undefined>(parts?.[id])),
   );
-  const post = vi.fn((text: string) => {
-    posted.push(text);
-    return Promise.resolve(world.slack ?? { kind: 'ok' as const });
-  });
   const sentry: SentryApi = {
     issuesSeenSince: vi.fn(),
     lastRegression: vi.fn(),
     unresolvedIssues,
     part,
   };
+  return { sentry, unresolvedIssues, part };
+}
+
+async function run(world: World, alerts = true) {
+  const posted: string[] = [];
+  const backoffice = fakeSentry(world.issues, world.parts, world.partFails);
+  const projects = [{ slug: 'backoffice', sentry: backoffice.sentry }];
+  if (world.generator !== undefined) {
+    const generator = fakeSentry(world.generator.issues, world.generator.parts);
+    projects.push({ slug: 'generator', sentry: generator.sentry });
+  }
+  const post = vi.fn((text: string) => {
+    posted.push(text);
+    return Promise.resolve(world.slack ?? { kind: 'ok' as const });
+  });
   const slack: SlackWebhook = { post };
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const task = createWeeklyIssuesSummaryTask({
-    alerts: alerts ? { sentry, slack } : undefined,
+    alerts: alerts ? { projects, slack } : undefined,
     now: () => MONDAY,
   });
   await task({}, { logger } as unknown as JobHelpers);
+  const { unresolvedIssues, part } = backoffice;
   return { posted, unresolvedIssues, part, post };
 }
 
@@ -134,6 +151,28 @@ describe('weekly-issues-summary', () => {
     await expect(run({ issues: [issue('1', 1)], partFails: true })).rejects.toThrow(
       /Sentry respondeu 502/,
     );
+  });
+
+  it('junta os abertos dos projetos numa mensagem, pela contagem, com a parte de cada um', async () => {
+    const { posted } = await run({
+      issues: [issue('1', 3)],
+      parts: { '1': 'web' },
+      generator: {
+        issues: [issue('9', 40, { shortId: 'GENERATOR-9' })],
+        parts: { '9': 'generator' },
+      },
+    });
+    const lines = posted[0]?.split('\n') ?? [];
+    expect(lines[0]).toContain('2 problemas abertos');
+    expect(lines.slice(1)).toEqual([
+      '• generator · <https://orakel.sentry.io/issues/9/|GENERATOR-9: Error: falha 9> · 40 ocorrências',
+      '• web · <https://orakel.sentry.io/issues/1/|BACKOFFICE-1: Error: falha 1> · 3 ocorrências',
+    ]);
+  });
+
+  it('falha do Sentry em um dos projetos lança, dizendo qual', async () => {
+    const generator = { issues: fail };
+    await expect(run({ issues: [issue('1', 1)], generator })).rejects.toThrow(/generator.*502/);
   });
 
   it('falha do Slack lança, para o Graphile repetir', async () => {

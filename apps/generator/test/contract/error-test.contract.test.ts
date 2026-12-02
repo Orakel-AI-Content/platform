@@ -46,6 +46,7 @@ describe('erro de teste do motor', () => {
         deliverContent: () => Promise.reject(new Error('entrega inesperada')),
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
         maxRunning: 2,
+        heartbeatBaseUrl: undefined,
       }),
       onEvents: (events) => {
         reportJobFailures(events, { report: (report) => reports.push(report) });

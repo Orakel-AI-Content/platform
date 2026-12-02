@@ -32,8 +32,7 @@ import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
 import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
-import { generatorTasks } from '../jobs/task-list.ts';
-import { GENERATOR_CRONTAB } from '../jobs/tasks/sweep-stalled.ts';
+import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
 import { resolveModels } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
 import { recoverInterruptedProductions } from '../productions/recover.ts';
@@ -142,6 +141,7 @@ export async function serve(
       token: parsed.GENERATOR_TOKEN,
     }),
     costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
+    heartbeatBaseUrl: parsed.HEARTBEAT_BASE_URL,
   });
   const admit = async () => {
     const admitted = await db.transaction((tx) => admitQueued(tx, admission));
