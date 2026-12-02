@@ -11,7 +11,8 @@
 //
 // Periódica (cron do runner do motor): a produção `running` sem progresso além do prazo para com
 // o motivo `stalled`; o job pendente dela sai sem rodar (`skipped_inactive_production`). Na mesma
-// transação, a vaga liberada vai para a mais antiga em espera (admission.ts, platform#1070).
+// transação, a vaga liberada vai para a mais antiga em espera (admission.ts, platform#1070). Quem
+// avisa cada parada no Slack, depois do commit, é a task da varredura (sweep-stalled.ts).
 import { and, eq, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { executions, productions } from '../db/schema.ts';
@@ -61,8 +62,8 @@ export async function recoverInterruptedProductions(db: Db, bootAt: Date): Promi
 }
 
 export type StalledSweep = {
-  /** Ids das produções paradas por prazo. */
-  stopped: number[];
+  /** Produções paradas por prazo, com o site de cada uma, em ordem de id. */
+  stopped: { productionId: number; siteId: string }[];
   /** Ids das produções em espera admitidas nas vagas liberadas. */
   admitted: number[];
 };
@@ -86,8 +87,8 @@ export async function stopStalledProductions(
           lt(productions.progressedAt, sql`now() - make_interval(mins => ${stallMinutes}::int)`),
         ),
       )
-      .returning({ id: productions.id });
-    const stopped = rows.map((row) => row.id).sort((a, b) => a - b);
+      .returning({ productionId: productions.id, siteId: productions.siteId });
+    const stopped = rows.sort((a, b) => a.productionId - b.productionId);
     const admitted = stopped.length > 0 ? await admitQueued(tx, admission) : [];
     return { stopped, admitted };
   });

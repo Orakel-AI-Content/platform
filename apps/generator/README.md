@@ -42,6 +42,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
 | `PRODUCTION_STALL_MINUTES`          | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`)              |
+| `SLACK_WEBHOOK_URL`                 | vazio                        | Incoming Webhook (`https`) do aviso de produção parada; vazio, não avisa  |
 | `HEARTBEAT_BASE_URL`                | vazio                        | Healthchecks.io, sem o nome do sinal; vazio, o sinal `generator` não sai  |
 | `LOG_LEVEL`                         | `info`                       | Nível do pino                                                             |
 
@@ -337,6 +338,24 @@ de exemplo ao Backoffice, "em revisão".
   status, o título do problema e os códigos das issues, nunca o token nem o artigo: a etapa falha
   e o job tenta de novo. O artigo de exemplo vai sem autor nem taxonomia, com o slug
   `exemplo-producao-<id>`; quem valida o formato é a rota.
+
+## Aviso de produção parada
+
+`src/productions/notify-stop.ts`, com o `slackWebhook` do `@orakel/monitoring/slack`. Toda
+parada publica um aviso no canal do `SLACK_WEBHOOK_URL` (o mesmo do aviso de erros do
+Backoffice), com o site, o motivo, a etapa (nas tentativas esgotadas e no teto de custo) e o id
+da produção; nunca o pedido (pauta, anexos, instruções) nem a URL do webhook.
+
+- **Onde:** os três pontos que gravam a parada — o `job:failed` de `stop.ts`
+  (`attempts_exhausted`), o teto em `run-stage.ts` (`cost_ceiling`) e a task `sweep-stalled`
+  (`stalled`) — chamam o aviso depois do commit, nunca com a transação aberta.
+- **Um aviso por parada:** só avisa quem o `UPDATE ... where state = 'running'` parou; a
+  tentativa que ainda vai se repetir não chega ao `job:failed` e não avisa.
+- **Falha do Slack:** fica no log (`não foi possível avisar no Slack a produção parada`), sem
+  lançar: a parada continua gravada, o job e o runner seguem, e o aviso não é repetido.
+- **Sem Sentry:** o teto de custo não é erro.
+- **Sem `SLACK_WEBHOOK_URL`:** o motor sobe e não avisa (o log `motor no ar` traz
+  `stopNotice: false`).
 
 ## Recuperação depois de queda
 

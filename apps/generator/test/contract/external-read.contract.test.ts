@@ -14,6 +14,7 @@ import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
 import { singleModel, type ResolvedModel } from '../../src/llm/model.ts';
 import type { Pipeline } from '../../src/pipelines/pipeline.ts';
 import { costUsd, WEB_SEARCH_PRICE_USD } from '../../src/pricing.ts';
+import { noStopNotice } from '../../src/productions/notify-stop.ts';
 import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
 import { exampleRecipe } from '../../src/recipes/example.ts';
@@ -80,6 +81,7 @@ function deps(model: ResolvedModel): RunStageDeps {
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
+    notifyStop: noStopNotice,
     enqueue: () => Promise.resolve(),
   };
 }

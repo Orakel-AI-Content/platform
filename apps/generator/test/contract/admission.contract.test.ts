@@ -13,6 +13,7 @@ import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue, QUEUE_SCHEMA } from '../../src/jobs/runner.ts';
 import { fixtureModel } from '../../src/llm/fixture.ts';
 import { singleModel } from '../../src/llm/model.ts';
+import { noStopNotice } from '../../src/productions/notify-stop.ts';
 import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
 import { admitQueued } from '../../src/productions/admission.ts';
 import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
@@ -72,6 +73,7 @@ function deps(maxRunning = LIMIT): RunStageDeps {
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning,
     maxAttempts: 3,
+    notifyStop: noStopNotice,
   };
 }
 

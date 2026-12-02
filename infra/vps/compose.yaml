@@ -174,6 +174,9 @@ services:
       GENERATOR_MAX_RUNNING_PRODUCTIONS: ${GENERATOR_MAX_RUNNING_PRODUCTIONS:-}
       # Tentativas de cada etapa de produção, a primeira inclusa; esgotadas, a produção para.
       PRODUCTION_STAGE_MAX_ATTEMPTS: ${PRODUCTION_STAGE_MAX_ATTEMPTS:-3}
+      # Aviso no Slack da produção que parou (platform#1093), no mesmo Incoming Webhook do aviso
+      # de erros do backoffice-worker. Vazio, o motor sobe e não avisa.
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       # Sinal de vida `generator` no Healthchecks.io, pelo cron da fila do motor a cada 5 minutos
       # (platform#1092); vazio, não envia. O mesmo endereço do projeto que o Backoffice usa.
       HEARTBEAT_BASE_URL: ${HEARTBEAT_BASE_URL:-}

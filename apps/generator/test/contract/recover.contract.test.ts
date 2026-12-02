@@ -18,10 +18,11 @@ import {
   type QueueRunner,
 } from '../../src/jobs/runner.ts';
 import { generatorTasks } from '../../src/jobs/task-list.ts';
-import { SWEEP_STALLED_TASK } from '../../src/jobs/tasks/sweep-stalled.ts';
+import { createSweepStalledTask, SWEEP_STALLED_TASK } from '../../src/jobs/tasks/sweep-stalled.ts';
 import { fixtureModel } from '../../src/llm/fixture.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
+import type { StoppedProduction } from '../../src/productions/notify-stop.ts';
 import { productionQueue } from '../../src/productions/queue.ts';
 import {
   INTERRUPTED_REASON,
@@ -62,7 +63,10 @@ let db: Db;
 let model: ReturnType<typeof fixtureModel>;
 let log: ExecutionLog;
 let queue: QueueRunner | undefined;
+/** Avisos de parada (platform#1093) recebidos no teste. */
+let notices: StoppedProduction[];
 beforeEach(async () => {
+  notices = [];
   temp = await createTempDatabase();
   db = createDb(temp.pool);
   await migrateGenerator(db);
@@ -97,6 +101,10 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     maxAttempts: MAX_ATTEMPTS,
     readPublished,
     deliverContent: fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN).deliverContent,
+    notifyStop: (stopped) => {
+      notices.push(stopped);
+      return Promise.resolve();
+    },
     ...overrides,
   };
 }
@@ -290,7 +298,7 @@ describe('varredura das produções sem progresso', () => {
     expect(
       await stopStalledProductions(db, 60, { maxRunning: MAX_RUNNING, maxAttempts: MAX_ATTEMPTS }),
     ).toEqual({
-      stopped: [stalled],
+      stopped: [{ productionId: stalled, siteId: 'jardim' }],
       admitted: [],
     });
 
@@ -316,7 +324,7 @@ describe('varredura das produções sem progresso', () => {
     expect(
       await stopStalledProductions(db, 60, { maxRunning: 1, maxAttempts: MAX_ATTEMPTS }),
     ).toEqual({
-      stopped: [stalled],
+      stopped: [{ productionId: stalled, siteId: 'jardim' }],
       admitted: [waiting],
     });
     expect(await production(waiting)).toMatchObject({ state: 'running' });
@@ -350,5 +358,22 @@ describe('varredura das produções sem progresso', () => {
     await expect
       .poll(async () => (await production(id)).stopReason, { timeout: 15_000 })
       .toBe('stalled');
+    await expect
+      .poll(() => notices)
+      .toEqual([{ productionId: id, siteId: 'jardim', reason: 'stalled' }]);
+  });
+
+  it('a task avisa cada parada uma vez, com o site e o motivo', async () => {
+    const stalled = await start();
+    const recent = await start();
+    await stalledFor(stalled, 61);
+    const sweep = createSweepStalledTask({ ...deps(), stallMinutes: 60 });
+
+    await sweep({}, {} as never);
+    // A segunda varredura não acha a produção já parada: nenhum aviso a mais.
+    await sweep({}, {} as never);
+
+    expect(notices).toEqual([{ productionId: stalled, siteId: 'jardim', reason: 'stalled' }]);
+    expect(await production(recent)).toMatchObject({ state: 'running' });
   });
 });

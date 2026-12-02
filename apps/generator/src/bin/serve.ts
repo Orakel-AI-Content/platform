@@ -17,9 +17,12 @@
 // abertas antes desta partida fecham como interrompidas e as travas do processo anterior soltam;
 // é tentada de novo com a fila enquanto o Postgres estiver fora. O cron da fila para as produções
 // sem progresso além de PRODUCTION_STALL_MINUTES e admite as em espera na vaga liberada.
+// Aviso de parada (src/productions/notify-stop.ts): toda produção parada é avisada no Slack pelo
+// SLACK_WEBHOOK_URL; sem ele, o motor sobe e não avisa.
 // Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
+import { slackWebhook } from '@orakel/monitoring/slack';
 import pino, { type Logger } from 'pino';
 import { createContentDeliverer } from '../backoffice/contents.ts';
 import { createPublishedReader } from '../backoffice/published.ts';
@@ -30,6 +33,7 @@ import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
 import { resolveModels } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
+import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
 import { recoverInterruptedProductions } from '../productions/recover.ts';
 import { stopProductionsOnExhaustion } from '../productions/stop.ts';
 import { createGeneratorServer } from '../server.ts';
@@ -110,6 +114,7 @@ export async function serve(
       model: models.default.id,
       recipeModels: parsed.LLM_RECIPE_MODELS,
       maxRunningProductions: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
+      stopNotice: parsed.SLACK_WEBHOOK_URL !== undefined,
     },
     'motor no ar',
   );
@@ -117,6 +122,10 @@ export async function serve(
     maxRunning: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
     maxAttempts: parsed.PRODUCTION_STAGE_MAX_ATTEMPTS,
   };
+  const notifyStop =
+    parsed.SLACK_WEBHOOK_URL === undefined
+      ? noStopNotice
+      : createStopNotifier(slackWebhook({ webhookUrl: parsed.SLACK_WEBHOOK_URL }), logger);
   const taskList = generatorTasks({
     logger,
     db,
@@ -133,6 +142,7 @@ export async function serve(
       token: parsed.GENERATOR_TOKEN,
     }),
     costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
+    notifyStop,
     heartbeatBaseUrl: parsed.HEARTBEAT_BASE_URL,
   });
   const admit = async () => {
@@ -151,7 +161,8 @@ export async function serve(
       }
     },
     onStart: admit,
-    onEvents: (events) => stopProductionsOnExhaustion(events, { db, logger, admit: admission }),
+    onEvents: (events) =>
+      stopProductionsOnExhaustion(events, { db, logger, admit: admission, notifyStop }),
   });
   stopQueue = () => queue.stop();
   await closed;

@@ -127,6 +127,35 @@ describe('parseEnv', () => {
     });
   });
 
+  describe('SLACK_WEBHOOK_URL', () => {
+    const WEBHOOK = 'https://hooks.slack.com/services/T0/B0/segredo-do-webhook';
+
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, o aviso fica desligado', (_, value) => {
+      expect(parseEnv({ ...FIXTURE, SLACK_WEBHOOK_URL: value }).SLACK_WEBHOOK_URL).toBeUndefined();
+    });
+
+    it('lê o webhook', () => {
+      expect(parseEnv({ ...FIXTURE, SLACK_WEBHOOK_URL: WEBHOOK }).SLACK_WEBHOOK_URL).toBe(WEBHOOK);
+    });
+
+    it.each(['http://hooks.slack.com/services/T0/B0/segredo', 'segredo-sem-url'])(
+      '%s, barra citando o nome e sem repetir o valor',
+      (value) => {
+        let message = '';
+        try {
+          parseEnv({ ...FIXTURE, SLACK_WEBHOOK_URL: value });
+        } catch (error) {
+          message = String(error);
+        }
+        expect(message).toMatch(/SLACK_WEBHOOK_URL/);
+        expect(message).not.toContain('segredo');
+      },
+    );
+  });
+
   it('cita a variável ausente', () => {
     expect(() => parseEnv({})).toThrow(EnvError);
     expect(() => parseEnv({})).toThrow(/GENERATOR_SERVICE_TOKEN/);
