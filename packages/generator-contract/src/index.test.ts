@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ATTACHMENT_MAX_LENGTH,
+  ATTACHMENTS_MAX_COUNT,
+  BRIEF_MAX_LENGTH,
   COMMENT_MAX_LENGTH,
   CONTRACT_VERSION,
   ContentRunsSchema,
   ERROR_CODES,
   EXAMPLE_RECIPE_ID,
+  EXTRA_INSTRUCTIONS_MAX_LENGTH,
   ErrorResponseSchema,
   ExampleRecipeOutputSchema,
   HealthSchema,
   MissingSectionsErrorSchema,
+  PRODUCTION_STATUSES,
+  PRODUCTION_STOP_REASONS,
+  ProduceArticleRequestSchema,
+  ProduceArticleResponseSchema,
+  ProductionProgressSchema,
   PROFILE_SECTION_IDS,
   ProfileSchema,
   ProfileSectionIdSchema,
@@ -433,5 +442,170 @@ describe('total de um site no período', () => {
     expect(SiteCostSchema.safeParse({ ...total, from: '2026-12-01' }).success).toBe(false);
     expect(SiteCostSchema.safeParse({ ...total, to: '30/11/2026' }).success).toBe(false);
     expect(SiteCostSchema.safeParse({ ...total, unknownCostRunCount: 41 }).success).toBe(false);
+  });
+});
+
+describe('pedido de produzir artigo', () => {
+  const request = {
+    siteId: 'jardim',
+    pipelineId: 'example',
+    brief: '  Como podar roseiras no inverno.  ',
+    attachments: ['Ficha da roseira.'],
+    profile,
+    extraInstructions: 'Tom leve.',
+  };
+
+  it('aceita o pedido completo e tira os espaços da pauta', () => {
+    const parsed = ProduceArticleRequestSchema.parse(request);
+    expect(parsed.brief).toBe('Como podar roseiras no inverno.');
+    expect(parsed.attachments).toEqual(['Ficha da roseira.']);
+  });
+
+  it('aceita pedido sem anexos e sem instruções extras', () => {
+    const minimal: Record<string, unknown> = { ...request };
+    delete minimal.attachments;
+    delete minimal.extraInstructions;
+    expect(ProduceArticleRequestSchema.safeParse(minimal).success).toBe(true);
+  });
+
+  it.each(['siteId', 'pipelineId', 'brief', 'profile'] as const)('exige %s', (field) => {
+    const incomplete: Record<string, unknown> = { ...request };
+    delete incomplete[field];
+    expect(ProduceArticleRequestSchema.safeParse(incomplete).success).toBe(false);
+  });
+
+  it('recusa pipeline ou site vazio, pauta vazia ou acima do teto', () => {
+    for (const change of [
+      { pipelineId: '' },
+      { siteId: '' },
+      { brief: '   ' },
+      { brief: 'a'.repeat(BRIEF_MAX_LENGTH + 1) },
+    ]) {
+      expect(ProduceArticleRequestSchema.safeParse({ ...request, ...change }).success).toBe(false);
+    }
+  });
+
+  it('recusa anexo vazio, acima do teto ou anexos demais', () => {
+    for (const attachments of [
+      [''],
+      ['a'.repeat(ATTACHMENT_MAX_LENGTH + 1)],
+      Array.from({ length: ATTACHMENTS_MAX_COUNT + 1 }, () => 'anexo'),
+    ]) {
+      expect(ProduceArticleRequestSchema.safeParse({ ...request, attachments }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it('reusa o perfil e os tetos existentes: seção desconhecida e instruções longas são recusadas', () => {
+    expect(
+      ProduceArticleRequestSchema.safeParse({ ...request, profile: { pricing: 'Grátis.' } })
+        .success,
+    ).toBe(false);
+    expect(
+      ProduceArticleRequestSchema.safeParse({
+        ...request,
+        extraInstructions: 'a'.repeat(EXTRA_INSTRUCTIONS_MAX_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('resposta de produzir artigo', () => {
+  it('traz o id opaco da produção', () => {
+    expect(ProduceArticleResponseSchema.parse({ productionId: 'prod-1' })).toEqual({
+      productionId: 'prod-1',
+    });
+    expect(ProduceArticleResponseSchema.safeParse({ productionId: '' }).success).toBe(false);
+    expect(ProduceArticleResponseSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('andamento da produção', () => {
+  const base = {
+    productionId: 'prod-1',
+    siteId: 'jardim',
+    pipelineId: 'example',
+    completedStages: ['research'],
+    contentId: null,
+  };
+  const queued = { ...base, status: 'queued', completedStages: [], currentStage: null };
+  const running = { ...base, status: 'running', currentStage: 'write' };
+  const completed = {
+    ...base,
+    status: 'completed',
+    completedStages: ['research', 'write', 'deliver'],
+    currentStage: null,
+    contentId: 7,
+  };
+  const stopped = {
+    ...base,
+    status: 'stopped',
+    currentStage: null,
+    stopReason: 'cost_ceiling',
+    stoppedAtStage: 'write',
+  };
+
+  it('cobre os quatro estados', () => {
+    expect(PRODUCTION_STATUSES).toEqual(['queued', 'running', 'completed', 'stopped']);
+    for (const progress of [queued, running, completed, stopped]) {
+      expect(ProductionProgressSchema.parse(progress)).toEqual(progress);
+    }
+  });
+
+  it.each(PRODUCTION_STOP_REASONS)('aceita a parada por %s', (stopReason) => {
+    expect(ProductionProgressSchema.safeParse({ ...stopped, stopReason }).success).toBe(true);
+  });
+
+  it('a parada exige o motivo e a etapa em que parou', () => {
+    for (const field of ['stopReason', 'stoppedAtStage'] as const) {
+      const incomplete: Record<string, unknown> = { ...stopped };
+      delete incomplete[field];
+      expect(ProductionProgressSchema.safeParse(incomplete).success).toBe(false);
+    }
+    expect(ProductionProgressSchema.safeParse({ ...stopped, stoppedAtStage: '' }).success).toBe(
+      false,
+    );
+  });
+
+  it('recusa motivo fora da lista ou estado desconhecido', () => {
+    expect(
+      ProductionProgressSchema.safeParse({ ...stopped, stopReason: 'cancelled' }).success,
+    ).toBe(false);
+    expect(ProductionProgressSchema.safeParse({ ...running, status: 'paused' }).success).toBe(
+      false,
+    );
+  });
+
+  it('só a produção em curso tem etapa atual', () => {
+    expect(ProductionProgressSchema.safeParse({ ...running, currentStage: null }).success).toBe(
+      false,
+    );
+    for (const progress of [queued, completed, stopped]) {
+      expect(
+        ProductionProgressSchema.safeParse({ ...progress, currentStage: 'write' }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('recusa etapa concluída repetida ou etapa em curso já concluída', () => {
+    expect(
+      ProductionProgressSchema.safeParse({ ...running, completedStages: ['research', 'research'] })
+        .success,
+    ).toBe(false);
+    expect(
+      ProductionProgressSchema.safeParse({ ...running, completedStages: ['research', 'write'] })
+        .success,
+    ).toBe(false);
+    expect(
+      ProductionProgressSchema.safeParse({ ...stopped, completedStages: ['research', 'write'] })
+        .success,
+    ).toBe(false);
+  });
+
+  it('recusa conteúdo entregue com id inválido', () => {
+    for (const contentId of [0, 1.5, '7']) {
+      expect(ProductionProgressSchema.safeParse({ ...completed, contentId }).success).toBe(false);
+    }
   });
 });
