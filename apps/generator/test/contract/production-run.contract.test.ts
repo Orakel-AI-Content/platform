@@ -28,6 +28,7 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 // paga sempre registrada e ligada à etapa.
 
 const logger = pino({ level: 'silent' });
+const MAX_ATTEMPTS = 3;
 
 let temp: TempDatabase;
 let db: Db;
@@ -63,12 +64,13 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: model }),
     log,
     logger,
+    maxAttempts: MAX_ATTEMPTS,
     ...overrides,
   };
 }
 
 async function start(): Promise<number> {
-  const started = await startProduction(db, request);
+  const started = await startProduction(db, request, { maxAttempts: MAX_ATTEMPTS });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -108,7 +110,7 @@ const introText = (FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID] as { text: string }
 
 describe('iniciar produção', () => {
   it('grava a produção em curso e enfileira a primeira etapa na fila dela', async () => {
-    const started = await startProduction(db, request);
+    const started = await startProduction(db, request, { maxAttempts: MAX_ATTEMPTS });
     if (!started.ok) throw new Error('produção não iniciada');
     expect(started.productionId).toMatch(/^[1-9]\d*$/);
     const id = Number(started.productionId);
@@ -132,7 +134,11 @@ describe('iniciar produção', () => {
   });
 
   it('recusa pipeline desconhecido sem gravar produção nem job', async () => {
-    const started = await startProduction(db, { ...request, pipelineId: 'nao-existe' });
+    const started = await startProduction(
+      db,
+      { ...request, pipelineId: 'nao-existe' },
+      { maxAttempts: MAX_ATTEMPTS },
+    );
     expect(started).toEqual({ ok: false, code: 'unknown_pipeline', pipelineId: 'nao-existe' });
     expect(await db.select().from(productions)).toEqual([]);
     expect(await jobs()).toEqual([]);
@@ -140,7 +146,9 @@ describe('iniciar produção', () => {
 
   it('não grava a produção se o enfileiramento falhar', async () => {
     const failing = () => Promise.reject(new Error('fila fora do ar'));
-    await expect(startProduction(db, request, { enqueue: failing })).rejects.toThrow('fila fora');
+    await expect(
+      startProduction(db, request, { maxAttempts: MAX_ATTEMPTS, enqueue: failing }),
+    ).rejects.toThrow('fila fora');
     expect(await db.select().from(productions)).toEqual([]);
   });
 });
@@ -149,7 +157,13 @@ describe('produção em etapas', () => {
   it('roda o pipeline de exemplo pela fila, da primeira à última etapa, e conclui', async () => {
     queue = startQueueRunner({
       pool: temp.pool,
-      taskList: generatorTasks({ logger, db, models: deps().models, log }),
+      taskList: generatorTasks({
+        logger,
+        db,
+        models: deps().models,
+        log,
+        maxAttempts: MAX_ATTEMPTS,
+      }),
       logger,
     });
     const id = await start();
