@@ -42,6 +42,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
 | `PRODUCTION_STALL_MINUTES`          | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`)              |
+| `HEARTBEAT_BASE_URL`                | vazio                        | Healthchecks.io, sem o nome do sinal; vazio, o sinal `generator` não sai  |
 | `LOG_LEVEL`                         | `info`                       | Nível do pino                                                             |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
@@ -343,6 +344,10 @@ de exemplo ao Backoffice, "em revisão".
   `PRODUCTION_STALL_MINUTES` (padrão provisório 60). O job pendente dela sai sem rodar e, na
   mesma transação, a vaga vai para a mais antiga em espera. Log:
   `produção sem progresso parada por prazo`.
+- **Sinal de vida:** a task `heartbeat`, no mesmo cron, envia o sinal `generator` para
+  `HEARTBEAT_BASE_URL/generator` (período de 5 minutos e tolerância de 9 no Healthchecks.io). Sai
+  pela fila: com ela parada, o sinal para, mesmo com o HTTP respondendo. Vazia, não envia;
+  falha no envio só vai para o log (`sinal de vida não enviado`), sem derrubar o job.
 
 ## Encerramento
 

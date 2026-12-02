@@ -881,10 +881,14 @@ O que cada grupo exige:
 - **Sinal de vida (`HEARTBEAT_BASE_URL`):** o endereço do projeto no Healthchecks.io, no
   formato `https://hc-ping.com/<ping key>`, sem o nome do sinal no fim: o processo acrescenta
   `/<nome>` a cada envio. O sinal `backoffice-worker` está configurado lá com período de 5
-  minutos e tolerância de 9; sem envio nesse prazo, o Healthchecks.io avisa. Vazia desliga o
-  envio, sem barrar o deploy. Em produção, só o `backoffice-worker` envia sinal: o agregador de
-  audiência (`aggregate-audience`) só envia quando as `AE_SQL_*` existem, e o `build-runner` não
-  envia.
+  minutos e tolerância de 9; sem envio nesse prazo, o Healthchecks.io avisa. O motor
+  (`generator`) envia o sinal `generator`, que deve ser criado lá com o mesmo período de 5 minutos
+  e tolerância de 9: o envio sai pelo cron da fila do motor, então com a fila parada o sinal para
+  e o aviso chega em até 14 minutos, mesmo com o HTTP do motor respondendo. Vazia desliga o
+  envio, sem barrar o deploy; valor que não é URL barra o deploy no `check-env` do motor, que
+  cita só o nome da variável. Em produção, enviam sinal o `backoffice-worker` e o motor: o
+  agregador de audiência (`aggregate-audience`) só envia quando as `AE_SQL_*` existem, e o
+  `build-runner` não envia.
 
 Nenhum desses valores é guardado em outro lugar, nem no gestor de senhas. Perdeu um? Decifre
 com a chave do dono: `sops decrypt infra/vps/production.env`.
