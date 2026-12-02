@@ -127,6 +127,14 @@ const EnvObjectSchema = z.object({
       .min(1, 'Use 1 ou mais')
       .default(DEFAULT_MAX_RUNNING_PRODUCTIONS),
   ),
+  /**
+   * Incoming Webhook do canal de alertas (platform#1093), o mesmo do aviso de erros do
+   * Backoffice: a produção que para publica o aviso nele. Vazio, o motor sobe e não avisa. É o
+   * segredo: nunca vai para log nem para a mensagem.
+   */
+  SLACK_WEBHOOK_URL: blankAsUndefined(
+    z.url({ protocol: /^https$/, error: 'Use a URL https do Incoming Webhook' }).optional(),
+  ),
 });
 
 /**
