@@ -56,13 +56,14 @@ describe('startQueueRunner', () => {
       retryMs: 5,
       onEvents,
     });
-    await vi.waitFor(() => expect(onEvents).toHaveBeenCalledWith(first.events));
+    await vi.waitFor(() => expect(onEvents).toHaveBeenCalledOnce());
+    expect(onEvents.mock.calls[0]?.[0]).toBe(first.events);
     // O primeiro runner cai sozinho; o seguinte também é entregue.
     await first.runner.stop();
-    await vi.waitFor(() => expect(onEvents).toHaveBeenCalledWith(second.events));
+    await vi.waitFor(() => expect(onEvents).toHaveBeenCalledTimes(2));
+    expect(onEvents.mock.calls[1]?.[0]).toBe(second.events);
 
     await queue.stop();
-    expect(onEvents).toHaveBeenCalledTimes(2);
   });
 
   it('sem banco, tenta de novo até conseguir', async () => {
