@@ -6,7 +6,7 @@
 //    etapa, e não o job, que diz se ela já foi feita (e paga).
 // 3. Roda a etapa com o pedido da produção e os resultados das anteriores. A chamada paga passa
 //    pelo generateLogged, com a execução ligada à etapa (`executions.step_id`): sem a linha
-//    aberta, não há chamada.
+//    aberta, não há chamada. A leitura do publicado vai presa ao site do pedido.
 // 4. Numa transação só: grava o resultado e o fim da etapa, marca o progresso da produção e
 //    enfileira a etapa seguinte — ou, na última, fecha a produção como `completed`.
 //
@@ -15,6 +15,7 @@
 import { ProduceArticleRequestSchema, RunInputsSchema } from '@orakel/generator-contract';
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import { productionSteps, productions } from '../db/schema.ts';
 import type { ExecutionLog } from '../executions.ts';
@@ -34,6 +35,8 @@ export type RunStageDeps = {
   models: ModelSet;
   log: ExecutionLog;
   logger: Logger;
+  /** Leitura do publicado no Backoffice (src/backoffice/published.ts). */
+  readPublished: ReadPublished;
   timeoutMs?: number;
   now?: () => Date;
   /** Só para os testes; em produção, o add_job da fila do motor. */
@@ -127,6 +130,7 @@ export async function runStage(
       if (!result.ok) throw new StageError(`Receita ${recipe.id}: ${result.message}`);
       return result.generated.output;
     },
+    readPublished: () => deps.readPublished(request.siteId),
   };
   const result = await stage.run(context);
 

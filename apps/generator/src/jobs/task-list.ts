@@ -1,6 +1,7 @@
 import type { TaskList } from 'graphile-worker';
 import type { Logger } from 'pino';
 
+import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
@@ -12,6 +13,7 @@ export interface GeneratorTaskDeps {
   db: Db;
   models: ModelSet;
   log: ExecutionLog;
+  readPublished: ReadPublished;
 }
 
 /** Tasks que o runner do motor executa: a sonda e as etapas das produções. */

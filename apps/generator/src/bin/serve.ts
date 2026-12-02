@@ -8,11 +8,13 @@
 // padrão e o de cada receita) são resolvidos aqui, uma vez.
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
-// os mesmos modelos e o mesmo registro de execuções do HTTP.
+// os mesmos modelos e o mesmo registro de execuções do HTTP, e leem o publicado no Backoffice
+// (BACKOFFICE_URL, com o GENERATOR_TOKEN).
 // Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';
+import { createPublishedReader } from '../backoffice/published.ts';
 import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
 import { createExecutionLog } from '../executions.ts';
@@ -97,7 +99,16 @@ export async function serve(
     },
     'motor no ar',
   );
-  const taskList = generatorTasks({ logger, db, models, log: createExecutionLog(db) });
+  const taskList = generatorTasks({
+    logger,
+    db,
+    models,
+    log: createExecutionLog(db),
+    readPublished: createPublishedReader({
+      baseUrl: parsed.BACKOFFICE_URL,
+      token: parsed.GENERATOR_TOKEN,
+    }),
+  });
   const queue = startQueueRunner({ pool, taskList, logger });
   stopQueue = () => queue.stop();
   await closed;

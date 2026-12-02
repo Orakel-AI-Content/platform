@@ -43,6 +43,7 @@ describe('fila do motor', () => {
       db: createDb(db.pool),
       models: singleModel(resolveModel('fixture')),
       log: memoryExecutionLog(),
+      readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
     });
     queue = startQueueRunner({ pool: db.pool, taskList, logger });
 

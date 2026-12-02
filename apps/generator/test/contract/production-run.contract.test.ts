@@ -1,8 +1,10 @@
+import { readFile } from 'node:fs/promises';
 import { EXAMPLE_RECIPE_ID, ProduceArticleRequestSchema } from '@orakel/generator-contract';
 import { asc, eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createPublishedReader, type ReadPublished } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { executions, productionSteps, productions } from '../../src/db/schema.ts';
@@ -24,17 +26,42 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 // Produção em etapas (platform#1067) no Postgres de verdade, com a fila do motor
 // (generator_worker) e o modelo fixture: o pipeline de exemplo de ponta a ponta, a etapa já
-// concluída que não roda de novo, a conclusão e o enfileiramento na mesma transação e a chamada
-// paga sempre registrada e ligada à etapa.
+// concluída que não roda de novo, a conclusão e o enfileiramento na mesma transação, a chamada
+// paga sempre registrada e ligada à etapa e a leitura do publicado (platform#1073), com o
+// Backoffice simulado por um fetch falso.
 
 const logger = pino({ level: 'silent' });
+const BACKOFFICE_URL = 'http://backoffice-web:3000';
+const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
+const published = await readFile(
+  new URL(import.meta.resolve('@orakel/content-model/fixtures/v1/exemplo-a.ndjson')),
+  'utf8',
+);
+const { end: publishedEnd } = await createPublishedReader({
+  baseUrl: BACKOFFICE_URL,
+  token: GENERATOR_TOKEN,
+  fetch: () => Promise.resolve(new Response(published)),
+})('exemplo-a');
+const publishedCounts = publishedEnd.counts;
 
 let temp: TempDatabase;
 let db: Db;
 let model: ReturnType<typeof fixtureModel>;
 let log: ExecutionLog;
 let queue: QueueRunner | undefined;
+/** URLs que o Backoffice falso recebeu. */
+let reads: string[];
+let readPublished: ReadPublished;
 beforeEach(async () => {
+  reads = [];
+  readPublished = createPublishedReader({
+    baseUrl: BACKOFFICE_URL,
+    token: GENERATOR_TOKEN,
+    fetch: (input) => {
+      reads.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      return Promise.resolve(new Response(published));
+    },
+  });
   temp = await createTempDatabase();
   db = createDb(temp.pool);
   await migrateGenerator(db);
@@ -63,6 +90,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: model }),
     log,
     logger,
+    readPublished,
     ...overrides,
   };
 }
@@ -149,7 +177,7 @@ describe('produção em etapas', () => {
   it('roda o pipeline de exemplo pela fila, da primeira à última etapa, e conclui', async () => {
     queue = startQueueRunner({
       pool: temp.pool,
-      taskList: generatorTasks({ logger, db, models: deps().models, log }),
+      taskList: generatorTasks({ logger, db, models: deps().models, log, readPublished }),
       logger,
     });
     const id = await start();
@@ -161,12 +189,14 @@ describe('produção em etapas', () => {
     const done = await steps(id);
     expect(done.map((step) => [step.step, step.attempts, step.finishedAt !== null])).toEqual([
       ['brief', 1, true],
+      ['published', 1, true],
       ['intro', 1, true],
       ['assemble', 1, true],
     ]);
     // Cada etapa recebeu o pedido e os resultados das anteriores: assemble junta brief e intro.
     expect(done.map((step) => step.result)).toEqual([
       { brief: request.brief, attachments: 1 },
+      { site: 'exemplo-a', counts: publishedCounts },
       { text: introText },
       { brief: request.brief, intro: introText },
     ]);
@@ -176,13 +206,48 @@ describe('produção em etapas', () => {
     const paid = await db.select().from(executions);
     expect(paid).toHaveLength(1);
     expect(paid[0]).toMatchObject({
-      stepId: done[1]?.id,
+      stepId: done[2]?.id,
       siteId: 'jardim',
       recipeId: EXAMPLE_RECIPE_ID,
       outcome: 'succeeded',
     });
     expect(model.doGenerateCalls).toHaveLength(1);
     await expect.poll(jobs).toEqual([]);
+
+    // A leitura foi do site do pedido, uma vez; o token não ficou em linha nenhuma do banco.
+    expect(reads).toEqual([`${BACKOFFICE_URL}/api/export/v1/sites/jardim/snapshot`]);
+    const rows = JSON.stringify([await production(id), done, paid]);
+    expect(rows).not.toContain(GENERATOR_TOKEN);
+  });
+
+  it('Backoffice fora do ar na leitura falha a etapa, sem concluir nem enfileirar a seguinte', async () => {
+    const id = await start();
+    await runStage(deps(), { productionId: id, stage: 'brief' });
+    const offline = createPublishedReader({
+      baseUrl: BACKOFFICE_URL,
+      token: GENERATOR_TOKEN,
+      fetch: () => Promise.reject(new TypeError('fetch failed')),
+    });
+
+    const failed = runStage(deps({ readPublished: offline }), {
+      productionId: id,
+      stage: 'published',
+    });
+    await expect(failed).rejects.toThrow(/network/);
+    await expect(failed).rejects.not.toThrow(GENERATOR_TOKEN);
+    expect((await steps(id))[1]).toMatchObject({
+      step: 'published',
+      attempts: 1,
+      result: null,
+      finishedAt: null,
+    });
+    expect((await jobs()).map((job) => job.key)).not.toContain(`production:${String(id)}:intro`);
+
+    // Com o Backoffice de volta, a nova tentativa conclui a etapa.
+    expect(await runStage(deps(), { productionId: id, stage: 'published' })).toBe(
+      'completed_stage',
+    );
+    expect((await steps(id))[1]).toMatchObject({ step: 'published', attempts: 2 });
   });
 
   it('executar de novo o job de uma etapa concluída não roda a etapa nem abre execução', async () => {
@@ -223,7 +288,7 @@ describe('produção em etapas', () => {
     expect((await steps(id))[0]?.finishedAt).not.toBeNull();
     expect((await jobs()).map((job) => job.key)).toEqual([
       `production:${String(id)}:brief`,
-      `production:${String(id)}:intro`,
+      `production:${String(id)}:published`,
     ]);
   });
 
