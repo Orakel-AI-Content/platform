@@ -44,6 +44,12 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     );
   });
 
+  it('nomeia o limite de tentativas inválido', () => {
+    expect(linesOf({ ...generator, PRODUCTION_STAGE_MAX_ATTEMPTS: 'tres' })).toMatch(
+      /^- PRODUCTION_STAGE_MAX_ATTEMPTS: /,
+    );
+  });
+
   // O vazio é o que o compose repassa para uma variável não definida.
   it.each(['generator', 'generator-migrate'])(
     '%s: DATABASE_URL ausente ou vazia é nomeada',

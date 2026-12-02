@@ -49,6 +49,9 @@ const llmRecipeModels = z.string().transform((value, ctx): RecipeModels => {
   return Object.fromEntries(entries);
 });
 
+/** Tentativas de cada etapa de produção, quando o ambiente não define. */
+export const DEFAULT_STAGE_MAX_ATTEMPTS = 3;
+
 const EnvObjectSchema = z.object({
   /** Porta do servidor HTTP, só na rede interna. */
   GENERATOR_PORT: z.coerce.number().int().min(1).max(65535).default(3100),
@@ -70,6 +73,18 @@ const EnvObjectSchema = z.object({
   LLM_RECIPE_MODELS: blankAsUndefined(llmRecipeModels.default({})),
   /** Chave do provedor; obrigatória fora de `fixture`. */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
+  /**
+   * Tentativas de cada etapa de produção, a primeira inclusa (`max_attempts` do job, platform#1069).
+   * Esgotadas, a produção para com `attempts_exhausted`. Padrão provisório até a rodada real.
+   */
+  PRODUCTION_STAGE_MAX_ATTEMPTS: blankAsUndefined(
+    z.coerce
+      .number()
+      .int('Use um número inteiro de tentativas')
+      .min(1, 'Use ao menos 1 tentativa')
+      .max(25, 'Use no máximo 25 tentativas')
+      .default(DEFAULT_STAGE_MAX_ATTEMPTS),
+  ),
 });
 
 /**
