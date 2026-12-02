@@ -113,6 +113,7 @@ export async function serve(
     models,
     log: createExecutionLog(db),
     ...admission,
+    costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
   });
   const admit = async () => {
     const admitted = await db.transaction((tx) => admitQueued(tx, admission));

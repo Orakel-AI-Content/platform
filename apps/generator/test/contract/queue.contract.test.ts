@@ -9,6 +9,7 @@ import { QUEUE_SCHEMA, startQueueRunner, type QueueRunner } from '../../src/jobs
 import { generatorTasks } from '../../src/jobs/task-list.ts';
 import { PROBE_TASK } from '../../src/jobs/tasks/probe.ts';
 import { createTempDatabase, runMigrateCommand, type TempDatabase } from './helpers.ts';
+import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 
 // A fila do motor (generator_worker) com o runner de verdade, num banco descartável que também
 // tem a fila do Backoffice (graphile_worker, como o apps/backoffice/src/bin/migrate.ts).
@@ -44,6 +45,7 @@ describe('fila do motor', () => {
       models: singleModel(resolveModel('fixture')),
       log: memoryExecutionLog(),
       maxAttempts: 3,
+      costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
       maxRunning: 2,
     });
     queue = startQueueRunner({ pool: db.pool, taskList, logger });

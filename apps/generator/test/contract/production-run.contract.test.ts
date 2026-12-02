@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { executions, productionSteps, productions } from '../../src/db/schema.ts';
+import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { createExecutionLog, type ExecutionLog } from '../../src/executions.ts';
 import {
   migrateQueue,
@@ -31,8 +32,9 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 // Produção em etapas (platform#1067) no Postgres de verdade, com a fila do motor
 // (generator_worker) e o modelo fixture: o pipeline de exemplo de ponta a ponta, a etapa já
 // concluída que não roda de novo, a conclusão e o enfileiramento na mesma transação e a chamada
-// paga sempre registrada e ligada à etapa. E o limite de tentativas por etapa (platform#1069): a
-// falha repetida pela fila até o `max_attempts` e a parada com `attempts_exhausted`.
+// paga sempre registrada e ligada à etapa. O limite de tentativas por etapa (platform#1069): a
+// falha repetida pela fila até o `max_attempts` e a parada com `attempts_exhausted`. E o teto de
+// custo por artigo (platform#1071).
 
 const logger = pino({ level: 'silent' });
 const MAX_ATTEMPTS = 3;
@@ -72,6 +74,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     log,
     logger,
     maxAttempts: MAX_ATTEMPTS,
+    costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
     ...overrides,
   };
@@ -177,6 +180,7 @@ describe('produção em etapas', () => {
         models: deps().models,
         log,
         maxAttempts: MAX_ATTEMPTS,
+        costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
         maxRunning: 2,
       }),
       logger,
@@ -317,7 +321,15 @@ function startQueue(languageModel: MockLanguageModelV4, maxAttempts: number): vo
   const models = singleModel({ id: 'fixture', provider: 'fixture', languageModel });
   queue = startQueueRunner({
     pool: temp.pool,
-    taskList: generatorTasks({ logger, db, models, log, maxAttempts, maxRunning: 2 }),
+    taskList: generatorTasks({
+      logger,
+      db,
+      models,
+      log,
+      maxAttempts,
+      maxRunning: 2,
+      costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+    }),
     logger,
     onEvents: (events) =>
       stopProductionsOnExhaustion(events, { db, logger, admit: { maxAttempts, maxRunning: 2 } }),
@@ -445,5 +457,124 @@ describe('limite de tentativas por etapa', () => {
       await expect.poll(async () => (await production(other)).state).toBe('stopped');
       expect(await production(id)).toMatchObject({ state: 'completed', stopReason: null });
     });
+  });
+});
+
+/** Grava uma execução já encerrada, com o custo dado, ligada à linha da etapa. */
+async function paid(stepId: number, costUsd: number | null, outcome: 'succeeded' | 'failed') {
+  const at = new Date();
+  await db.insert(executions).values({
+    siteId: 'jardim',
+    recipeId: EXAMPLE_RECIPE_ID,
+    recipeVersion: 1,
+    inputs: {},
+    model: 'anthropic:claude-haiku-5-5',
+    costUsd,
+    durationMs: 10,
+    outcome,
+    failureReason: outcome === 'failed' ? 'timeout' : null,
+    startedAt: at,
+    finishedAt: at,
+    stepId,
+  });
+}
+
+async function stepId(id: number, stage: string): Promise<number> {
+  const step = (await steps(id)).find((row) => row.step === stage);
+  if (step === undefined) throw new Error(`etapa ${stage} ausente`);
+  return step.id;
+}
+
+describe('teto de custo por artigo', () => {
+  it('acima do teto, para antes da etapa seguinte, sem chamada paga nem job novo', async () => {
+    const id = await start();
+    await runStage(deps(), { productionId: id, stage: 'brief' });
+    await paid(await stepId(id, 'brief'), 1.5, 'succeeded');
+    const pending = await jobs();
+    const before = await db.select().from(executions);
+
+    expect(await runStage(deps(), { productionId: id, stage: 'intro' })).toBe(
+      'stopped_cost_ceiling',
+    );
+
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(await db.select().from(executions)).toEqual(before);
+    expect(await jobs()).toEqual(pending);
+    const stopped = await production(id);
+    expect(stopped).toMatchObject({ state: 'stopped', stopReason: 'cost_ceiling' });
+    expect(stopped.finishedAt).not.toBeNull();
+    // A etapa em que parou: aberta, sem fim e sem tentativa contada.
+    expect((await steps(id)).map((step) => [step.step, step.attempts, step.finishedAt])).toEqual([
+      ['brief', 1, expect.any(Date)],
+      ['intro', 0, null],
+    ]);
+
+    // O job repetido da produção parada não roda nada.
+    expect(await runStage(deps(), { productionId: id, stage: 'intro' })).toBe(
+      'skipped_inactive_production',
+    );
+  });
+
+  it('a soma inclui as tentativas que falharam na própria etapa', async () => {
+    const id = await start();
+    await runStage(deps(), { productionId: id, stage: 'brief' });
+    // Duas tentativas da intro que falharam depois de pagar, como as deixa o job que o Graphile
+    // repete: a linha da etapa aberta, com as execuções ligadas a ela.
+    await db.insert(productionSteps).values({ productionId: id, step: 'intro', attempts: 2 });
+    const intro = await stepId(id, 'intro');
+    await paid(intro, 0.6, 'failed');
+    await paid(intro, 0.6, 'failed');
+
+    expect(await runStage(deps(), { productionId: id, stage: 'intro' })).toBe(
+      'stopped_cost_ceiling',
+    );
+    expect(await production(id)).toMatchObject({ state: 'stopped', stopReason: 'cost_ceiling' });
+    expect((await steps(id))[1]).toMatchObject({ step: 'intro', attempts: 2, finishedAt: null });
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it('custo igual ao teto, somado exato no banco, e custo desconhecido não param', async () => {
+    const id = await start();
+    await runStage(deps(), { productionId: id, stage: 'brief' });
+    const brief = await stepId(id, 'brief');
+    // Em JS, 0.1 + 0.2 + 0.7 passa de 1; em numeric, é exatamente 1.
+    for (const cost of [0.1, 0.2, 0.7]) await paid(brief, cost, 'succeeded');
+    await paid(brief, null, 'succeeded');
+
+    expect(await runStage(deps(), { productionId: id, stage: 'intro' })).toBe('completed_stage');
+    expect(await runStage(deps(), { productionId: id, stage: 'assemble' })).toBe(
+      'completed_production',
+    );
+    expect(await production(id)).toMatchObject({ state: 'completed', stopReason: null });
+  });
+
+  it('a parada pelo teto libera a vaga para a mais antiga em espera', async () => {
+    const first = await start();
+    await runStage(deps(), { productionId: first, stage: 'brief' });
+    await paid(await stepId(first, 'brief'), 1.5, 'succeeded');
+    const started = await startProduction(db, request, {
+      maxRunning: 1,
+      maxAttempts: MAX_ATTEMPTS,
+    });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const waiting = Number(started.productionId);
+    expect((await production(waiting)).state).toBe('queued');
+
+    expect(await runStage(deps({ maxRunning: 1 }), { productionId: first, stage: 'intro' })).toBe(
+      'stopped_cost_ceiling',
+    );
+
+    expect((await production(waiting)).state).toBe('running');
+    expect((await jobs()).map((job) => job.key)).toContain(`production:${String(waiting)}:brief`);
+  });
+
+  it('com teto menor, o mesmo gasto para a produção', async () => {
+    const id = await start();
+    await runStage(deps(), { productionId: id, stage: 'brief' });
+    await paid(await stepId(id, 'brief'), 0.3, 'succeeded');
+
+    expect(
+      await runStage(deps({ costCeilingUsd: 0.25 }), { productionId: id, stage: 'intro' }),
+    ).toBe('stopped_cost_ceiling');
   });
 });

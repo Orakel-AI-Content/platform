@@ -33,6 +33,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acim
 | `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                              |
 | `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                  |
 | `LLM_API_KEY`                       | —                            | Chave do provedor; obrigatória fora de `fixture`                          |
+| `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                     |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
 | `LOG_LEVEL`                         | `info`                       | Nível do pino                                                             |
@@ -298,8 +299,8 @@ lê a pauta, `intro` é paga (a receita de exemplo) e `assemble` junta as duas a
   em espera mais antiga. Cada tentativa paga fica na sua
   execução, fechada como falha com o motivo.
 
-Rotas de pedido e de andamento, limite de custo e a recuperação depois de queda ficam nas Tasks
-seguintes da workspace#186.
+Rotas de pedido e de andamento e a recuperação depois de queda ficam nas Tasks seguintes da
+workspace#186.
 
 ## Encerramento
 

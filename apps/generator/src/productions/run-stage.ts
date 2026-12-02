@@ -1,6 +1,7 @@
 // Executar uma etapa de produção (workspace#186, platform#1067): o que o job `run-stage` faz.
 //
-// 1. Produção que não está `running` (concluída ou parada) não roda mais nada.
+// 1. Produção que não está `running` (concluída ou parada) não roda mais nada. A que já passou do
+//    teto de custo (platform#1071) para aqui, com a etapa aberta e sem tentativa contada.
 // 2. Abre (ou reabre, contando a tentativa) a linha da etapa em generator.production_steps. Etapa
 //    já concluída não reabre: o job sai sem rodar a etapa nem abrir execução paga. É a linha da
 //    etapa, e não o job, que diz se ela já foi feita (e paga).
@@ -18,7 +19,7 @@ import { ProduceArticleRequestSchema, RunInputsSchema } from '@orakel/generator-
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.ts';
-import { productionSteps, productions } from '../db/schema.ts';
+import { executions, productionSteps, productions } from '../db/schema.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
 import type { StageContext, StageResult } from '../pipelines/pipeline.ts';
@@ -39,6 +40,8 @@ export type RunStageDeps = {
   logger: Logger;
   /** Tentativas da etapa seguinte, ao enfileirá-la (PRODUCTION_STAGE_MAX_ATTEMPTS). */
   maxAttempts: number;
+  /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
+  costCeilingUsd: number;
   timeoutMs?: number;
   now?: () => Date;
   /** Máximo de produções `running` ao mesmo tempo (GENERATOR_MAX_RUNNING_PRODUCTIONS). */
@@ -51,8 +54,30 @@ export type RunStageDeps = {
 export type RunStageOutcome =
   | 'completed_stage'
   | 'completed_production'
+  | 'stopped_cost_ceiling'
   | 'skipped_finished_stage'
   | 'skipped_inactive_production';
+
+/**
+ * Se o custo conhecido da produção já passou do teto. Soma e comparação no SQL, sobre `numeric`
+ * (como os totais de routes/runs.ts): nenhuma soma de ponto flutuante em JS. Entram todas as
+ * execuções ligadas às etapas da produção, inclusive as tentativas que falharam; custo nulo
+ * (preço desconhecido) fica fora da soma.
+ */
+export async function costCeilingExceeded(
+  db: Db,
+  productionId: number,
+  ceilingUsd: number,
+): Promise<boolean> {
+  const [row] = await db
+    .select({
+      exceeded: sql<boolean>`coalesce(sum(${executions.costUsd}), 0) > ${String(ceilingUsd)}::numeric`,
+    })
+    .from(executions)
+    .innerJoin(productionSteps, eq(executions.stepId, productionSteps.id))
+    .where(eq(productionSteps.productionId, productionId));
+  return row?.exceeded === true;
+}
 
 export async function runStage(
   deps: RunStageDeps,
@@ -76,6 +101,32 @@ export async function runStage(
   const stage = stages[index];
   if (stage === undefined) {
     throw new Error(`Etapa ${stageId} fora do pipeline ${found.pipeline.id}`);
+  }
+
+  // Passou do teto: para a produção e deixa a etapa aberta, sem tentativa contada, como a etapa
+  // em que parou. Sem chamada paga nem etapa seguinte na fila.
+  if (await costCeilingExceeded(db, productionId, deps.costCeilingUsd)) {
+    const stopped = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(productions)
+        .set({ state: 'stopped', stopReason: 'cost_ceiling', finishedAt: sql`now()` })
+        .where(and(eq(productions.id, productionId), eq(productions.state, 'running')))
+        .returning({ id: productions.id });
+      if (row === undefined) return false;
+      await tx
+        .insert(productionSteps)
+        .values({ productionId, step: stageId })
+        .onConflictDoNothing({ target: [productionSteps.productionId, productionSteps.step] });
+      // A parada libera a vaga: a mais antiga em espera entra na mesma transação.
+      await admitQueued(tx, { maxRunning: deps.maxRunning, maxAttempts, enqueue });
+      return true;
+    });
+    if (!stopped) return 'skipped_inactive_production';
+    logger.warn(
+      { productionId, stage: stageId, costCeilingUsd: deps.costCeilingUsd },
+      'produção passou do teto de custo; parada antes da etapa',
+    );
+    return 'stopped_cost_ceiling';
   }
 
   // Abre a etapa, ou conta mais uma tentativa; a concluída não volta (o WHERE do conflito).

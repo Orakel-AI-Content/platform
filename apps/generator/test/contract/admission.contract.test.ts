@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { productions } from '../../src/db/schema.ts';
+import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue, QUEUE_SCHEMA } from '../../src/jobs/runner.ts';
 import { fixtureModel } from '../../src/llm/fixture.ts';
@@ -50,6 +51,7 @@ function deps(maxRunning = LIMIT): RunStageDeps {
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
     log: createExecutionLog(db),
     logger,
+    costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning,
     maxAttempts: 3,
   };
