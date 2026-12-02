@@ -146,6 +146,10 @@ services:
       # edge-local, que só escuta o :8081 na rede publish (não na edge).
       DEPLOY_TARGET: local
       EDGE_LOCAL_URL: http://edge-local:8081
+      # Aviso no Slack (#1103): o SLACK_WEBHOOK_URL do .env.local não chega ao local, para um
+      # erro de teste nunca cair no canal de produção. Testar o aviso de verdade:
+      # LOCAL_SLACK_WEBHOOK_URL=<url> pnpm local:up
+      SLACK_WEBHOOK_URL: ${LOCAL_SLACK_WEBHOOK_URL:-}
     networks: [internal, publish]
     depends_on:
       s3-init:
@@ -163,6 +167,8 @@ services:
       LLM_MODEL: ${LOCAL_LLM_MODEL:-fixture}
       LLM_RECIPE_MODELS: ${LOCAL_LLM_RECIPE_MODELS:-}
       BACKOFFICE_URL: http://${BACKOFFICE_UPSTREAM:-backoffice-web:3000}
+      # Aviso da produção parada: só com LOCAL_SLACK_WEBHOOK_URL no shell (ver backoffice-worker).
+      SLACK_WEBHOOK_URL: ${LOCAL_SLACK_WEBHOOK_URL:-}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
 
