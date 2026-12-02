@@ -19,6 +19,7 @@
     "@orakel/generator-contract": "workspace:*",
     "ai": "catalog:",
     "drizzle-orm": "catalog:",
+    "graphile-worker": "catalog:",
     "pg": "catalog:",
     "pino": "catalog:",
     "zod": "catalog:"
