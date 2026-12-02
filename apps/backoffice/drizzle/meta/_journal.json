@@ -288,6 +288,13 @@
       "when": 1796172910012,
       "tag": "0040_chave_de_entrega_dos_conteudos",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796178601756,
+      "tag": "0041_marca_do_aviso_por_projeto",
+      "breakpoints": true
     }
   ]
 }
