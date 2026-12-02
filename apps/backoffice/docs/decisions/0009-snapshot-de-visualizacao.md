@@ -1,7 +1,7 @@
 # 0009 – Snapshot de visualização no lugar das rotas por caminho
 
 - Status: aceito (substitui as rotas `config`, `routes` e `listing` do backlog do 0002)
-- Data: 2026-10-05
+- Data: 2026-10-05 (revisada em 2026-12-01: o snapshot do build aceita o motor, #1066)
 
 ## Contexto
 
@@ -15,7 +15,8 @@ o nome e o formato definitivos das rotas da v1 (seção 10).
 
 - **Rota:** `GET /api/export/v1/sites/{site}/preview-snapshot`, irmã do `snapshot`, só na
   rede interna (o prefixo `/api/export` já é bloqueado no hostname público) e só com o
-  `EXPORT_PREVIEW_TOKEN`. O snapshot do build continua aceitando só o `EXPORT_BUILD_TOKEN`.
+  `EXPORT_PREVIEW_TOKEN`. O snapshot do build aceita o `EXPORT_BUILD_TOKEN` e, para o motor
+  de geração ler o publicado, o `GENERATOR_TOKEN` (ADR 0034 da raiz).
 - **Formato:** o mesmo NDJSON do build (`SnapshotLine` do `content-model/v1`, header com as
   mudanças pendentes inclusive). Muda só a seleção de versões (`VersionSelection` em
   `snapshotLines` e `openSnapshot`): `latest` traz a versão mais recente de cada conteúdo

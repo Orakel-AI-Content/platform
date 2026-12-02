@@ -19,6 +19,10 @@ modo dev atrás do Caddy: `README.md` e `docs/guides/local-setup.md` da raiz.
 é atualizado em `https://<site>.localhost`. Em `/sites`, "Publicar agora" antecipa o build e a
 coluna "Último build" mostra o resultado; falha permanente pausa o site com o motivo.
 
+**API de exportação:** só na rede interna, com um token por consumidor. O `snapshot` (versões
+publicadas) aceita o `EXPORT_BUILD_TOKEN` do build e o `GENERATOR_TOKEN` do motor de geração, que
+lê o publicado (ADR 0034 da raiz); o `preview-snapshot` aceita só o `EXPORT_PREVIEW_TOKEN`.
+
 ## Comandos (nesta pasta)
 
 | Comando                            | O que faz                                           |
