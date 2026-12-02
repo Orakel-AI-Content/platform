@@ -220,6 +220,18 @@ chave estrangeira), receita e versão, entradas, prompt, modelo, tokens, custo e
 curso, depois `succeeded` ou `failed`) e motivo da falha. Os `check`s exigem o motivo na falha
 (e só nela) e fim e duração em todo desfecho (e nunca em `running`). Migrações só aditivas.
 
+A produção em etapas (workspace#186) usa duas tabelas. `generator.productions` tem uma linha
+por artigo pedido: site (sem chave estrangeira), pipeline, pedido recebido, estado (`queued`
+esperando vaga, `running`, e os finais `completed` e `stopped`), motivo da parada
+(`attempts_exhausted`, `cost_ceiling` ou `stalled`), id do conteúdo entregue (sem chave
+estrangeira), criação, último progresso e fim. Os `check`s exigem o motivo na parada (e só nela)
+e o fim nos estados finais (e nunca nos outros). `generator.production_steps` tem uma linha por
+etapa iniciada, única por (produção, etapa), com chave para a produção, resultado, tentativas,
+início e fim; resultado e fim vêm juntos, e só a etapa concluída os tem. `executions.step_id`
+(nulo na geração assistida) aponta para a etapa que pagou a chamada: o custo de uma produção é
+a soma das execuções das etapas dela. As chaves estrangeiras ficam só dentro do schema
+`generator`.
+
 ```sh
 pnpm db:generate   # nova migração a partir de src/db/schema.ts
 pnpm db:migrate    # aplica o que falta; idempotente (lê DATABASE_URL)

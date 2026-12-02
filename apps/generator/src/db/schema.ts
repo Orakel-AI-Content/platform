@@ -8,6 +8,8 @@ import {
   pgSchema,
   text,
   timestamp,
+  unique,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 /**
@@ -25,6 +27,17 @@ export const EXECUTION_OUTCOMES = ['running', 'succeeded', 'failed'] as const;
 export type ExecutionOutcome = (typeof EXECUTION_OUTCOMES)[number];
 export const FINISHED_OUTCOMES = ['succeeded', 'failed'] as const;
 export type FinishedOutcome = (typeof FINISHED_OUTCOMES)[number];
+
+/**
+ * Estado de uma produção em etapas (workspace#186): `queued` esperando vaga, `running` com
+ * etapas em curso, e os finais `completed` e `stopped`. Os mesmos do andamento no contrato.
+ */
+export const PRODUCTION_STATES = ['queued', 'running', 'completed', 'stopped'] as const;
+export type ProductionState = (typeof PRODUCTION_STATES)[number];
+
+/** Por que uma produção parou: tentativas da etapa esgotadas, teto de custo ou prazo sem progresso. */
+export const STOP_REASONS = ['attempts_exhausted', 'cost_ceiling', 'stalled'] as const;
+export type StopReason = (typeof STOP_REASONS)[number];
 
 /**
  * Uma linha por execução de receita (workspace#185). A rota a abre (`running`) antes de chamar o
@@ -55,6 +68,11 @@ export const executions = generator.table(
     failureReason: text(),
     startedAt: timestamp({ withTimezone: true }).notNull(),
     finishedAt: timestamp({ withTimezone: true }),
+    /**
+     * A etapa de produção que pagou esta execução; nula na geração assistida. O custo de uma
+     * produção é a soma das execuções das etapas dela.
+     */
+    stepId: bigint({ mode: 'number' }).references((): AnyPgColumn => productionSteps.id),
   },
   (t) => [
     check('executions_outcome_check', sql`${t.outcome} in ('running', 'succeeded', 'failed')`),
@@ -65,6 +83,75 @@ export const executions = generator.table(
     check(
       'executions_finished_check',
       sql`(${t.outcome} = 'running') = (${t.finishedAt} is null) and (${t.finishedAt} is null) = (${t.durationMs} is null)`,
+    ),
+  ],
+);
+
+/**
+ * Uma linha por produção de artigo pedida pelo Backoffice (workspace#186). `siteId` e
+ * `contentId` (o conteúdo entregue) vêm do Backoffice e ficam sem chave estrangeira, como em
+ * `executions`. `progressedAt` muda a cada etapa concluída, para achar a produção sem progresso.
+ * Os CHECKs exigem o motivo na parada (e só nela), e o fim em todo estado final (e nunca nos outros).
+ */
+export const productions = generator.table(
+  'productions',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    siteId: text().notNull(),
+    pipeline: text().notNull(),
+    /** O pedido recebido, sem o token. */
+    request: jsonb().notNull(),
+    state: text({ enum: PRODUCTION_STATES }).notNull(),
+    stopReason: text({ enum: STOP_REASONS }),
+    contentId: integer(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    progressedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    check(
+      'productions_state_check',
+      sql`${t.state} in ('queued', 'running', 'completed', 'stopped')`,
+    ),
+    check(
+      'productions_stop_reason_check',
+      sql`${t.stopReason} in ('attempts_exhausted', 'cost_ceiling', 'stalled')`,
+    ),
+    check(
+      'productions_stopped_check',
+      sql`(${t.state} = 'stopped') = (${t.stopReason} is not null)`,
+    ),
+    check(
+      'productions_finished_check',
+      sql`(${t.state} in ('completed', 'stopped')) = (${t.finishedAt} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * Uma linha por etapa iniciada de uma produção, única por (produção, etapa). Concluída é a que
+ * tem fim e resultado (os dois juntos, pelo CHECK); a etapa em que a produção parou é a que tem
+ * início e não tem fim. `attempts` conta as tentativas já feitas.
+ */
+export const productionSteps = generator.table(
+  'production_steps',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    productionId: bigint({ mode: 'number' })
+      .notNull()
+      .references(() => productions.id),
+    step: text().notNull(),
+    result: jsonb(),
+    attempts: integer().notNull().default(0),
+    startedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    unique('production_steps_production_step_unique').on(t.productionId, t.step),
+    check('production_steps_attempts_check', sql`${t.attempts} >= 0`),
+    check(
+      'production_steps_finished_check',
+      sql`(${t.finishedAt} is null) = (${t.result} is null)`,
     ),
   ],
 );
