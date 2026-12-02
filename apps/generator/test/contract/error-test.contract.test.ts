@@ -8,6 +8,7 @@ import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { resolveModel, singleModel } from '../../src/llm/model.ts';
 import { QUEUE_SCHEMA, startQueueRunner, type QueueRunner } from '../../src/jobs/runner.ts';
 import { generatorTasks } from '../../src/jobs/task-list.ts';
+import { noStopNotice } from '../../src/productions/notify-stop.ts';
 import { ERROR_TEST_MESSAGE, ERROR_TEST_TASK } from '../../src/jobs/tasks/error-test.ts';
 import { memoryExecutionLog } from '../../src/testing/memory-executions.ts';
 import { createTempDatabase, runMigrateCommand, type TempDatabase } from './helpers.ts';
@@ -47,6 +48,7 @@ describe('erro de teste do motor', () => {
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
         maxRunning: 2,
         heartbeatBaseUrl: undefined,
+        notifyStop: noStopNotice,
       }),
       onEvents: (events) => {
         reportJobFailures(events, { report: (report) => reports.push(report) });

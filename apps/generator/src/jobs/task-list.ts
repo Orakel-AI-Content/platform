@@ -6,6 +6,7 @@ import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
+import type { NotifyStop } from '../productions/notify-stop.ts';
 import { createErrorTestTask, ERROR_TEST_TASK } from './tasks/error-test.ts';
 import { createHeartbeatTask, HEARTBEAT_TASK } from './tasks/heartbeat.ts';
 import { createProbeTask, PROBE_TASK } from './tasks/probe.ts';
@@ -27,6 +28,8 @@ export interface GeneratorTaskDeps {
   costCeilingUsd: number;
   /** Teto de produções `running` (GENERATOR_MAX_RUNNING_PRODUCTIONS), para a admissão. */
   maxRunning: number;
+  /** Aviso no Slack da produção que parou (noStopNotice sem SLACK_WEBHOOK_URL). */
+  notifyStop: NotifyStop;
   /** HEARTBEAT_BASE_URL; sem ela, o sinal de vida não sai. */
   heartbeatBaseUrl: string | undefined;
 }

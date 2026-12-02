@@ -10,6 +10,9 @@
 // Na mesma transação da parada, a vaga liberada admite a produção em espera mais antiga
 // (admission.ts, platform#1070).
 //
+// Depois do commit, a parada é avisada no Slack (notify-stop.ts, platform#1093), uma vez: só quando
+// este UPDATE parou a produção.
+//
 // Só a produção ainda `running` para: outra parada ou a conclusão não são sobrescritas. Erro do
 // banco aqui vira log, nunca derruba o runner. Se o processo cair entre o evento e o UPDATE, a
 // produção fica sem progresso e é a varredura da platform#1068 que a encerra.
@@ -21,28 +24,30 @@ import { z } from 'zod';
 import type { Db } from '../db/client.ts';
 import { productions } from '../db/schema.ts';
 import { admitQueued, type AdmitOptions } from './admission.ts';
+import type { NotifyStop } from './notify-stop.ts';
 import { RUN_STAGE_TASK } from './queue.ts';
 
 const PayloadSchema = z.object({ productionId: z.number().int().positive(), stage: z.string() });
 
 /**
  * Grava a parada por tentativas esgotadas e admite quem espera pela vaga, na mesma transação;
- * `false` se a produção já não estava em curso (e aí ninguém é admitido).
+ * devolve o site da produção parada, ou `undefined` se ela já não estava em curso (e aí ninguém
+ * é admitido).
  */
 export async function stopExhaustedProduction(
   db: Db,
   productionId: number,
   admit: AdmitOptions,
-): Promise<boolean> {
+): Promise<{ siteId: string } | undefined> {
   return db.transaction(async (tx) => {
-    const stopped = await tx
+    const [stopped] = await tx
       .update(productions)
       .set({ state: 'stopped', stopReason: 'attempts_exhausted', finishedAt: sql`now()` })
       .where(and(eq(productions.id, productionId), eq(productions.state, 'running')))
-      .returning({ id: productions.id });
-    if (stopped.length === 0) return false;
+      .returning({ siteId: productions.siteId });
+    if (stopped === undefined) return undefined;
     await admitQueued(tx, admit);
-    return true;
+    return stopped;
   });
 }
 
@@ -53,19 +58,30 @@ function exhaustedStage(job: Job): z.infer<typeof PayloadSchema> | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** Escuta a falha definitiva dos jobs de etapa e para a produção de cada um. */
+/** Escuta a falha definitiva dos jobs de etapa, para a produção de cada um e avisa a parada. */
 export function stopProductionsOnExhaustion(
   events: WorkerEvents,
-  { db, logger, admit }: { db: Db; logger: Logger; admit: AdmitOptions },
+  {
+    db,
+    logger,
+    admit,
+    notifyStop,
+  }: { db: Db; logger: Logger; admit: AdmitOptions; notifyStop: NotifyStop },
 ): void {
   events.on('job:failed', ({ job, error }) => {
     const stage = exhaustedStage(job);
     if (stage === undefined) return;
     const context = { ...stage, attempts: job.attempts, maxAttempts: job.max_attempts };
     stopExhaustedProduction(db, stage.productionId, admit).then(
-      (stopped) => {
-        if (stopped) {
+      async (stopped) => {
+        if (stopped !== undefined) {
           logger.warn({ ...context, err: error }, 'etapa esgotou as tentativas; produção parada');
+          await notifyStop({
+            productionId: stage.productionId,
+            siteId: stopped.siteId,
+            reason: 'attempts_exhausted',
+            stage: stage.stage,
+          });
         } else {
           logger.info(
             context,

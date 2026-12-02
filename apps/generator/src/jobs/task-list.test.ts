@@ -12,6 +12,7 @@ import { PROBE_TASK } from './tasks/probe.ts';
 import { RUN_STAGE_TASK } from './tasks/run-stage.ts';
 import { SWEEP_STALLED_TASK } from './tasks/sweep-stalled.ts';
 import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../env.ts';
+import { noStopNotice } from '../productions/notify-stop.ts';
 
 function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
   return {
@@ -26,6 +27,7 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
+    notifyStop: noStopNotice,
     heartbeatBaseUrl: undefined,
   };
 }

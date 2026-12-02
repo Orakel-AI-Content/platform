@@ -21,10 +21,13 @@
 // vazio desliga) e o filtro do motor (src/sentry.ts), que tira a mensagem livre dos erros. Vão o
 // erro inesperado do HTTP (server.ts) e a falha definitiva de job (`reportJobFailures`, no
 // `job:failed` de cada runner); a tentativa que ainda será repetida não vai.
+// Aviso de parada (src/productions/notify-stop.ts): toda produção parada é avisada no Slack pelo
+// SLACK_WEBHOOK_URL; sem ele, o motor sobe e não avisa.
 // Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
 import { initSentry, reportJobFailures } from '@orakel/monitoring/sentry';
+import { slackWebhook } from '@orakel/monitoring/slack';
 import pino, { type Logger } from 'pino';
 import { createContentDeliverer } from '../backoffice/contents.ts';
 import { createPublishedReader } from '../backoffice/published.ts';
@@ -35,6 +38,7 @@ import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
 import { resolveModels } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
+import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
 import { recoverInterruptedProductions } from '../productions/recover.ts';
 import { stopProductionsOnExhaustion } from '../productions/stop.ts';
 import { generatorEventFilter } from '../sentry.ts';
@@ -118,6 +122,7 @@ export async function serve(
       recipeModels: parsed.LLM_RECIPE_MODELS,
       maxRunningProductions: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
       sentry,
+      stopNotice: parsed.SLACK_WEBHOOK_URL !== undefined,
     },
     'motor no ar',
   );
@@ -125,6 +130,10 @@ export async function serve(
     maxRunning: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
     maxAttempts: parsed.PRODUCTION_STAGE_MAX_ATTEMPTS,
   };
+  const notifyStop =
+    parsed.SLACK_WEBHOOK_URL === undefined
+      ? noStopNotice
+      : createStopNotifier(slackWebhook({ webhookUrl: parsed.SLACK_WEBHOOK_URL }), logger);
   const taskList = generatorTasks({
     logger,
     db,
@@ -141,6 +150,7 @@ export async function serve(
       token: parsed.GENERATOR_TOKEN,
     }),
     costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
+    notifyStop,
     heartbeatBaseUrl: parsed.HEARTBEAT_BASE_URL,
   });
   const admit = async () => {
@@ -161,7 +171,7 @@ export async function serve(
     onStart: admit,
     onEvents: (events) => {
       reportJobFailures(events);
-      stopProductionsOnExhaustion(events, { db, logger, admit: admission });
+      stopProductionsOnExhaustion(events, { db, logger, admit: admission, notifyStop });
     },
   });
   stopQueue = () => queue.stop();

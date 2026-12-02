@@ -10,6 +10,8 @@ import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { slackWebhook } from '@orakel/monitoring/slack';
+
 import { createContentDeliverer } from '../../src/backoffice/contents.ts';
 import { createPublishedReader, type ReadPublished } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
@@ -27,6 +29,7 @@ import { generatorTasks } from '../../src/jobs/task-list.ts';
 import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
+import { createStopNotifier, type StoppedProduction } from '../../src/productions/notify-stop.ts';
 import { RUN_STAGE_TASK } from '../../src/productions/queue.ts';
 import { deliveryKeyOf, runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
@@ -68,7 +71,14 @@ let reads: string[];
 let readPublished: ReadPublished;
 /** Rota interna de conteúdos falsa: cria na primeira entrega da chave, devolve na repetição. */
 let contents: FakeContents;
+/** Avisos de parada (platform#1093) recebidos no teste. */
+let notices: StoppedProduction[];
+const notifyStop = (stopped: StoppedProduction) => {
+  notices.push(stopped);
+  return Promise.resolve();
+};
 beforeEach(async () => {
+  notices = [];
   reads = [];
   contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
   readPublished = createPublishedReader({
@@ -112,6 +122,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     deliverContent: contents.deliverContent,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
+    notifyStop,
     ...overrides,
   };
 }
@@ -221,6 +232,7 @@ describe('produção em etapas', () => {
         deliverContent: contents.deliverContent,
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
         maxRunning: 2,
+        notifyStop,
         heartbeatBaseUrl: undefined,
       }),
       logger,
@@ -536,11 +548,17 @@ function startQueue(languageModel: MockLanguageModelV4, maxAttempts: number): vo
       readPublished,
       deliverContent: contents.deliverContent,
       stallMinutes: 60,
+      notifyStop,
       heartbeatBaseUrl: undefined,
     }),
     logger,
     onEvents: (events) =>
-      stopProductionsOnExhaustion(events, { db, logger, admit: { maxAttempts, maxRunning: 2 } }),
+      stopProductionsOnExhaustion(events, {
+        db,
+        logger,
+        admit: { maxAttempts, maxRunning: 2 },
+        notifyStop,
+      }),
   });
 }
 
@@ -582,6 +600,12 @@ describe('limite de tentativas por etapa', () => {
     }
     // Nada da etapa seguinte na fila: só o job da intro, que falhou de vez.
     expect((await jobs()).map((job) => job.key)).toEqual([`production:${String(id)}:intro`]);
+    // Um aviso só, da falha definitiva: a primeira tentativa, que ainda seria repetida, não avisa.
+    await expect
+      .poll(() => notices)
+      .toEqual([
+        { productionId: id, siteId: 'jardim', reason: 'attempts_exhausted', stage: 'intro' },
+      ]);
   });
 
   it('a etapa que falha e depois passa segue para a seguinte e a produção conclui', async () => {
@@ -590,6 +614,7 @@ describe('limite de tentativas por etapa', () => {
 
     await expect.poll(async () => (await production(id)).state, RETRY_TIMEOUT).toBe('completed');
     expect((await production(id)).stopReason).toBeNull();
+    expect(notices).toEqual([]);
     expect((await steps(id)).map((step) => [step.step, step.attempts])).toEqual([
       ['brief', 1],
       ['published', 1],
@@ -612,6 +637,7 @@ describe('limite de tentativas por etapa', () => {
         db,
         logger,
         admit: { maxAttempts: MAX_ATTEMPTS, maxRunning: 2 },
+        notifyStop,
       });
     });
 
@@ -633,6 +659,22 @@ describe('limite de tentativas por etapa', () => {
       failed(id);
       await expect.poll(async () => (await production(id)).stopReason).toBe('attempts_exhausted');
       expect((await production(id)).state).toBe('stopped');
+      await expect
+        .poll(() => notices)
+        .toEqual([
+          { productionId: id, siteId: 'jardim', reason: 'attempts_exhausted', stage: 'brief' },
+        ]);
+    });
+
+    it('o evento repetido da mesma parada não avisa de novo', async () => {
+      const id = await start();
+      failed(id);
+      await expect.poll(() => notices).toHaveLength(1);
+      failed(id);
+      // Uma parada real depois, para saber que o evento repetido já foi tratado.
+      const other = await start();
+      failed(other);
+      await expect.poll(() => notices.map((notice) => notice.productionId)).toEqual([id, other]);
     });
 
     it('a vaga liberada pela parada admite a produção em espera', async () => {
@@ -655,6 +697,7 @@ describe('limite de tentativas por etapa', () => {
       failed(other);
       await expect.poll(async () => (await production(other)).state).toBe('stopped');
       expect(await production(id)).toMatchObject({ state: 'running', stopReason: null });
+      await expect.poll(() => notices.map((notice) => notice.productionId)).toEqual([other]);
     });
 
     it('não sobrescreve a produção já concluída', async () => {
@@ -667,6 +710,7 @@ describe('limite de tentativas por etapa', () => {
       failed(other);
       await expect.poll(async () => (await production(other)).state).toBe('stopped');
       expect(await production(id)).toMatchObject({ state: 'completed', stopReason: null });
+      await expect.poll(() => notices.map((notice) => notice.productionId)).toEqual([other]);
     });
   });
 });
@@ -724,6 +768,28 @@ describe('teto de custo por artigo', () => {
     expect(await runStage(deps(), { productionId: id, stage: 'intro' })).toBe(
       'skipped_inactive_production',
     );
+    // Um aviso só, com o site, a etapa e o motivo.
+    expect(notices).toEqual([
+      { productionId: id, siteId: 'jardim', reason: 'cost_ceiling', stage: 'intro' },
+    ]);
+  });
+
+  it('com o Slack fora do ar, a parada fica gravada e o job termina sem erro', async () => {
+    const id = await start();
+    await runStage(deps(), { productionId: id, stage: 'brief' });
+    await paid(await stepId(id, 'brief'), 1.5, 'succeeded');
+    const slack = slackWebhook({
+      webhookUrl: 'https://hooks.slack.com/services/T0/B0/segredo',
+      fetch: () => Promise.reject(new Error('rede fora do ar')),
+    });
+
+    expect(
+      await runStage(deps({ notifyStop: createStopNotifier(slack, logger) }), {
+        productionId: id,
+        stage: 'intro',
+      }),
+    ).toBe('stopped_cost_ceiling');
+    expect(await production(id)).toMatchObject({ state: 'stopped', stopReason: 'cost_ceiling' });
   });
 
   it('a soma inclui as tentativas que falharam na própria etapa', async () => {

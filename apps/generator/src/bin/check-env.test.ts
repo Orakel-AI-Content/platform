@@ -88,6 +88,16 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     );
   });
 
+  it('nomeia o webhook do Slack inválido, sem repetir o valor', () => {
+    const lines = linesOf({ ...generator, SLACK_WEBHOOK_URL: 'http://hooks.slack.com/segredo' });
+    expect(lines).toMatch(/^- SLACK_WEBHOOK_URL: /);
+    expect(lines).not.toContain('segredo');
+  });
+
+  it('sem o webhook do Slack, o ambiente passa', () => {
+    expect(checkEnv('generator', { ...generator, SLACK_WEBHOOK_URL: '' })).toEqual({ kind: 'ok' });
+  });
+
   it('fora de fixture, a chave vazia conta como ausente', () => {
     expect(linesOf({ ...generator, LLM_API_KEY: '' })).toMatch(/^- LLM_API_KEY: /);
   });

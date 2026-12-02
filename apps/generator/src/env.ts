@@ -133,6 +133,14 @@ const EnvObjectSchema = z.object({
       .default(DEFAULT_MAX_RUNNING_PRODUCTIONS),
   ),
   /**
+   * Incoming Webhook do canal de alertas (platform#1093), o mesmo do aviso de erros do
+   * Backoffice: a produção que para publica o aviso nele. Vazio, o motor sobe e não avisa. É o
+   * segredo: nunca vai para log nem para a mensagem.
+   */
+  SLACK_WEBHOOK_URL: blankAsUndefined(
+    z.url({ protocol: /^https$/, error: 'Use a URL https do Incoming Webhook' }).optional(),
+  ),
+  /**
    * Endereço do projeto no Healthchecks.io, sem o nome do sinal (platform#1092): a fila do motor
    * envia o sinal `generator` a cada 5 minutos. Vazia desliga o envio. Contém a ping key: nunca
    * vai para log nem para a mensagem de erro.

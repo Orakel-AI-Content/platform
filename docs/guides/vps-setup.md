@@ -855,6 +855,9 @@ O que cada grupo exige:
   `SENTRY_DSN` do Backoffice (Client Keys do projeto do motor, na mesma organização e região).
   O compose o passa como `SENTRY_DSN` do serviço `generator`. Vazia desliga o envio dos erros do
   motor, sem barrar o deploy; DSN que não é URL barra o deploy no `check-env`.
+- **Aviso de produção parada (motor):** o `SLACK_WEBHOOK_URL` chega também ao `generator`, que
+  publica no mesmo canal toda produção parada (tentativas esgotadas, teto de custo ou falta de
+  progresso). Vazio, o motor sobe e não avisa; fora de `https`, o deploy barra a versão.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
   `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e
