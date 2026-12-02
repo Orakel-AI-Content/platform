@@ -88,6 +88,11 @@ const EnvObjectSchema = z.object({
   /** Chave do provedor; obrigatória fora de `fixture`. */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
   /**
+   * Rastreio de erros no projeto do motor no Sentry, separado do Backoffice (o production.env o
+   * guarda como GENERATOR_SENTRY_DSN). Vazio desliga, sem barrar o boot.
+   */
+  SENTRY_DSN: blankAsUndefined(z.url('Use a URL do DSN do Sentry').optional()),
+  /**
    * Prazo, em minutos, sem etapa concluída até a produção em curso parar como `stalled`
    * (platform#1068). Padrão provisório; o definitivo vem da rodada real (workspace#186).
    */

@@ -140,6 +140,26 @@ describe('parseEnv', () => {
     });
   });
 
+  describe('SENTRY_DSN', () => {
+    it.each([
+      ['ausente', undefined],
+      ['vazio', ''],
+    ])('%s, desliga o rastreio sem barrar o boot', (_, dsn) => {
+      expect(parseEnv({ ...FIXTURE, SENTRY_DSN: dsn }).SENTRY_DSN).toBeUndefined();
+    });
+
+    it('aceita o DSN do projeto do motor', () => {
+      const dsn = 'https://chave@o1.ingest.de.sentry.io/2';
+      expect(parseEnv({ ...FIXTURE, SENTRY_DSN: dsn }).SENTRY_DSN).toBe(dsn);
+    });
+
+    it('inválido, barra citando o nome e sem repetir o valor', () => {
+      const dsn = 'sem-esquema-chave-do-dsn';
+      expect(() => parseEnv({ ...FIXTURE, SENTRY_DSN: dsn })).toThrow(/SENTRY_DSN/);
+      expect(() => parseEnv({ ...FIXTURE, SENTRY_DSN: dsn })).not.toThrow(/chave-do-dsn/);
+    });
+  });
+
   it('nunca inclui o valor recebido na mensagem', () => {
     const curto = 'segredo-curto';
     let message = '';
