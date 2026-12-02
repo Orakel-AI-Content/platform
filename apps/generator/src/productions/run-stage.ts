@@ -9,7 +9,8 @@
 //    pelo generateLogged, com a execução ligada à etapa (`executions.step_id`): sem a linha
 //    aberta, não há chamada.
 // 4. Numa transação só: grava o resultado e o fim da etapa, marca o progresso da produção e
-//    enfileira a etapa seguinte — ou, na última, fecha a produção como `completed`.
+//    enfileira a etapa seguinte — ou, na última, fecha a produção como `completed` e admite a
+//    mais antiga em espera na vaga liberada (admission.ts, platform#1070).
 //
 // Erro da etapa (ou do banco) sobe: o job falha e o Graphile tenta de novo. Limite de
 // tentativas e motivo de parada são da platform#1069; a recuperação depois de queda, da #1068.
@@ -25,6 +26,7 @@ import { StageError } from '../pipelines/pipeline.ts';
 import { getPipeline } from '../pipelines/registry.ts';
 import { generateLogged } from '../recipes/generate.ts';
 import { outputName } from '../recipes/recipe.ts';
+import { admitQueued } from './admission.ts';
 import { enqueueStage, type EnqueueStage, type RunStagePayload } from './queue.ts';
 
 /** Prazo de cada chamada paga de uma etapa ao provedor. */
@@ -39,6 +41,8 @@ export type RunStageDeps = {
   costCeilingUsd: number;
   timeoutMs?: number;
   now?: () => Date;
+  /** Máximo de produções `running` ao mesmo tempo (GENERATOR_MAX_RUNNING_PRODUCTIONS). */
+  maxRunning: number;
   /** Só para os testes; em produção, o add_job da fila do motor. */
   enqueue?: EnqueueStage;
 };
@@ -110,6 +114,8 @@ export async function runStage(
         .insert(productionSteps)
         .values({ productionId, step: stageId })
         .onConflictDoNothing({ target: [productionSteps.productionId, productionSteps.step] });
+      // A parada libera a vaga: a mais antiga em espera entra na mesma transação.
+      await admitQueued(tx, { maxRunning: deps.maxRunning, enqueue });
       return true;
     });
     if (!stopped) return 'skipped_inactive_production';
@@ -192,6 +198,7 @@ export async function runStage(
         .update(productions)
         .set({ state: 'completed', progressedAt: sql`now()`, finishedAt: sql`now()` })
         .where(and(eq(productions.id, productionId), eq(productions.state, 'running')));
+      await admitQueued(tx, { maxRunning: deps.maxRunning, enqueue });
     } else {
       await tx
         .update(productions)

@@ -65,12 +65,13 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     log,
     logger,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+    maxRunning: 2,
     ...overrides,
   };
 }
 
 async function start(): Promise<number> {
-  const started = await startProduction(db, request);
+  const started = await startProduction(db, request, { maxRunning: 2 });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -110,7 +111,7 @@ const introText = (FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID] as { text: string }
 
 describe('iniciar produção', () => {
   it('grava a produção em curso e enfileira a primeira etapa na fila dela', async () => {
-    const started = await startProduction(db, request);
+    const started = await startProduction(db, request, { maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
     expect(started.productionId).toMatch(/^[1-9]\d*$/);
     const id = Number(started.productionId);
@@ -134,7 +135,11 @@ describe('iniciar produção', () => {
   });
 
   it('recusa pipeline desconhecido sem gravar produção nem job', async () => {
-    const started = await startProduction(db, { ...request, pipelineId: 'nao-existe' });
+    const started = await startProduction(
+      db,
+      { ...request, pipelineId: 'nao-existe' },
+      { maxRunning: 2 },
+    );
     expect(started).toEqual({ ok: false, code: 'unknown_pipeline', pipelineId: 'nao-existe' });
     expect(await db.select().from(productions)).toEqual([]);
     expect(await jobs()).toEqual([]);
@@ -142,7 +147,9 @@ describe('iniciar produção', () => {
 
   it('não grava a produção se o enfileiramento falhar', async () => {
     const failing = () => Promise.reject(new Error('fila fora do ar'));
-    await expect(startProduction(db, request, { enqueue: failing })).rejects.toThrow('fila fora');
+    await expect(startProduction(db, request, { maxRunning: 2, enqueue: failing })).rejects.toThrow(
+      'fila fora',
+    );
     expect(await db.select().from(productions)).toEqual([]);
   });
 });
@@ -157,6 +164,7 @@ describe('produção em etapas', () => {
         models: deps().models,
         log,
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+        maxRunning: 2,
       }),
       logger,
     });
@@ -354,6 +362,23 @@ describe('teto de custo por artigo', () => {
       'completed_production',
     );
     expect(await production(id)).toMatchObject({ state: 'completed', stopReason: null });
+  });
+
+  it('a parada pelo teto libera a vaga para a mais antiga em espera', async () => {
+    const first = await start();
+    await runStage(deps(), { productionId: first, stage: 'brief' });
+    await paid(await stepId(first, 'brief'), 1.5, 'succeeded');
+    const started = await startProduction(db, request, { maxRunning: 1 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const waiting = Number(started.productionId);
+    expect((await production(waiting)).state).toBe('queued');
+
+    expect(await runStage(deps({ maxRunning: 1 }), { productionId: first, stage: 'intro' })).toBe(
+      'stopped_cost_ceiling',
+    );
+
+    expect((await production(waiting)).state).toBe('running');
+    expect((await jobs()).map((job) => job.key)).toContain(`production:${String(waiting)}:brief`);
   });
 
   it('com teto menor, o mesmo gasto para a produção', async () => {

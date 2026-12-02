@@ -45,6 +45,7 @@ describe('fila do motor', () => {
       models: singleModel(resolveModel('fixture')),
       log: memoryExecutionLog(),
       costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+      maxRunning: 2,
     });
     queue = startQueueRunner({ pool: db.pool, taskList, logger });
 

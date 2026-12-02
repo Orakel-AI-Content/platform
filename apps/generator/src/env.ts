@@ -51,6 +51,8 @@ const llmRecipeModels = z.string().transform((value, ctx): RecipeModels => {
 
 /** Teto de custo por artigo, em dólares, enquanto a rodada real não define o valor. */
 export const DEFAULT_PRODUCTION_COST_CEILING_USD = 1;
+/** Padrão provisório do teto de produções simultâneas; o definitivo sai de uma rodada real. */
+export const DEFAULT_MAX_RUNNING_PRODUCTIONS = 2;
 
 const EnvObjectSchema = z.object({
   /** Porta do servidor HTTP, só na rede interna. */
@@ -82,6 +84,17 @@ const EnvObjectSchema = z.object({
       .number({ error: 'Use um número em dólares, como 1.00' })
       .positive('Use um valor maior que zero')
       .default(DEFAULT_PRODUCTION_COST_CEILING_USD),
+  ),
+  /**
+   * Teto de artigos em produção ao mesmo tempo (platform#1070): conta produções `running`, não
+   * etapas; a produção além dele espera a vez (src/productions/admission.ts).
+   */
+  GENERATOR_MAX_RUNNING_PRODUCTIONS: blankAsUndefined(
+    z.coerce
+      .number()
+      .int('Use um número inteiro')
+      .min(1, 'Use 1 ou mais')
+      .default(DEFAULT_MAX_RUNNING_PRODUCTIONS),
   ),
 });
 
