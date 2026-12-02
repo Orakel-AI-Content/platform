@@ -143,6 +143,68 @@ describe('node src/bin/serve.ts', () => {
     expect(await motor.exited).toBe(0);
   });
 
+  it('sem SENTRY_DSN, sobe com o rastreio desligado', async () => {
+    const motor = start({
+      GENERATOR_PORT: String(await freePort()),
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      ...BACKOFFICE,
+      DATABASE_URL,
+      LLM_MODEL: 'fixture',
+      SENTRY_DSN: '',
+    });
+    await motor.ready();
+    const line = motor
+      .output()
+      .split('\n')
+      .find((entry) => entry.includes('motor no ar'));
+    expect(JSON.parse(line ?? '{}')).toMatchObject({ sentry: false });
+    motor.child.kill('SIGTERM');
+    expect(await motor.exited).toBe(0);
+  });
+
+  it('com SENTRY_DSN, envia o erro inesperado do HTTP com part: generator e sem a mensagem', async () => {
+    // Ingestão falsa do Sentry: guarda o corpo de cada envelope recebido.
+    const envelopes: string[] = [];
+    const ingest = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk: Buffer) => (body += chunk.toString()));
+      req.on('end', () => {
+        envelopes.push(body);
+        res.writeHead(200).end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => ingest.listen(0, '127.0.0.1', resolve));
+    const ingestPort = (ingest.address() as AddressInfo).port;
+    const port = await freePort();
+    const motor = start({
+      GENERATOR_PORT: String(port),
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      ...BACKOFFICE,
+      DATABASE_URL,
+      LLM_MODEL: 'fixture',
+      SENTRY_DSN: `http://chavepublica@127.0.0.1:${String(ingestPort)}/1`,
+    });
+    try {
+      await motor.ready();
+      // O banco está fora do ar: a consulta do andamento falha sem resposta prevista (500).
+      const res = await fetch(`http://127.0.0.1:${port}/v1/productions/1?pauta=segredo`, {
+        headers: { authorization: `Bearer ${TOKEN}` },
+      });
+      expect(res.status).toBe(500);
+      await expect.poll(() => envelopes.join('\n'), { timeout: 10_000 }).toContain('"exception"');
+      const event = envelopes.join('\n');
+      expect(event).toContain('"part":"generator"');
+      expect(event).toContain('"route":"/v1/productions/1"');
+      expect(event).toContain('mensagem omitida pelo motor');
+      expect(event).not.toContain('segredo');
+      expect(event).not.toContain('senha-do-banco');
+    } finally {
+      motor.child.kill('SIGTERM');
+      await motor.exited;
+      await new Promise((resolve) => ingest.close(resolve));
+    }
+  }, 20_000);
+
   it('com LLM_RECIPE_MODELS inválida, não sobe e cita o nome, nunca o valor', async () => {
     const motor = start({
       GENERATOR_SERVICE_TOKEN: TOKEN,

@@ -9,6 +9,7 @@ import {
   RunRecipeResponseSchema,
   TestCallResponseSchema,
 } from '@orakel/generator-contract';
+import type { ReportFailure } from '@orakel/monitoring/sentry';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -44,6 +45,8 @@ const pool = new pg.Pool({ connectionString: 'postgres://orakel:x@127.0.0.1:1/or
 const db = createDb(pool);
 // O registro de execuções fica em memória; o do Postgres é testado no test:contract.
 const executions = memoryExecutionLog();
+// O relato do erro inesperado (Sentry, no motor): os testes conferem quando ele é chamado.
+const report = vi.fn<ReportFailure>();
 
 beforeAll(async () => {
   server = createGeneratorServer(
@@ -56,7 +59,7 @@ beforeAll(async () => {
     singleModel(resolveModel('fixture')),
     db,
     undefined,
-    { executions },
+    { executions, report },
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -635,6 +638,89 @@ describe('POST /v1/test-call com o provedor sem responder', () => {
       expect(Date.now() - started).toBeLessThan(4000);
     } finally {
       await new Promise((resolve) => slow.close(resolve));
+    }
+  });
+});
+
+describe('relato do erro inesperado', () => {
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  afterEach(() => {
+    report.mockClear();
+  });
+
+  it('o 500 internal é relatado uma vez, com o método e a rota sem query', async () => {
+    const res = await fetch(`${base}/v1/productions/1?x=segredo`, { headers: auth });
+    expect(res.status).toBe(500);
+    expect(report).toHaveBeenCalledOnce();
+    expect(report.mock.calls[0]?.[0].tags).toEqual({ method: 'GET', route: '/v1/productions/1' });
+  });
+
+  it.each([
+    ['400', () => fetch(`${base}/v1/test-call`, { method: 'POST', headers: auth, body: '{' }), 400],
+    ['401', () => fetch(`${base}/v1/test-call`, { method: 'POST', body: '{}' }), 401],
+    ['404', () => fetch(`${base}/v1/nada`, { headers: auth }), 404],
+    [
+      '422',
+      () =>
+        fetch(`${base}/v1/run-recipe`, {
+          method: 'POST',
+          headers: auth,
+          body: JSON.stringify({
+            mode: 'generate',
+            recipeId: EXAMPLE_RECIPE_ID,
+            profile: { theme_audience: 'Receitas veganas.', editorial_style: '' },
+            source: { siteId: 'exemplo-a', contentId: 7 },
+          }),
+        }),
+      MISSING_SECTIONS_STATUS,
+    ],
+  ])('a resposta de erro prevista %s não é relatada', async (_, call, status) => {
+    expect((await call()).status).toBe(status);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('o provedor indisponível (503) não é relatado', async () => {
+    const model = {
+      id: 'anthropic:claude-haiku-5-5',
+      provider: 'anthropic' as const,
+      languageModel: new MockLanguageModelV4({
+        modelId: 'claude-haiku-5-5',
+        doGenerate: () =>
+          Promise.reject(
+            new APICallError({
+              message: 'indisponível',
+              url: 'https://api.anthropic.com/v1/messages',
+              requestBodyValues: {},
+              statusCode: 529,
+              isRetryable: true,
+            }),
+          ),
+      }),
+    };
+    const srv = createGeneratorServer(
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+      },
+      singleModel(model),
+      db,
+      undefined,
+      { executions: memoryExecutionLog(), report },
+    );
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    try {
+      const port = (srv.address() as AddressInfo).port;
+      const res = await fetch(`http://127.0.0.1:${String(port)}/v1/test-call`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({ prompt: 'Olá' }),
+      });
+      expect(res.status).toBe(503);
+      expect(report).not.toHaveBeenCalled();
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
     }
   });
 });
