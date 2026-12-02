@@ -15,8 +15,11 @@ export const RUN_STAGE_TASK = 'run-stage';
 /** Payload do job de etapa. */
 export type RunStagePayload = { productionId: number; stage: string };
 
+/** Uma transação em curso. */
+export type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
+
 /** O banco ou a transação em curso. */
-export type Executor = Db | Parameters<Parameters<Db['transaction']>[0]>[0];
+export type Executor = Db | Transaction;
 
 export function productionQueue(productionId: number): string {
   return `production:${String(productionId)}`;
