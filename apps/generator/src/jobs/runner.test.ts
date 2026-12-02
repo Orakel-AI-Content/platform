@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+
 import type { Runner, RunnerOptions } from 'graphile-worker';
 import type pg from 'pg';
 import pino from 'pino';
@@ -16,7 +18,8 @@ function fakeRunner() {
     finish();
     return Promise.resolve();
   });
-  return { runner: { promise, stop } as unknown as Runner, stop };
+  const events = new EventEmitter();
+  return { runner: { promise, stop, events } as unknown as Runner, stop, events };
 }
 
 describe('startQueueRunner', () => {
@@ -34,6 +37,33 @@ describe('startQueueRunner', () => {
 
     await queue.stop();
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('entrega os eventos de cada runner que sobe ao onEvents', async () => {
+    const first = fakeRunner();
+    const second = fakeRunner();
+    const run = vi
+      .fn<(options: RunnerOptions) => Promise<Runner>>()
+      .mockResolvedValueOnce(first.runner)
+      .mockResolvedValueOnce(second.runner);
+    const onEvents = vi.fn();
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      retryMs: 5,
+      onEvents,
+    });
+    await vi.waitFor(() => expect(onEvents).toHaveBeenCalledOnce());
+    expect(onEvents.mock.calls[0]?.[0]).toBe(first.events);
+    // O primeiro runner cai sozinho; o seguinte também é entregue.
+    await first.runner.stop();
+    await vi.waitFor(() => expect(onEvents).toHaveBeenCalledTimes(2));
+    expect(onEvents.mock.calls[1]?.[0]).toBe(second.events);
+
+    await queue.stop();
   });
 
   it('sem banco, tenta de novo até conseguir', async () => {
@@ -84,6 +114,77 @@ describe('startQueueRunner', () => {
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
     await queue.stop();
     expect(second.stop).toHaveBeenCalledOnce();
+  });
+
+  it('roda o beforeFirstRun antes do primeiro run() e repassa o crontab', async () => {
+    const { runner } = fakeRunner();
+    const order: string[] = [];
+    const beforeFirstRun = vi.fn(() => {
+      order.push('before');
+      return Promise.resolve();
+    });
+    const run = vi.fn<(options: RunnerOptions) => Promise<Runner>>(() => {
+      order.push('run');
+      return Promise.resolve(runner);
+    });
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      beforeFirstRun,
+      crontab: '*/5 * * * * sonda',
+    });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(order).toEqual(['before', 'run']);
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ crontab: '*/5 * * * * sonda' });
+    await queue.stop();
+  });
+
+  it('beforeFirstRun que falha é tentado de novo, sem subir o runner antes de dar certo', async () => {
+    const { runner } = fakeRunner();
+    const beforeFirstRun = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+      .mockResolvedValueOnce(undefined);
+    const run = vi.fn<(options: RunnerOptions) => Promise<Runner>>(() => Promise.resolve(runner));
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      beforeFirstRun,
+      retryMs: 5,
+    });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(beforeFirstRun).toHaveBeenCalledTimes(2);
+    await queue.stop();
+  });
+
+  it('beforeFirstRun não roda de novo quando o runner cai e volta', async () => {
+    const first = fakeRunner();
+    const second = fakeRunner();
+    const beforeFirstRun = vi.fn(() => Promise.resolve());
+    const run = vi
+      .fn<(options: RunnerOptions) => Promise<Runner>>()
+      .mockResolvedValueOnce(first.runner)
+      .mockResolvedValueOnce(second.runner);
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      beforeFirstRun,
+      retryMs: 5,
+    });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    await first.runner.stop();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(beforeFirstRun).toHaveBeenCalledOnce();
+    await queue.stop();
   });
 
   it('roda o onStart a cada vez que a fila conecta', async () => {

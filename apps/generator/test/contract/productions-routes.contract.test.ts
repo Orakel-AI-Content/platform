@@ -41,6 +41,7 @@ beforeAll(async () => {
       GENERATOR_VERSION: '1.2.3',
       GENERATOR_SERVICE_TOKEN: TOKEN,
       GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+      PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
     },
     singleModel(resolveModel('fixture')),
     db,
@@ -164,20 +165,27 @@ describe('GET /v1/productions/:id', () => {
         result: {},
         finishedAt: new Date('2026-12-01T10:00:00Z'),
       },
-      { productionId: id, step: 'published', attempts: 2 },
+      {
+        productionId: id,
+        step: 'published',
+        attempts: 1,
+        result: {},
+        finishedAt: new Date('2026-12-01T10:01:00Z'),
+      },
+      { productionId: id, step: 'intro', attempts: 2 },
     ]);
     const res = await progress(String(id));
     expect(ProductionProgressSchema.parse(res.body)).toMatchObject({
       status: 'running',
-      completedStages: ['brief'],
-      currentStage: 'published',
+      completedStages: ['brief', 'published'],
+      currentStage: 'intro',
     });
   });
 
   it('concluída: todas as etapas e o conteúdo entregue', async () => {
     const id = Number(await producedId());
     await db.insert(productionSteps).values(
-      ['brief', 'intro', 'assemble'].map((step, index) => ({
+      ['brief', 'published', 'intro', 'assemble'].map((step, index) => ({
         productionId: id,
         step,
         attempts: 1,
@@ -192,7 +200,7 @@ describe('GET /v1/productions/:id', () => {
     const res = await progress(String(id));
     expect(ProductionProgressSchema.parse(res.body)).toMatchObject({
       status: 'completed',
-      completedStages: ['brief', 'intro', 'assemble'],
+      completedStages: ['brief', 'published', 'intro', 'assemble'],
       currentStage: null,
       contentId: 42,
     });
@@ -202,7 +210,8 @@ describe('GET /v1/productions/:id', () => {
     const id = Number(await producedId());
     await db.insert(productionSteps).values([
       { productionId: id, step: 'brief', attempts: 1, result: {}, finishedAt: sql`now()` },
-      { productionId: id, step: 'published', attempts: 3 },
+      { productionId: id, step: 'published', attempts: 1, result: {}, finishedAt: sql`now()` },
+      { productionId: id, step: 'intro', attempts: 3 },
     ]);
     await db
       .update(productions)
@@ -211,10 +220,10 @@ describe('GET /v1/productions/:id', () => {
     const res = await progress(String(id));
     expect(ProductionProgressSchema.parse(res.body)).toMatchObject({
       status: 'stopped',
-      completedStages: ['brief'],
+      completedStages: ['brief', 'published'],
       currentStage: null,
       stopReason: 'attempts_exhausted',
-      stoppedAtStage: 'published',
+      stoppedAtStage: 'intro',
     });
   });
 

@@ -46,6 +46,12 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     );
   });
 
+  it('nomeia o limite de tentativas inválido', () => {
+    expect(linesOf({ ...generator, PRODUCTION_STAGE_MAX_ATTEMPTS: 'tres' })).toMatch(
+      /^- PRODUCTION_STAGE_MAX_ATTEMPTS: /,
+    );
+  });
+
   it.each(['BACKOFFICE_URL', 'GENERATOR_TOKEN'])(
     'nomeia %s ausente ou vazia (acesso ao Backoffice), sem o valor das outras',
     (name) => {

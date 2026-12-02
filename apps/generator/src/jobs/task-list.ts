@@ -8,12 +8,17 @@ import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
 import { createProbeTask, PROBE_TASK } from './tasks/probe.ts';
 import { createRunStageTask, RUN_STAGE_TASK } from './tasks/run-stage.ts';
+import { createSweepStalledTask, SWEEP_STALLED_TASK } from './tasks/sweep-stalled.ts';
 
 export interface GeneratorTaskDeps {
   logger: Logger;
   db: Db;
   models: ModelSet;
   log: ExecutionLog;
+  /** Prazo sem progresso da varredura (PRODUCTION_STALL_MINUTES). */
+  stallMinutes: number;
+  /** Tentativas de cada etapa de produção (PRODUCTION_STAGE_MAX_ATTEMPTS). */
+  maxAttempts: number;
   readPublished: ReadPublished;
   deliverContent: DeliverContent;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
@@ -22,10 +27,14 @@ export interface GeneratorTaskDeps {
   maxRunning: number;
 }
 
-/** Tasks que o runner do motor executa: a sonda e as etapas das produções. */
+/**
+ * Tasks que o runner do motor executa: a sonda, as etapas das produções e a varredura das
+ * produções sem progresso (no cron, `GENERATOR_CRONTAB`).
+ */
 export function generatorTasks(deps: GeneratorTaskDeps): TaskList {
   return {
     [PROBE_TASK]: createProbeTask(deps.logger),
     [RUN_STAGE_TASK]: createRunStageTask(deps),
+    [SWEEP_STALLED_TASK]: createSweepStalledTask(deps),
   };
 }

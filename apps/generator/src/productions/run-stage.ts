@@ -15,8 +15,9 @@
 //    `contentId` que o resultado dela traz (o conteúdo entregue), e admite a mais antiga em
 //    espera na vaga liberada (admission.ts, platform#1070).
 //
-// Erro da etapa (ou do banco) sobe: o job falha e o Graphile tenta de novo. Limite de
-// tentativas e motivo de parada são da platform#1069; a recuperação depois de queda, da #1068.
+// Erro da etapa (ou do banco) sobe: o job falha e o Graphile tenta de novo, até o `max_attempts`
+// do job (platform#1069). Esgotadas as tentativas, quem para a produção é o handler de
+// `job:failed` (src/productions/stop.ts); a recuperação depois de queda é da platform#1068.
 import { ProduceArticleRequestSchema, RunInputsSchema } from '@orakel/generator-contract';
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
@@ -43,6 +44,8 @@ export type RunStageDeps = {
   models: ModelSet;
   log: ExecutionLog;
   logger: Logger;
+  /** Tentativas da etapa seguinte, ao enfileirá-la (PRODUCTION_STAGE_MAX_ATTEMPTS). */
+  maxAttempts: number;
   /** Leitura do publicado no Backoffice (src/backoffice/published.ts). */
   readPublished: ReadPublished;
   /** Entrega do artigo ao Backoffice (src/backoffice/contents.ts). */
@@ -98,7 +101,7 @@ export async function runStage(
   deps: RunStageDeps,
   { productionId, stage: stageId }: RunStagePayload,
 ): Promise<RunStageOutcome> {
-  const { db, logger, enqueue = enqueueStage } = deps;
+  const { db, logger, maxAttempts, enqueue = enqueueStage } = deps;
   const [production] = await db.select().from(productions).where(eq(productions.id, productionId));
   if (production === undefined) throw new Error(`Produção ${String(productionId)} não existe`);
   if (production.state !== 'running') {
@@ -133,7 +136,7 @@ export async function runStage(
         .values({ productionId, step: stageId })
         .onConflictDoNothing({ target: [productionSteps.productionId, productionSteps.step] });
       // A parada libera a vaga: a mais antiga em espera entra na mesma transação.
-      await admitQueued(tx, { maxRunning: deps.maxRunning, enqueue });
+      await admitQueued(tx, { maxRunning: deps.maxRunning, maxAttempts, enqueue });
       return true;
     });
     if (!stopped) return 'skipped_inactive_production';
@@ -230,13 +233,13 @@ export async function runStage(
           finishedAt: sql`now()`,
         })
         .where(and(eq(productions.id, productionId), eq(productions.state, 'running')));
-      await admitQueued(tx, { maxRunning: deps.maxRunning, enqueue });
+      await admitQueued(tx, { maxRunning: deps.maxRunning, maxAttempts, enqueue });
     } else {
       await tx
         .update(productions)
         .set({ progressedAt: sql`now()` })
         .where(eq(productions.id, productionId));
-      await enqueue(tx, { productionId, stage: next.id });
+      await enqueue(tx, { productionId, stage: next.id }, { maxAttempts });
     }
     return true;
   });

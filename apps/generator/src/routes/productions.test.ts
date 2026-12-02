@@ -46,12 +46,14 @@ describe('produceArticle', () => {
 
   it('pedido fora do contrato é bad_request, antes do banco', async () => {
     expect(
-      await produceArticle(untouchable, { ...valid, brief: '' }, { maxRunning: 2 }),
+      await produceArticle(untouchable, { ...valid, brief: '' }, { maxRunning: 2, maxAttempts: 3 }),
     ).toMatchObject({
       ok: false,
       code: 'bad_request',
     });
-    expect(await produceArticle(untouchable, null, { maxRunning: 2 })).toMatchObject({
+    expect(
+      await produceArticle(untouchable, null, { maxRunning: 2, maxAttempts: 3 }),
+    ).toMatchObject({
       ok: false,
       code: 'bad_request',
     });
@@ -59,7 +61,11 @@ describe('produceArticle', () => {
 
   it('pipeline desconhecido é bad_request, antes do banco', async () => {
     expect(
-      await produceArticle(untouchable, { ...valid, pipelineId: 'nao-existe' }, { maxRunning: 2 }),
+      await produceArticle(
+        untouchable,
+        { ...valid, pipelineId: 'nao-existe' },
+        { maxRunning: 2, maxAttempts: 3 },
+      ),
     ).toEqual({
       ok: false,
       code: 'bad_request',
