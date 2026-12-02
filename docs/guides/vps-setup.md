@@ -809,6 +809,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `SENTRY_API_URL`                    | Vazio, ou `de.sentry.io`     | —        |
 | `HEARTBEAT_BASE_URL`                | Healthchecks.io, ping key    | —        |
 | `LLM_RECIPE_MODELS`                 | Vazio, ou JSON (motor)       | —        |
+| `PRODUCTION_COST_CEILING_USD`       | Vazio, ou dólares (motor)    | —        |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | Vazio, ou inteiro (motor)    | —        |
 
 O que cada grupo exige:
@@ -849,6 +850,11 @@ O que cada grupo exige:
   `{"example":"anthropic:claude-haiku-5-5"}`. Receita inexistente ou modelo inválido barra o
   deploy no `check-env`, que cita só o nome da variável. Modelo fora de `fixture` exige a
   `GENERATOR_LLM_API_KEY`.
+- **`PRODUCTION_COST_CEILING_USD` (motor):** teto de custo por artigo, em dólares; vazia, vale
+  `1.00` (provisório, até a rodada real). A produção cujo custo conhecido passa dele para antes
+  da etapa seguinte, com o motivo do teto; execução de modelo sem preço não conta. Zero,
+  negativo ou não numérico barra o deploy no `check-env`. Não substitui o limite de gasto no
+  painel do provedor.
 - **`GENERATOR_MAX_RUNNING_PRODUCTIONS` (motor):** teto de artigos em produção ao mesmo tempo.
   Vazia, vale o padrão provisório `2`; o definitivo sai de uma rodada real. A produção pedida
   além do teto espera e entra, na ordem de chegada, quando outra termina. Valor que não é

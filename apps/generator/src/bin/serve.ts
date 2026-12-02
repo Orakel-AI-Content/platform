@@ -101,7 +101,14 @@ export async function serve(
     'motor no ar',
   );
   const maxRunning = parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS;
-  const taskList = generatorTasks({ logger, db, models, log: createExecutionLog(db), maxRunning });
+  const taskList = generatorTasks({
+    logger,
+    db,
+    models,
+    log: createExecutionLog(db),
+    costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
+    maxRunning,
+  });
   const admit = async () => {
     const admitted = await db.transaction((tx) => admitQueued(tx, { maxRunning }));
     if (admitted.length > 0) logger.info({ admitted }, 'produções em espera admitidas na partida');

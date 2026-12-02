@@ -8,6 +8,7 @@ import { memoryExecutionLog } from '../testing/memory-executions.ts';
 import { generatorTasks, type GeneratorTaskDeps } from './task-list.ts';
 import { PROBE_TASK } from './tasks/probe.ts';
 import { RUN_STAGE_TASK } from './tasks/run-stage.ts';
+import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../env.ts';
 
 function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
   return {
@@ -16,6 +17,7 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
     db: {} as Db,
     models: singleModel(resolveModel('fixture')),
     log: memoryExecutionLog(),
+    costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
   };
 }

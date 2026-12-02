@@ -12,6 +12,8 @@ export interface GeneratorTaskDeps {
   db: Db;
   models: ModelSet;
   log: ExecutionLog;
+  /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
+  costCeilingUsd: number;
   /** Teto de produções `running` (GENERATOR_MAX_RUNNING_PRODUCTIONS), para a admissão. */
   maxRunning: number;
 }
