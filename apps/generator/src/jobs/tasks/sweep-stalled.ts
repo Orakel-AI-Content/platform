@@ -16,6 +16,8 @@ export interface SweepStalledDeps {
   stallMinutes: number;
   /** Teto de produções `running`, para admitir as em espera na vaga liberada. */
   maxRunning: number;
+  /** Tentativas do job da primeira etapa de quem for admitido (PRODUCTION_STAGE_MAX_ATTEMPTS). */
+  maxAttempts: number;
 }
 
 /**
@@ -23,9 +25,12 @@ export interface SweepStalledDeps {
  * as em espera nas vagas liberadas.
  */
 export function createSweepStalledTask(deps: SweepStalledDeps): Task {
-  const { db, logger, stallMinutes, maxRunning } = deps;
+  const { db, logger, stallMinutes, maxRunning, maxAttempts } = deps;
   return async () => {
-    const { stopped, admitted } = await stopStalledProductions(db, stallMinutes, { maxRunning });
+    const { stopped, admitted } = await stopStalledProductions(db, stallMinutes, {
+      maxRunning,
+      maxAttempts,
+    });
     for (const productionId of stopped) {
       logger.warn({ productionId, stallMinutes }, 'produção sem progresso parada por prazo');
     }

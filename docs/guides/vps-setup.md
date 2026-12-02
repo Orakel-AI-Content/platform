@@ -812,6 +812,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `PRODUCTION_STALL_MINUTES`          | Vazio, ou minutos (motor)    | —        |
 | `PRODUCTION_COST_CEILING_USD`       | Vazio, ou dólares (motor)    | —        |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | Vazio, ou inteiro (motor)    | —        |
+| `PRODUCTION_STAGE_MAX_ATTEMPTS`     | Vazio, ou inteiro (motor)    | —        |
 
 O que cada grupo exige:
 
@@ -819,7 +820,10 @@ O que cada grupo exige:
   sobe nada. O `GENERATOR_SERVICE_TOKEN` é a credencial com que o Backoffice chama o motor
   (seção 16), diferente do `GENERATOR_TOKEN`, que é a do sentido contrário. Ele chega ao motor,
   ao `backoffice-web` (tela de geração assistida) e ao `backoffice-worker` (jobs), e a nenhum
-  outro serviço.
+  outro serviço. O `GENERATOR_TOKEN` chega também ao motor, que lê o publicado pela API de
+  exportação; o motor não sobe sem ele.
+- **`BACKOFFICE_URL` não entra no arquivo:** o `compose.yaml` a fixa no motor em
+  `http://backoffice-web:3000`, a rede interna. O motor não sobe sem ela.
 - **`DATABASE_URL` não entra no arquivo:** o `compose.yaml` a monta de `POSTGRES_USER` e
   `POSTGRES_PASSWORD` para o Backoffice e para o motor (`generator` e `generator-migrate`), que
   usam o mesmo usuário do Postgres; os dados do motor ficam no schema `generator`. O motor não
@@ -863,6 +867,10 @@ O que cada grupo exige:
   Vazia, vale o padrão provisório `2`; o definitivo sai de uma rodada real. A produção pedida
   além do teto espera e entra, na ordem de chegada, quando outra termina. Valor que não é
   inteiro de 1 para cima barra o deploy no `check-env`, que cita só o nome da variável.
+- **`PRODUCTION_STAGE_MAX_ATTEMPTS` (motor):** vazia, cada etapa de uma produção de artigo é
+  tentada até 3 vezes, a primeira inclusa; esgotadas, a produção para com o motivo
+  `attempts_exhausted`. Aceita um inteiro de 1 a 25; outro valor barra o deploy no `check-env`,
+  que cita só o nome da variável. O padrão é provisório até a primeira rodada real.
 - **Sinais no vigia (`HEARTBEAT_BASE_URL`):** além do `backoffice-worker` (a cada 5 minutos), o
   worker confere a cada minuto a página inicial de cada site publicado e, se ela responde 2xx,
   envia o sinal `site-<id do site>` (ex.: `site-exemplo-a`); quem avisa no Slack é o vigia, pela

@@ -3,7 +3,15 @@ import { EnvError, parseEnv } from './env.ts';
 
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
 const DATABASE_URL = 'postgres://orakel:senha-do-banco@postgres:5432/orakel';
-const FIXTURE = { GENERATOR_SERVICE_TOKEN: TOKEN, DATABASE_URL, LLM_MODEL: 'fixture' };
+const BACKOFFICE_URL = 'http://backoffice-web:3000';
+const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
+const FIXTURE = {
+  GENERATOR_SERVICE_TOKEN: TOKEN,
+  BACKOFFICE_URL,
+  GENERATOR_TOKEN,
+  DATABASE_URL,
+  LLM_MODEL: 'fixture',
+};
 
 describe('parseEnv', () => {
   it('aplica os padrões de porta e versão', () => {
@@ -11,10 +19,13 @@ describe('parseEnv', () => {
       GENERATOR_PORT: 3100,
       GENERATOR_VERSION: 'local',
       GENERATOR_SERVICE_TOKEN: TOKEN,
+      BACKOFFICE_URL,
+      GENERATOR_TOKEN,
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
       PRODUCTION_STALL_MINUTES: 60,
+      PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
       PRODUCTION_COST_CEILING_USD: 1,
       GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
     });
@@ -39,6 +50,27 @@ describe('parseEnv', () => {
     it.each(['0', '-5', '1.5', 'uma-hora'])('recusa %s citando o nome', (value) => {
       expect(() => parseEnv({ ...FIXTURE, PRODUCTION_STALL_MINUTES: value })).toThrow(
         /PRODUCTION_STALL_MINUTES/,
+      );
+    });
+  });
+
+  describe('PRODUCTION_STAGE_MAX_ATTEMPTS', () => {
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, usa o padrão de 3', (_, value) => {
+      const env = parseEnv({ ...FIXTURE, PRODUCTION_STAGE_MAX_ATTEMPTS: value });
+      expect(env.PRODUCTION_STAGE_MAX_ATTEMPTS).toBe(3);
+    });
+
+    it('converte o valor recebido como texto', () => {
+      const env = parseEnv({ ...FIXTURE, PRODUCTION_STAGE_MAX_ATTEMPTS: '5' });
+      expect(env.PRODUCTION_STAGE_MAX_ATTEMPTS).toBe(5);
+    });
+
+    it.each(['0', '-1', '2.5', 'tres', '26'])('%s, barra citando o nome', (value) => {
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_STAGE_MAX_ATTEMPTS: value })).toThrow(
+        /PRODUCTION_STAGE_MAX_ATTEMPTS/,
       );
     });
   });
@@ -72,6 +104,24 @@ describe('parseEnv', () => {
   it('cita a variável ausente', () => {
     expect(() => parseEnv({})).toThrow(EnvError);
     expect(() => parseEnv({})).toThrow(/GENERATOR_SERVICE_TOKEN/);
+  });
+
+  describe('Backoffice', () => {
+    it.each(['BACKOFFICE_URL', 'GENERATOR_TOKEN'])(
+      '%s ausente ou vazia, barra citando o nome',
+      (name) => {
+        expect(() => parseEnv({ ...FIXTURE, [name]: undefined })).toThrow(new RegExp(name));
+        expect(() => parseEnv({ ...FIXTURE, [name]: '' })).toThrow(new RegExp(name));
+      },
+    );
+
+    it('token curto ou URL inválida barram sem repetir o valor', () => {
+      const env = { ...FIXTURE, GENERATOR_TOKEN: 'segredo-curto', BACKOFFICE_URL: 'sem-esquema' };
+      expect(() => parseEnv(env)).toThrow(
+        /GENERATOR_TOKEN.*BACKOFFICE_URL|BACKOFFICE_URL.*GENERATOR_TOKEN/,
+      );
+      expect(() => parseEnv(env)).not.toThrow(/segredo-curto|sem-esquema/);
+    });
   });
 
   describe('DATABASE_URL', () => {
@@ -144,6 +194,8 @@ describe('parseEnv', () => {
       );
       const env = parseEnv({
         GENERATOR_SERVICE_TOKEN: TOKEN,
+        BACKOFFICE_URL,
+        GENERATOR_TOKEN,
         DATABASE_URL,
         LLM_API_KEY: 'chave-do-provedor',
       });

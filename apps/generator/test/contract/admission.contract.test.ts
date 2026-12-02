@@ -1,8 +1,10 @@
+import { readFile } from 'node:fs/promises';
 import { ProduceArticleRequestSchema } from '@orakel/generator-contract';
 import { asc, eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createPublishedReader } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { productions } from '../../src/db/schema.ts';
@@ -24,6 +26,16 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 const logger = pino({ level: 'silent' });
 const LIMIT = 2;
+/** Backoffice falso: a etapa `published` lê sempre o snapshot de exemplo. */
+const published = await readFile(
+  new URL(import.meta.resolve('@orakel/content-model/fixtures/v1/exemplo-a.ndjson')),
+  'utf8',
+);
+const readPublished = createPublishedReader({
+  baseUrl: 'http://backoffice-web:3000',
+  token: 'token-do-motor-para-o-backoffice-0001',
+  fetch: () => Promise.resolve(new Response(published)),
+});
 
 let temp: TempDatabase;
 let db: Db;
@@ -51,13 +63,15 @@ function deps(maxRunning = LIMIT): RunStageDeps {
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
     log: createExecutionLog(db),
     logger,
+    readPublished,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning,
+    maxAttempts: 3,
   };
 }
 
 async function start(maxRunning = LIMIT): Promise<number> {
-  const started = await startProduction(db, request, { maxRunning });
+  const started = await startProduction(db, request, { maxRunning, maxAttempts: 3 });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -84,7 +98,7 @@ async function jobKeys() {
 
 /** Roda as etapas do pipeline de exemplo até concluir a produção. */
 async function complete(id: number) {
-  for (const stage of ['brief', 'intro', 'assemble']) {
+  for (const stage of ['brief', 'published', 'intro', 'assemble']) {
     await runStage(deps(), { productionId: id, stage });
   }
 }
@@ -102,7 +116,9 @@ describe('admissão de produções', () => {
 
   it('pedidos simultâneos nunca passam do limite', async () => {
     const started = await Promise.all(
-      Array.from({ length: 8 }, () => startProduction(db, request, { maxRunning: LIMIT })),
+      Array.from({ length: 8 }, () =>
+        startProduction(db, request, { maxRunning: LIMIT, maxAttempts: 3 }),
+      ),
     );
     expect(started.every((result) => result.ok)).toBe(true);
     expect(await idsIn('running')).toHaveLength(LIMIT);
@@ -111,7 +127,7 @@ describe('admissão de produções', () => {
     // Admissões concorrentes, sem pedido novo, também não.
     await Promise.all(
       Array.from({ length: 4 }, () =>
-        db.transaction((tx) => admitQueued(tx, { maxRunning: LIMIT })),
+        db.transaction((tx) => admitQueued(tx, { maxRunning: LIMIT, maxAttempts: 3 })),
       ),
     );
     expect(await idsIn('running')).toHaveLength(LIMIT);
@@ -147,7 +163,7 @@ describe('admissão de produções', () => {
         .update(productions)
         .set({ state: 'stopped', stopReason: 'stalled', finishedAt: sql`now()` })
         .where(eq(productions.id, first));
-      expect(await admitQueued(tx, { maxRunning: LIMIT })).toEqual([third]);
+      expect(await admitQueued(tx, { maxRunning: LIMIT, maxAttempts: 3 })).toEqual([third]);
     });
 
     expect(await idsIn('running')).toContain(third);
@@ -158,12 +174,16 @@ describe('admissão de produções', () => {
     const ids = [await start(), await start(), await start(), await start()];
 
     // As `running` sobrevivem à queda; a partida não admite ninguém além delas.
-    const atBoot = await db.transaction((tx) => admitQueued(tx, { maxRunning: LIMIT }));
+    const atBoot = await db.transaction((tx) =>
+      admitQueued(tx, { maxRunning: LIMIT, maxAttempts: 3 }),
+    );
     expect(atBoot).toEqual([]);
     expect(await idsIn('running')).toEqual(ids.slice(0, LIMIT));
 
     // Limite maior na versão nova: a partida admite a mais antiga em espera.
-    const raised = await db.transaction((tx) => admitQueued(tx, { maxRunning: LIMIT + 1 }));
+    const raised = await db.transaction((tx) =>
+      admitQueued(tx, { maxRunning: LIMIT + 1, maxAttempts: 3 }),
+    );
     expect(raised).toEqual([ids[LIMIT]]);
     expect(await idsIn('queued')).toEqual([ids[LIMIT + 1]]);
   });

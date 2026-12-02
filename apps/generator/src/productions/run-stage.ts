@@ -7,16 +7,18 @@
 //    etapa, e não o job, que diz se ela já foi feita (e paga).
 // 3. Roda a etapa com o pedido da produção e os resultados das anteriores. A chamada paga passa
 //    pelo generateLogged, com a execução ligada à etapa (`executions.step_id`): sem a linha
-//    aberta, não há chamada.
+//    aberta, não há chamada. A leitura do publicado vai presa ao site do pedido.
 // 4. Numa transação só: grava o resultado e o fim da etapa, marca o progresso da produção e
 //    enfileira a etapa seguinte — ou, na última, fecha a produção como `completed` e admite a
 //    mais antiga em espera na vaga liberada (admission.ts, platform#1070).
 //
-// Erro da etapa (ou do banco) sobe: o job falha e o Graphile tenta de novo. Limite de
-// tentativas e motivo de parada são da platform#1069; a recuperação depois de queda, da #1068.
+// Erro da etapa (ou do banco) sobe: o job falha e o Graphile tenta de novo, até o `max_attempts`
+// do job (platform#1069). Esgotadas as tentativas, quem para a produção é o handler de
+// `job:failed` (src/productions/stop.ts); a recuperação depois de queda é da platform#1068.
 import { ProduceArticleRequestSchema, RunInputsSchema } from '@orakel/generator-contract';
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import { executions, productionSteps, productions } from '../db/schema.ts';
 import type { ExecutionLog } from '../executions.ts';
@@ -37,6 +39,10 @@ export type RunStageDeps = {
   models: ModelSet;
   log: ExecutionLog;
   logger: Logger;
+  /** Tentativas da etapa seguinte, ao enfileirá-la (PRODUCTION_STAGE_MAX_ATTEMPTS). */
+  maxAttempts: number;
+  /** Leitura do publicado no Backoffice (src/backoffice/published.ts). */
+  readPublished: ReadPublished;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
   costCeilingUsd: number;
   timeoutMs?: number;
@@ -80,7 +86,7 @@ export async function runStage(
   deps: RunStageDeps,
   { productionId, stage: stageId }: RunStagePayload,
 ): Promise<RunStageOutcome> {
-  const { db, logger, enqueue = enqueueStage } = deps;
+  const { db, logger, maxAttempts, enqueue = enqueueStage } = deps;
   const [production] = await db.select().from(productions).where(eq(productions.id, productionId));
   if (production === undefined) throw new Error(`Produção ${String(productionId)} não existe`);
   if (production.state !== 'running') {
@@ -115,7 +121,7 @@ export async function runStage(
         .values({ productionId, step: stageId })
         .onConflictDoNothing({ target: [productionSteps.productionId, productionSteps.step] });
       // A parada libera a vaga: a mais antiga em espera entra na mesma transação.
-      await admitQueued(tx, { maxRunning: deps.maxRunning, enqueue });
+      await admitQueued(tx, { maxRunning: deps.maxRunning, maxAttempts, enqueue });
       return true;
     });
     if (!stopped) return 'skipped_inactive_production';
@@ -182,6 +188,7 @@ export async function runStage(
       if (!result.ok) throw new StageError(`Receita ${recipe.id}: ${result.message}`);
       return result.generated.output;
     },
+    readPublished: () => deps.readPublished(request.siteId),
   };
   const result = await stage.run(context);
 
@@ -198,13 +205,13 @@ export async function runStage(
         .update(productions)
         .set({ state: 'completed', progressedAt: sql`now()`, finishedAt: sql`now()` })
         .where(and(eq(productions.id, productionId), eq(productions.state, 'running')));
-      await admitQueued(tx, { maxRunning: deps.maxRunning, enqueue });
+      await admitQueued(tx, { maxRunning: deps.maxRunning, maxAttempts, enqueue });
     } else {
       await tx
         .update(productions)
         .set({ progressedAt: sql`now()` })
         .where(eq(productions.id, productionId));
-      await enqueue(tx, { productionId, stage: next.id });
+      await enqueue(tx, { productionId, stage: next.id }, { maxAttempts });
     }
     return true;
   });

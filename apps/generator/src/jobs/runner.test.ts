@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+
 import type { Runner, RunnerOptions } from 'graphile-worker';
 import type pg from 'pg';
 import pino from 'pino';
@@ -16,7 +18,8 @@ function fakeRunner() {
     finish();
     return Promise.resolve();
   });
-  return { runner: { promise, stop } as unknown as Runner, stop };
+  const events = new EventEmitter();
+  return { runner: { promise, stop, events } as unknown as Runner, stop, events };
 }
 
 describe('startQueueRunner', () => {
@@ -34,6 +37,33 @@ describe('startQueueRunner', () => {
 
     await queue.stop();
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('entrega os eventos de cada runner que sobe ao onEvents', async () => {
+    const first = fakeRunner();
+    const second = fakeRunner();
+    const run = vi
+      .fn<(options: RunnerOptions) => Promise<Runner>>()
+      .mockResolvedValueOnce(first.runner)
+      .mockResolvedValueOnce(second.runner);
+    const onEvents = vi.fn();
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      retryMs: 5,
+      onEvents,
+    });
+    await vi.waitFor(() => expect(onEvents).toHaveBeenCalledOnce());
+    expect(onEvents.mock.calls[0]?.[0]).toBe(first.events);
+    // O primeiro runner cai sozinho; o seguinte também é entregue.
+    await first.runner.stop();
+    await vi.waitFor(() => expect(onEvents).toHaveBeenCalledTimes(2));
+    expect(onEvents.mock.calls[1]?.[0]).toBe(second.events);
+
+    await queue.stop();
   });
 
   it('sem banco, tenta de novo até conseguir', async () => {

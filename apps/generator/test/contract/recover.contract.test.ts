@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { EXAMPLE_RECIPE_ID, ProduceArticleRequestSchema } from '@orakel/generator-contract';
 import { asc, eq } from 'drizzle-orm';
 import { quickAddJob, runMigrations } from 'graphile-worker';
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { executions, productionSteps, productions } from '../../src/db/schema.ts';
+import { createPublishedReader } from '../../src/backoffice/published.ts';
 import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { createExecutionLog, type ExecutionLog } from '../../src/executions.ts';
 import {
@@ -40,6 +42,17 @@ const logger = pino({ level: 'silent' });
 const DEAD_WORKER = 'worker-do-processo-morto';
 /** Folga para as produções dos testes nunca esperarem vaga, salvo onde o teste pede. */
 const MAX_RUNNING = 10;
+const MAX_ATTEMPTS = 3;
+// O Backoffice simulado: a etapa `published` lê o snapshot de exemplo, sem rede.
+const published = await readFile(
+  new URL(import.meta.resolve('@orakel/content-model/fixtures/v1/exemplo-a.ndjson')),
+  'utf8',
+);
+const readPublished = createPublishedReader({
+  baseUrl: 'http://backoffice-web:3000',
+  token: 'token-do-motor-para-o-backoffice-0001',
+  fetch: () => Promise.resolve(new Response(published)),
+});
 
 let temp: TempDatabase;
 let db: Db;
@@ -78,12 +91,14 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     logger,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: MAX_RUNNING,
+    maxAttempts: MAX_ATTEMPTS,
+    readPublished,
     ...overrides,
   };
 }
 
 async function start(maxRunning = MAX_RUNNING): Promise<number> {
-  const started = await startProduction(db, request, { maxRunning });
+  const started = await startProduction(db, request, { maxRunning, maxAttempts: MAX_ATTEMPTS });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -126,10 +141,11 @@ async function lockOwners(schema: string): Promise<string[]> {
   return rows.map((row) => row.locked_by);
 }
 
-/** O processo anterior: concluiu a primeira etapa e morreu no meio da chamada paga da segunda. */
+/** O processo anterior: concluiu as etapas sem custo e morreu no meio da chamada paga da intro. */
 async function crashDuringIntro(): Promise<{ id: number; interruptedRunId: string }> {
   const id = await start();
   expect(await runStage(deps(), { productionId: id, stage: 'brief' })).toBe('completed_stage');
+  expect(await runStage(deps(), { productionId: id, stage: 'published' })).toBe('completed_stage');
   const [intro] = await db
     .insert(productionSteps)
     .values({ productionId: id, step: 'intro', attempts: 1 })
@@ -180,6 +196,7 @@ describe('recuperação na partida', () => {
     const done = await steps(id);
     expect(done.map((step) => [step.step, step.attempts, step.finishedAt !== null])).toEqual([
       ['brief', 1, true],
+      ['published', 1, true],
       ['intro', 2, true],
       ['assemble', 1, true],
     ]);
@@ -189,8 +206,8 @@ describe('recuperação na partida', () => {
     const paid = await db.select().from(executions).orderBy(asc(executions.id));
     expect(paid.map((row) => [String(row.id), row.stepId, row.outcome, row.failureReason])).toEqual(
       [
-        [interruptedRunId, done[1]?.id, 'failed', INTERRUPTED_REASON],
-        [expect.any(String), done[1]?.id, 'succeeded', null],
+        [interruptedRunId, done[2]?.id, 'failed', INTERRUPTED_REASON],
+        [expect.any(String), done[2]?.id, 'succeeded', null],
       ],
     );
     expect(model.doGenerateCalls).toHaveLength(1);
@@ -257,7 +274,7 @@ describe('varredura das produções sem progresso', () => {
     const stalled = await start();
     const recent = await start();
     const finished = await start();
-    for (const stage of ['brief', 'intro', 'assemble']) {
+    for (const stage of ['brief', 'published', 'intro', 'assemble']) {
       await runStage(deps(), { productionId: finished, stage });
     }
     await stalledFor(stalled, 61);
@@ -265,7 +282,9 @@ describe('varredura das produções sem progresso', () => {
     await stalledFor(finished, 600);
     const finishedBefore = await production(finished);
 
-    expect(await stopStalledProductions(db, 60, { maxRunning: MAX_RUNNING })).toEqual({
+    expect(
+      await stopStalledProductions(db, 60, { maxRunning: MAX_RUNNING, maxAttempts: MAX_ATTEMPTS }),
+    ).toEqual({
       stopped: [stalled],
       admitted: [],
     });
@@ -289,7 +308,9 @@ describe('varredura das produções sem progresso', () => {
     expect(await production(waiting)).toMatchObject({ state: 'queued' });
     await stalledFor(stalled, 61);
 
-    expect(await stopStalledProductions(db, 60, { maxRunning: 1 })).toEqual({
+    expect(
+      await stopStalledProductions(db, 60, { maxRunning: 1, maxAttempts: MAX_ATTEMPTS }),
+    ).toEqual({
       stopped: [stalled],
       admitted: [waiting],
     });
@@ -300,7 +321,9 @@ describe('varredura das produções sem progresso', () => {
     await start(1);
     const waiting = await start(1);
 
-    expect(await stopStalledProductions(db, 60, { maxRunning: 2 })).toEqual({
+    expect(
+      await stopStalledProductions(db, 60, { maxRunning: 2, maxAttempts: MAX_ATTEMPTS }),
+    ).toEqual({
       stopped: [],
       admitted: [],
     });

@@ -8,8 +8,11 @@
 // padrão e o de cada receita) são resolvidos aqui, uma vez.
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
-// os mesmos modelos e o mesmo registro de execuções do HTTP. A cada vez que a fila conecta, as
-// produções em espera são admitidas até o GENERATOR_MAX_RUNNING_PRODUCTIONS (platform#1070).
+// os mesmos modelos e o mesmo registro de execuções do HTTP, e leem o publicado no Backoffice
+// (BACKOFFICE_URL, com o GENERATOR_TOKEN). A cada vez que a fila conecta, as produções em espera
+// são admitidas até o GENERATOR_MAX_RUNNING_PRODUCTIONS (platform#1070); a etapa que esgota as
+// tentativas (PRODUCTION_STAGE_MAX_ATTEMPTS) para a produção pelo `job:failed` de cada runner, e
+// a vaga liberada admite a próxima.
 // Recuperação (src/productions/recover.ts): antes de a fila pegar o primeiro job, as execuções
 // abertas antes desta partida fecham como interrompidas e as travas do processo anterior soltam;
 // é tentada de novo com a fila enquanto o Postgres estiver fora. O cron da fila para as produções
@@ -18,6 +21,7 @@
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';
+import { createPublishedReader } from '../backoffice/published.ts';
 import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
 import { createExecutionLog } from '../executions.ts';
@@ -27,6 +31,7 @@ import { GENERATOR_CRONTAB } from '../jobs/tasks/sweep-stalled.ts';
 import { resolveModels } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
 import { recoverInterruptedProductions } from '../productions/recover.ts';
+import { stopProductionsOnExhaustion } from '../productions/stop.ts';
 import { createGeneratorServer } from '../server.ts';
 
 interface SignalSource {
@@ -108,18 +113,25 @@ export async function serve(
     },
     'motor no ar',
   );
-  const maxRunning = parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS;
+  const admission = {
+    maxRunning: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
+    maxAttempts: parsed.PRODUCTION_STAGE_MAX_ATTEMPTS,
+  };
   const taskList = generatorTasks({
     logger,
     db,
     models,
     log: createExecutionLog(db),
     stallMinutes: parsed.PRODUCTION_STALL_MINUTES,
+    ...admission,
+    readPublished: createPublishedReader({
+      baseUrl: parsed.BACKOFFICE_URL,
+      token: parsed.GENERATOR_TOKEN,
+    }),
     costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
-    maxRunning,
   });
   const admit = async () => {
-    const admitted = await db.transaction((tx) => admitQueued(tx, { maxRunning }));
+    const admitted = await db.transaction((tx) => admitQueued(tx, admission));
     if (admitted.length > 0) logger.info({ admitted }, 'produções em espera admitidas na partida');
   };
   const queue = startQueueRunner({
@@ -134,6 +146,7 @@ export async function serve(
       }
     },
     onStart: admit,
+    onEvents: (events) => stopProductionsOnExhaustion(events, { db, logger, admit: admission }),
   });
   stopQueue = () => queue.stop();
   await closed;

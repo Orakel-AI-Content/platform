@@ -1,8 +1,15 @@
+import { readFile } from 'node:fs/promises';
 import { EXAMPLE_RECIPE_ID, ProduceArticleRequestSchema } from '@orakel/generator-contract';
 import { asc, eq } from 'drizzle-orm';
 import pino from 'pino';
+import { EventEmitter } from 'node:events';
+
+import type { Job, WorkerEvents } from 'graphile-worker';
+import { APICallError } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createPublishedReader, type ReadPublished } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { executions, productionSteps, productions } from '../../src/db/schema.ts';
@@ -21,21 +28,50 @@ import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
 import { RUN_STAGE_TASK } from '../../src/productions/queue.ts';
 import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
+import { stopProductionsOnExhaustion } from '../../src/productions/stop.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 // Produção em etapas (platform#1067) no Postgres de verdade, com a fila do motor
 // (generator_worker) e o modelo fixture: o pipeline de exemplo de ponta a ponta, a etapa já
-// concluída que não roda de novo, a conclusão e o enfileiramento na mesma transação e a chamada
-// paga sempre registrada e ligada à etapa. E o teto de custo por artigo (platform#1071).
+// concluída que não roda de novo, a conclusão e o enfileiramento na mesma transação, a chamada
+// paga sempre registrada e ligada à etapa e a leitura do publicado (platform#1073), com o
+// Backoffice simulado por um fetch falso. O limite de tentativas por etapa (platform#1069): a
+// falha repetida pela fila até o `max_attempts` e a parada com `attempts_exhausted`. E o teto de
+// custo por artigo (platform#1071).
 
 const logger = pino({ level: 'silent' });
+const MAX_ATTEMPTS = 3;
+const BACKOFFICE_URL = 'http://backoffice-web:3000';
+const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
+const published = await readFile(
+  new URL(import.meta.resolve('@orakel/content-model/fixtures/v1/exemplo-a.ndjson')),
+  'utf8',
+);
+const { end: publishedEnd } = await createPublishedReader({
+  baseUrl: BACKOFFICE_URL,
+  token: GENERATOR_TOKEN,
+  fetch: () => Promise.resolve(new Response(published)),
+})('exemplo-a');
+const publishedCounts = publishedEnd.counts;
 
 let temp: TempDatabase;
 let db: Db;
 let model: ReturnType<typeof fixtureModel>;
 let log: ExecutionLog;
 let queue: QueueRunner | undefined;
+/** URLs que o Backoffice falso recebeu. */
+let reads: string[];
+let readPublished: ReadPublished;
 beforeEach(async () => {
+  reads = [];
+  readPublished = createPublishedReader({
+    baseUrl: BACKOFFICE_URL,
+    token: GENERATOR_TOKEN,
+    fetch: (input) => {
+      reads.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      return Promise.resolve(new Response(published));
+    },
+  });
   temp = await createTempDatabase();
   db = createDb(temp.pool);
   await migrateGenerator(db);
@@ -64,6 +100,8 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: model }),
     log,
     logger,
+    maxAttempts: MAX_ATTEMPTS,
+    readPublished,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
     ...overrides,
@@ -71,7 +109,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
 }
 
 async function start(): Promise<number> {
-  const started = await startProduction(db, request, { maxRunning: 2 });
+  const started = await startProduction(db, request, { maxAttempts: MAX_ATTEMPTS, maxRunning: 2 });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -97,8 +135,10 @@ async function jobs() {
     queue: string | null;
     key: string | null;
     payload: unknown;
+    maxAttempts: number;
   }>(
-    `select t.identifier as task, q.queue_name as queue, j.key, j.payload
+    `select t.identifier as task, q.queue_name as queue, j.key, j.payload,
+            j.max_attempts as "maxAttempts"
        from "${QUEUE_SCHEMA}"._private_jobs j
        join "${QUEUE_SCHEMA}"._private_tasks t on t.id = j.task_id
        left join "${QUEUE_SCHEMA}"._private_job_queues q on q.id = j.job_queue_id
@@ -111,7 +151,10 @@ const introText = (FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID] as { text: string }
 
 describe('iniciar produção', () => {
   it('grava a produção em curso e enfileira a primeira etapa na fila dela', async () => {
-    const started = await startProduction(db, request, { maxRunning: 2 });
+    const started = await startProduction(db, request, {
+      maxAttempts: MAX_ATTEMPTS,
+      maxRunning: 2,
+    });
     if (!started.ok) throw new Error('produção não iniciada');
     expect(started.productionId).toMatch(/^[1-9]\d*$/);
     const id = Number(started.productionId);
@@ -130,6 +173,7 @@ describe('iniciar produção', () => {
         queue: `production:${String(id)}`,
         key: `production:${String(id)}:brief`,
         payload: { productionId: id, stage: 'brief' },
+        maxAttempts: MAX_ATTEMPTS,
       },
     ]);
   });
@@ -138,7 +182,7 @@ describe('iniciar produção', () => {
     const started = await startProduction(
       db,
       { ...request, pipelineId: 'nao-existe' },
-      { maxRunning: 2 },
+      { maxAttempts: MAX_ATTEMPTS, maxRunning: 2 },
     );
     expect(started).toEqual({ ok: false, code: 'unknown_pipeline', pipelineId: 'nao-existe' });
     expect(await db.select().from(productions)).toEqual([]);
@@ -147,9 +191,9 @@ describe('iniciar produção', () => {
 
   it('não grava a produção se o enfileiramento falhar', async () => {
     const failing = () => Promise.reject(new Error('fila fora do ar'));
-    await expect(startProduction(db, request, { maxRunning: 2, enqueue: failing })).rejects.toThrow(
-      'fila fora',
-    );
+    await expect(
+      startProduction(db, request, { maxAttempts: MAX_ATTEMPTS, maxRunning: 2, enqueue: failing }),
+    ).rejects.toThrow('fila fora');
     expect(await db.select().from(productions)).toEqual([]);
   });
 });
@@ -164,6 +208,8 @@ describe('produção em etapas', () => {
         models: deps().models,
         log,
         stallMinutes: 60,
+        maxAttempts: MAX_ATTEMPTS,
+        readPublished,
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
         maxRunning: 2,
       }),
@@ -178,12 +224,14 @@ describe('produção em etapas', () => {
     const done = await steps(id);
     expect(done.map((step) => [step.step, step.attempts, step.finishedAt !== null])).toEqual([
       ['brief', 1, true],
+      ['published', 1, true],
       ['intro', 1, true],
       ['assemble', 1, true],
     ]);
     // Cada etapa recebeu o pedido e os resultados das anteriores: assemble junta brief e intro.
     expect(done.map((step) => step.result)).toEqual([
       { brief: request.brief, attachments: 1 },
+      { site: 'exemplo-a', counts: publishedCounts },
       { text: introText },
       { brief: request.brief, intro: introText },
     ]);
@@ -193,13 +241,48 @@ describe('produção em etapas', () => {
     const paid = await db.select().from(executions);
     expect(paid).toHaveLength(1);
     expect(paid[0]).toMatchObject({
-      stepId: done[1]?.id,
+      stepId: done[2]?.id,
       siteId: 'jardim',
       recipeId: EXAMPLE_RECIPE_ID,
       outcome: 'succeeded',
     });
     expect(model.doGenerateCalls).toHaveLength(1);
     await expect.poll(jobs).toEqual([]);
+
+    // A leitura foi do site do pedido, uma vez; o token não ficou em linha nenhuma do banco.
+    expect(reads).toEqual([`${BACKOFFICE_URL}/api/export/v1/sites/jardim/snapshot`]);
+    const rows = JSON.stringify([await production(id), done, paid]);
+    expect(rows).not.toContain(GENERATOR_TOKEN);
+  });
+
+  it('Backoffice fora do ar na leitura falha a etapa, sem concluir nem enfileirar a seguinte', async () => {
+    const id = await start();
+    await runStage(deps(), { productionId: id, stage: 'brief' });
+    const offline = createPublishedReader({
+      baseUrl: BACKOFFICE_URL,
+      token: GENERATOR_TOKEN,
+      fetch: () => Promise.reject(new TypeError('fetch failed')),
+    });
+
+    const failed = runStage(deps({ readPublished: offline }), {
+      productionId: id,
+      stage: 'published',
+    });
+    await expect(failed).rejects.toThrow(/network/);
+    await expect(failed).rejects.not.toThrow(GENERATOR_TOKEN);
+    expect((await steps(id))[1]).toMatchObject({
+      step: 'published',
+      attempts: 1,
+      result: null,
+      finishedAt: null,
+    });
+    expect((await jobs()).map((job) => job.key)).not.toContain(`production:${String(id)}:intro`);
+
+    // Com o Backoffice de volta, a nova tentativa conclui a etapa.
+    expect(await runStage(deps(), { productionId: id, stage: 'published' })).toBe(
+      'completed_stage',
+    );
+    expect((await steps(id))[1]).toMatchObject({ step: 'published', attempts: 2 });
   });
 
   it('executar de novo o job de uma etapa concluída não roda a etapa nem abre execução', async () => {
@@ -240,7 +323,7 @@ describe('produção em etapas', () => {
     expect((await steps(id))[0]?.finishedAt).not.toBeNull();
     expect((await jobs()).map((job) => job.key)).toEqual([
       `production:${String(id)}:brief`,
-      `production:${String(id)}:intro`,
+      `production:${String(id)}:published`,
     ]);
   });
 
@@ -274,6 +357,177 @@ describe('produção em etapas', () => {
       'skipped_inactive_production',
     );
     expect(await steps(id)).toHaveLength(3);
+  });
+});
+
+/** Modelo que o provedor recusa (529) nas `failures` primeiras chamadas; depois, o fixture. */
+function flakyModel(failures: number) {
+  const base = fixtureModel();
+  let calls = 0;
+  return new MockLanguageModelV4({
+    provider: 'fixture',
+    modelId: 'fixture',
+    doGenerate: (options) => {
+      calls += 1;
+      if (calls <= failures) {
+        const overloaded = new APICallError({
+          message: 'Overloaded',
+          url: 'https://provedor.test/v1/messages',
+          requestBodyValues: {},
+          statusCode: 529,
+        });
+        return Promise.reject(overloaded);
+      }
+      return base.doGenerate(options);
+    },
+  });
+}
+
+/** Fila do motor com o modelo dado, o limite dado e a parada por tentativas esgotadas. */
+function startQueue(languageModel: MockLanguageModelV4, maxAttempts: number): void {
+  const models = singleModel({ id: 'fixture', provider: 'fixture', languageModel });
+  queue = startQueueRunner({
+    pool: temp.pool,
+    taskList: generatorTasks({
+      logger,
+      db,
+      models,
+      log,
+      maxAttempts,
+      maxRunning: 2,
+      costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+      readPublished,
+      stallMinutes: 60,
+    }),
+    logger,
+    onEvents: (events) =>
+      stopProductionsOnExhaustion(events, { db, logger, admit: { maxAttempts, maxRunning: 2 } }),
+  });
+}
+
+async function startWith(maxAttempts: number): Promise<number> {
+  const started = await startProduction(db, request, { maxAttempts, maxRunning: 2 });
+  if (!started.ok) throw new Error('produção não iniciada');
+  return Number(started.productionId);
+}
+
+// O backoff do Graphile entre tentativas é de exp(n) segundos: ~3 s depois da primeira falha.
+const RETRY_TIMEOUT = { timeout: 20_000, interval: 100 };
+
+describe('limite de tentativas por etapa', () => {
+  it('repete a etapa até o limite e, esgotado, para a produção sem enfileirar a seguinte', async () => {
+    startQueue(flakyModel(Infinity), 2);
+    const id = await startWith(2);
+
+    await expect.poll(async () => (await production(id)).state, RETRY_TIMEOUT).toBe('stopped');
+    const stopped = await production(id);
+    expect(stopped.stopReason).toBe('attempts_exhausted');
+    expect(stopped.finishedAt).not.toBeNull();
+
+    // A etapa em que parou é a aberta, com as duas tentativas contadas.
+    expect((await steps(id)).map((step) => [step.step, step.attempts, step.finishedAt])).toEqual([
+      ['brief', 1, expect.any(Date)],
+      ['published', 1, expect.any(Date)],
+      ['intro', 2, null],
+    ]);
+    // Cada tentativa paga tem a sua execução, fechada como falha com o motivo.
+    const paid = await db.select().from(executions).orderBy(asc(executions.id));
+    expect(paid).toHaveLength(2);
+    for (const execution of paid) {
+      expect(execution).toMatchObject({
+        stepId: (await steps(id))[2]?.id,
+        outcome: 'failed',
+        failureReason: 'provider_error',
+      });
+      expect(execution.finishedAt).not.toBeNull();
+    }
+    // Nada da etapa seguinte na fila: só o job da intro, que falhou de vez.
+    expect((await jobs()).map((job) => job.key)).toEqual([`production:${String(id)}:intro`]);
+  });
+
+  it('a etapa que falha e depois passa segue para a seguinte e a produção conclui', async () => {
+    startQueue(flakyModel(1), 3);
+    const id = await startWith(3);
+
+    await expect.poll(async () => (await production(id)).state, RETRY_TIMEOUT).toBe('completed');
+    expect((await production(id)).stopReason).toBeNull();
+    expect((await steps(id)).map((step) => [step.step, step.attempts])).toEqual([
+      ['brief', 1],
+      ['published', 1],
+      ['intro', 2],
+      ['assemble', 1],
+    ]);
+    const paid = await db.select().from(executions).orderBy(asc(executions.id));
+    expect(paid.map((execution) => [execution.outcome, execution.failureReason])).toEqual([
+      ['failed', 'provider_error'],
+      ['succeeded', null],
+    ]);
+  });
+
+  describe('parada pelo job:failed', () => {
+    let events: WorkerEvents;
+    beforeEach(() => {
+      events = new EventEmitter() as WorkerEvents;
+      stopProductionsOnExhaustion(events, {
+        db,
+        logger,
+        admit: { maxAttempts: MAX_ATTEMPTS, maxRunning: 2 },
+      });
+    });
+
+    const failed = (id: number, job: Partial<Job> = {}) => {
+      events.emit('job:failed', {
+        job: {
+          task_identifier: RUN_STAGE_TASK,
+          payload: { productionId: id, stage: 'brief' },
+          attempts: 3,
+          max_attempts: 3,
+          ...job,
+        } as Job,
+        error: new Error('falhou'),
+      } as never);
+    };
+
+    it('para a produção em curso com o motivo', async () => {
+      const id = await start();
+      failed(id);
+      await expect.poll(async () => (await production(id)).stopReason).toBe('attempts_exhausted');
+      expect((await production(id)).state).toBe('stopped');
+    });
+
+    it('a vaga liberada pela parada admite a produção em espera', async () => {
+      const first = await start();
+      await start();
+      const waiting = await start();
+      expect((await production(waiting)).state).toBe('queued');
+      failed(first);
+      await expect.poll(async () => (await production(waiting)).state).toBe('running');
+      expect((await production(first)).state).toBe('stopped');
+    });
+
+    it('ignora outra task e a falha que ainda será repetida', async () => {
+      const id = await start();
+      failed(id, { task_identifier: 'probe' });
+      failed(id, { attempts: 2 });
+      failed(id, { payload: { fora: 'do formato' } });
+      // Uma parada real depois, para saber que os eventos anteriores já foram tratados.
+      const other = await start();
+      failed(other);
+      await expect.poll(async () => (await production(other)).state).toBe('stopped');
+      expect(await production(id)).toMatchObject({ state: 'running', stopReason: null });
+    });
+
+    it('não sobrescreve a produção já concluída', async () => {
+      const id = await start();
+      for (const stage of ['brief', 'intro', 'assemble']) {
+        await runStage(deps(), { productionId: id, stage });
+      }
+      failed(id);
+      const other = await start();
+      failed(other);
+      await expect.poll(async () => (await production(other)).state).toBe('stopped');
+      expect(await production(id)).toMatchObject({ state: 'completed', stopReason: null });
+    });
   });
 });
 
@@ -369,7 +623,10 @@ describe('teto de custo por artigo', () => {
     const first = await start();
     await runStage(deps(), { productionId: first, stage: 'brief' });
     await paid(await stepId(first, 'brief'), 1.5, 'succeeded');
-    const started = await startProduction(db, request, { maxRunning: 1 });
+    const started = await startProduction(db, request, {
+      maxRunning: 1,
+      maxAttempts: MAX_ATTEMPTS,
+    });
     if (!started.ok) throw new Error('produção não iniciada');
     const waiting = Number(started.productionId);
     expect((await production(waiting)).state).toBe('queued');

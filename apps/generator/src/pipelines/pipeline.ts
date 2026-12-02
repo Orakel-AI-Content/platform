@@ -2,7 +2,9 @@
 // etapa roda num job da fila do motor e devolve um resultado em JSON, gravado em
 // generator.production_steps; a seguinte recebe o pedido da produção e os resultados das
 // anteriores. A etapa não fala com o banco nem com o LLM direto: a chamada paga passa pelo
-// `callRecipe` do contexto, já registrada em generator.executions e ligada à etapa.
+// `callRecipe` do contexto, já registrada em generator.executions e ligada à etapa; a leitura do
+// publicado, pelo `readPublished`, já presa ao site do pedido.
+import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ProduceArticleRequest } from '@orakel/generator-contract';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
@@ -21,6 +23,11 @@ export type StageContext = {
    * etapa não conclui.
    */
   readonly callRecipe: <Output>(recipe: Recipe<Output>, prompt: RecipePrompt) => Promise<Output>;
+  /**
+   * Snapshot publicado do site do pedido, pela API de exportação do Backoffice (só leitura). A
+   * etapa não escolhe o site nem vê a credencial; Backoffice fora do ar vira StageError.
+   */
+  readonly readPublished: () => Promise<ReadSnapshot>;
 };
 
 export type Stage = {

@@ -49,6 +49,8 @@ const llmRecipeModels = z.string().transform((value, ctx): RecipeModels => {
   return Object.fromEntries(entries);
 });
 
+/** Tentativas de cada etapa de produção, quando o ambiente não define. */
+export const DEFAULT_STAGE_MAX_ATTEMPTS = 3;
 /** Teto de custo por artigo, em dólares, enquanto a rodada real não define o valor. */
 export const DEFAULT_PRODUCTION_COST_CEILING_USD = 1;
 /** Padrão provisório do teto de produções simultâneas; o definitivo sai de uma rodada real. */
@@ -64,6 +66,16 @@ const EnvObjectSchema = z.object({
    * autentica o sentido contrário (motor → Backoffice): um token por consumidor.
    */
   GENERATOR_SERVICE_TOKEN: z.string().min(32, 'O token tem pelo menos 32 caracteres'),
+  /**
+   * Backoffice visto pelo motor, na rede interna (http://backoffice-web:3000 no compose): a API
+   * de exportação, para ler o publicado. Nunca o hostname público, que bloqueia /api/export.
+   */
+  BACKOFFICE_URL: blankAsUndefined(z.url()),
+  /**
+   * Credencial do motor no Backoffice (motor → Backoffice), a mesma que o Backoffice espera.
+   * Nunca vai para log, erro, resposta nem banco.
+   */
+  GENERATOR_TOKEN: blankAsUndefined(z.string().min(32, 'O token tem pelo menos 32 caracteres')),
   /**
    * Postgres do motor: a mesma URL do Backoffice (sem papel próprio), com os dados no schema
    * `generator` (ADR 0034). O compose a monta a partir de POSTGRES_USER e POSTGRES_PASSWORD.
@@ -81,6 +93,18 @@ const EnvObjectSchema = z.object({
    */
   PRODUCTION_STALL_MINUTES: blankAsUndefined(
     z.coerce.number().int().min(1, 'Use um número inteiro de minutos, a partir de 1').default(60),
+  ),
+  /**
+   * Tentativas de cada etapa de produção, a primeira inclusa (`max_attempts` do job, platform#1069).
+   * Esgotadas, a produção para com `attempts_exhausted`. Padrão provisório até a rodada real.
+   */
+  PRODUCTION_STAGE_MAX_ATTEMPTS: blankAsUndefined(
+    z.coerce
+      .number()
+      .int('Use um número inteiro de tentativas')
+      .min(1, 'Use ao menos 1 tentativa')
+      .max(25, 'Use no máximo 25 tentativas')
+      .default(DEFAULT_STAGE_MAX_ATTEMPTS),
   ),
   /**
    * Teto de custo por artigo, em dólares (platform#1071): a produção cujo custo conhecido passa

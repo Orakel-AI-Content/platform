@@ -8,6 +8,8 @@
 //                        execução registrada (executions.ts)
 //   GET /v1/runs/:id, /v1/sites/:siteId/contents/:contentId/runs, /v1/sites/:siteId/cost
 //                        consultas de execuções e de custo (routes/runs.ts)
+//   POST /v1/productions, GET /v1/productions/:id
+//                        produzir artigo e consultar o andamento (routes/productions.ts)
 //
 // O banco chega como Db já criado (bin/serve.ts abre o pool); nada aqui conecta sozinho. O
 // registro de execuções usa esse mesmo Db, e os testes podem trocá-lo por um em memória.
@@ -34,10 +36,22 @@ import {
   runRecipe,
   type RunRecipeFailure,
 } from './routes/run-recipe.ts';
+import {
+  getProductionProgress,
+  matchProductionRoute,
+  PRODUCE_MAX_BODY_BYTES,
+  produceArticle,
+} from './routes/productions.ts';
 import { matchQueryRoute, runQuery } from './routes/runs.ts';
 import { TEST_CALL_PATH, testCall } from './routes/test-call.ts';
 
-export type ServerEnv = Pick<Env, 'GENERATOR_VERSION' | 'GENERATOR_SERVICE_TOKEN'>;
+export type ServerEnv = Pick<
+  Env,
+  | 'GENERATOR_VERSION'
+  | 'GENERATOR_SERVICE_TOKEN'
+  | 'GENERATOR_MAX_RUNNING_PRODUCTIONS'
+  | 'PRODUCTION_STAGE_MAX_ATTEMPTS'
+>;
 
 const STATUS: Record<ErrorCode, number> = {
   bad_request: 400,
@@ -175,6 +189,27 @@ async function route(
     const result = await runRecipe(models, executions, body, { logger });
     if (result.ok) sendJson(res, 200, result.value);
     else sendRunRecipeError(res, result);
+    return;
+  }
+  const production = matchProductionRoute(req.method, pathname);
+  if (production === 'bad_request') {
+    sendError(res, 'bad_request', 'Caminho com codificação inválida');
+    return;
+  }
+  if (production !== null) {
+    let result;
+    if (production.kind === 'produce') {
+      const body = await readBody(req, res, PRODUCE_MAX_BODY_BYTES);
+      if (body === NO_BODY) return;
+      result = await produceArticle(db, body, {
+        maxRunning: env.GENERATOR_MAX_RUNNING_PRODUCTIONS,
+        maxAttempts: env.PRODUCTION_STAGE_MAX_ATTEMPTS,
+      });
+    } else {
+      result = await getProductionProgress(db, production.id);
+    }
+    if (result.ok) sendJson(res, 200, result.value);
+    else sendError(res, result.code, result.message);
     return;
   }
   const query = req.method === 'GET' ? matchQueryRoute(pathname) : null;
