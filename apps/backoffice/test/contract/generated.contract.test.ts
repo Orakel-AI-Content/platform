@@ -168,7 +168,7 @@ describe('chave de entrega do motor', () => {
       createForReview(db, GENERATOR_ACTOR, SITE, article, { deliveryKey: KEY }),
     ]);
 
-    expect(a.ok && b.ok).toBe(true);
+    expect([a, b]).toMatchObject([{ ok: true }, { ok: true }]);
     if (!a.ok || !b.ok) return;
     expect(a.value.id).toBe(b.value.id);
     expect([a.value.created, b.value.created].sort()).toEqual([false, true]);

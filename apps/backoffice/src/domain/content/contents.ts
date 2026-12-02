@@ -237,6 +237,8 @@ export async function createContent(
     resources?: Resources;
     /** Data de publicação automática (ADR 0022); a importação desliga: a data vem do acervo. */
     publishedAtAuto?: boolean;
+    /** Chave de entrega do motor (`createForReview`): só operacional, fora do snapshot. */
+    deliveryKey?: string;
   } = {},
 ): Promise<Result<{ id: number }>> {
   const status = options.status ?? 'rascunho';
@@ -260,7 +262,9 @@ export async function createContent(
   if (!data.ok) return data;
 
   const id = await allocateId(tx, siteId, 'content', options.id);
-  await tx.insert(contents).values({ siteId, id, kind: input.kind, nextBlockN });
+  await tx
+    .insert(contents)
+    .values({ siteId, id, kind: input.kind, nextBlockN, deliveryKey: options.deliveryKey });
   await tx.insert(contentVersions).values({
     siteId,
     contentId: id,

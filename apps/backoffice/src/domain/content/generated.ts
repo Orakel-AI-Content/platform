@@ -14,20 +14,6 @@ const siteNotFound = (siteId: string): Issue => ({
   path: [],
 });
 
-/** Restrição de unicidade da chave de entrega (`contents`). */
-const DELIVERY_KEY_CONSTRAINT = 'contents_site_delivery_key_unique';
-
-/** Erro de unicidade do Postgres na restrição da chave de entrega, na cadeia de causas. */
-function isDeliveryKeyConflict(error: unknown): boolean {
-  let cause: unknown = error;
-  for (let depth = 0; depth < 4 && cause instanceof Error; depth++) {
-    const { code, constraint } = cause as { code?: unknown; constraint?: unknown };
-    if (code === '23505' && constraint === DELIVERY_KEY_CONSTRAINT) return true;
-    cause = cause.cause;
-  }
-  return false;
-}
-
 /** Conteúdo que uma entrega anterior criou com a chave, no site. */
 async function delivered(
   tx: Executor,
@@ -50,8 +36,9 @@ async function delivered(
  *
  * Com `deliveryKey`, a entrega é idempotente no site: se a chave já criou um conteúdo, devolve
  * esse (`created: false`) sem gravar nada, nem comparar o corpo. A unicidade
- * `(site_id, delivery_key)` é a garantia contra duas entregas simultâneas: a segunda esbarra
- * nela, desfaz a transação e devolve o conteúdo da primeira.
+ * `(site_id, delivery_key)` é a garantia contra duas entregas simultâneas. A segunda é recusada
+ * pela unicidade (`23505`) ou antes dela, por uma validação que já enxerga a primeira (o slug em
+ * uso); nos dois casos a transação desfaz e, se a chave criou um conteúdo, ele é a resposta.
  */
 export async function createForReview(
   db: Db,
@@ -61,8 +48,9 @@ export async function createForReview(
   options: { deliveryKey?: string } = {},
 ): Promise<Result<{ id: number; version: number; created: boolean }>> {
   const { deliveryKey } = options;
+  let result: Result<{ id: number; version: number; created: boolean }>;
   try {
-    return await db.transaction(async (tx) => {
+    result = await db.transaction(async (tx) => {
       if (!(await siteExists(tx, siteId))) {
         return { ok: false, issues: [siteNotFound(siteId)] };
       }
@@ -72,14 +60,9 @@ export async function createForReview(
       }
       const created = await createContent(tx, actor, siteId, input, {
         resources: await resourcesFor(tx, siteId),
+        ...(deliveryKey === undefined ? {} : { deliveryKey }),
       });
       if (!created.ok) return created;
-      if (deliveryKey !== undefined) {
-        await tx
-          .update(contents)
-          .set({ deliveryKey })
-          .where(and(eq(contents.siteId, siteId), eq(contents.id, created.value.id)));
-      }
       const submitted = await submitForReview(tx, actor, siteId, created.value.id);
       // A versão 1 acabou de nascer em rascunho: a recusa aqui é invariante quebrada, e o
       // throw desfaz a criação (nenhum rascunho do gerador fica fora da fila).
@@ -92,11 +75,14 @@ export async function createForReview(
       };
     });
   } catch (error) {
-    if (deliveryKey === undefined || !isDeliveryKeyConflict(error)) throw error;
-    const previous = await delivered(db, siteId, deliveryKey);
+    const previous =
+      deliveryKey === undefined ? undefined : await delivered(db, siteId, deliveryKey);
     if (previous === undefined) throw error;
     return { ok: true, value: previous };
   }
+  if (result.ok || deliveryKey === undefined) return result;
+  const previous = await delivered(db, siteId, deliveryKey);
+  return previous === undefined ? result : { ok: true, value: previous };
 }
 
 /**
