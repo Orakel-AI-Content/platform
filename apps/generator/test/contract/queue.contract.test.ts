@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDb } from '../../src/db/client.ts';
 import { resolveModel, singleModel } from '../../src/llm/model.ts';
+import { noStopNotice } from '../../src/productions/notify-stop.ts';
 import { memoryExecutionLog } from '../../src/testing/memory-executions.ts';
 import { QUEUE_SCHEMA, startQueueRunner, type QueueRunner } from '../../src/jobs/runner.ts';
 import { generatorTasks } from '../../src/jobs/task-list.ts';
@@ -50,6 +51,7 @@ describe('fila do motor', () => {
       deliverContent: () => Promise.reject(new Error('entrega inesperada')),
       costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
       maxRunning: 2,
+      notifyStop: noStopNotice,
     });
     queue = startQueueRunner({ pool: db.pool, taskList, logger });
 

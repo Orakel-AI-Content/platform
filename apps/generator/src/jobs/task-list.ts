@@ -6,6 +6,7 @@ import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
+import type { NotifyStop } from '../productions/notify-stop.ts';
 import { createProbeTask, PROBE_TASK } from './tasks/probe.ts';
 import { createRunStageTask, RUN_STAGE_TASK } from './tasks/run-stage.ts';
 import { createSweepStalledTask, SWEEP_STALLED_TASK } from './tasks/sweep-stalled.ts';
@@ -25,6 +26,8 @@ export interface GeneratorTaskDeps {
   costCeilingUsd: number;
   /** Teto de produções `running` (GENERATOR_MAX_RUNNING_PRODUCTIONS), para a admissão. */
   maxRunning: number;
+  /** Aviso no Slack da produção que parou (noStopNotice sem SLACK_WEBHOOK_URL). */
+  notifyStop: NotifyStop;
 }
 
 /**

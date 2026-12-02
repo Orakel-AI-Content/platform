@@ -14,6 +14,8 @@
 //    enfileira a etapa seguinte — ou, na última, fecha a produção como `completed`, com o
 //    `contentId` que o resultado dela traz (o conteúdo entregue), e admite a mais antiga em
 //    espera na vaga liberada (admission.ts, platform#1070).
+// 5. A parada pelo teto é avisada no Slack depois do commit, uma vez (notify-stop.ts,
+//    platform#1093).
 //
 // Erro da etapa (ou do banco) sobe: o job falha e o Graphile tenta de novo, até o `max_attempts`
 // do job (platform#1069). Esgotadas as tentativas, quem para a produção é o handler de
@@ -34,6 +36,7 @@ import { getPipeline } from '../pipelines/registry.ts';
 import { generateLogged } from '../recipes/generate.ts';
 import { outputName } from '../recipes/recipe.ts';
 import { admitQueued } from './admission.ts';
+import type { NotifyStop } from './notify-stop.ts';
 import { enqueueStage, type EnqueueStage, type RunStagePayload } from './queue.ts';
 
 /** Prazo de cada chamada paga de uma etapa ao provedor. */
@@ -56,6 +59,8 @@ export type RunStageDeps = {
   now?: () => Date;
   /** Máximo de produções `running` ao mesmo tempo (GENERATOR_MAX_RUNNING_PRODUCTIONS). */
   maxRunning: number;
+  /** Aviso da parada pelo teto de custo (src/productions/notify-stop.ts). */
+  notifyStop: NotifyStop;
   /** Só para os testes; em produção, o add_job da fila do motor. */
   enqueue?: EnqueueStage;
 };
@@ -144,6 +149,12 @@ export async function runStage(
       { productionId, stage: stageId, costCeilingUsd: deps.costCeilingUsd },
       'produção passou do teto de custo; parada antes da etapa',
     );
+    await deps.notifyStop({
+      productionId,
+      siteId: production.siteId,
+      reason: 'cost_ceiling',
+      stage: stageId,
+    });
     return 'stopped_cost_ceiling';
   }
 
