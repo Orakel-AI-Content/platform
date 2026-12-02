@@ -103,6 +103,18 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     expect(JSON.stringify(result)).not.toContain('sigilosa');
   });
 
+  it('com o teto de custo inválido, cita a variável e não o valor', () => {
+    const result = checkEnv('generator', {
+      ...generator,
+      PRODUCTION_COST_CEILING_USD: 'teto-nao-numerico',
+    });
+    expect(result).toEqual({
+      kind: 'invalid',
+      lines: [expect.stringMatching(/^- PRODUCTION_COST_CEILING_USD: /)],
+    });
+    expect(JSON.stringify(result)).not.toContain('teto-nao-numerico');
+  });
+
   it('com LLM_MODEL=fixture e uma receita na Anthropic, sem a chave, acusa a chave', () => {
     expect(
       checkEnv('generator', {

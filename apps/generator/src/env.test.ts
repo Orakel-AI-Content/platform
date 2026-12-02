@@ -14,6 +14,7 @@ describe('parseEnv', () => {
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
+      PRODUCTION_COST_CEILING_USD: 1,
     });
   });
 
@@ -55,6 +56,39 @@ describe('parseEnv', () => {
     expect(message).toMatch(/GENERATOR_PORT/);
     expect(message).not.toContain(curto);
     expect(message).not.toContain('porta-errada');
+  });
+
+  describe('PRODUCTION_COST_CEILING_USD', () => {
+    // O vazio é o que o compose repassa para uma variável não definida.
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, vale US$ 1,00', (_, value) => {
+      expect(parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: value })).toMatchObject({
+        PRODUCTION_COST_CEILING_USD: 1,
+      });
+    });
+
+    it('aceita valor decimal recebido como texto', () => {
+      const env = parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: '0.25' });
+      expect(env.PRODUCTION_COST_CEILING_USD).toBe(0.25);
+    });
+
+    it.each(['0', '-1', 'Infinity'])('recusa %s citando o nome', (value) => {
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: value })).toThrow(
+        /PRODUCTION_COST_CEILING_USD/,
+      );
+    });
+
+    it('não numérico, barra citando o nome e sem repetir o valor', () => {
+      const value = 'teto-nao-numerico';
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: value })).toThrow(
+        /PRODUCTION_COST_CEILING_USD/,
+      );
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: value })).not.toThrow(
+        /teto-nao-numerico/,
+      );
+    });
   });
 
   describe('LLM', () => {
