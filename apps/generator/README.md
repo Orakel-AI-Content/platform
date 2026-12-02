@@ -24,16 +24,17 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acim
 
 ## Variáveis
 
-| Variável                  | Padrão                       | Uso                                                        |
-| ------------------------- | ---------------------------- | ---------------------------------------------------------- |
-| `GENERATOR_SERVICE_TOKEN` | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
-| `DATABASE_URL`            | —                            | Postgres do motor; a mesma URL do Backoffice               |
-| `GENERATOR_PORT`          | `3100`                       | Porta do servidor                                          |
-| `GENERATOR_VERSION`       | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
-| `LLM_MODEL`               | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
-| `LLM_RECIPE_MODELS`       | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão   |
-| `LLM_API_KEY`             | —                            | Chave do provedor; obrigatória fora de `fixture`           |
-| `LOG_LEVEL`               | `info`                       | Nível do pino                                              |
+| Variável                      | Padrão                       | Uso                                                        |
+| ----------------------------- | ---------------------------- | ---------------------------------------------------------- |
+| `GENERATOR_SERVICE_TOKEN`     | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
+| `DATABASE_URL`                | —                            | Postgres do motor; a mesma URL do Backoffice               |
+| `GENERATOR_PORT`              | `3100`                       | Porta do servidor                                          |
+| `GENERATOR_VERSION`           | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
+| `LLM_MODEL`                   | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
+| `LLM_RECIPE_MODELS`           | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão   |
+| `LLM_API_KEY`                 | —                            | Chave do provedor; obrigatória fora de `fixture`           |
+| `PRODUCTION_COST_CEILING_USD` | `1`                          | Teto de custo por artigo, em dólares (maior que zero)      |
+| `LOG_LEVEL`                   | `info`                       | Nível do pino                                              |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
 problema, nunca o valor.

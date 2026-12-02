@@ -158,6 +158,9 @@ services:
       # sem a outra. Fora de fixture é obrigatória; quem barra é o check-env, não o compose,
       # para o ambiente local (fixture) subir sem ela.
       LLM_API_KEY: ${GENERATOR_LLM_API_KEY:-}
+      # Teto de custo por artigo, em dólares: a produção que passa dele para antes da etapa
+      # seguinte. Padrão provisório, até a rodada real definir o valor.
+      PRODUCTION_COST_CEILING_USD: ${PRODUCTION_COST_CEILING_USD:-1.00}
     networks: [internal]
     cpus: 0.5
     mem_limit: 256m

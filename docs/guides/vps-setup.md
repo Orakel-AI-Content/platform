@@ -809,6 +809,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `SENTRY_API_URL`               | Vazio, ou `de.sentry.io`     | —        |
 | `HEARTBEAT_BASE_URL`           | Healthchecks.io, ping key    | —        |
 | `LLM_RECIPE_MODELS`            | Vazio, ou JSON (motor)       | —        |
+| `PRODUCTION_COST_CEILING_USD`  | Vazio, ou dólares (motor)    | —        |
 
 O que cada grupo exige:
 
@@ -848,6 +849,11 @@ O que cada grupo exige:
   `{"example":"anthropic:claude-haiku-5-5"}`. Receita inexistente ou modelo inválido barra o
   deploy no `check-env`, que cita só o nome da variável. Modelo fora de `fixture` exige a
   `GENERATOR_LLM_API_KEY`.
+- **`PRODUCTION_COST_CEILING_USD` (motor):** teto de custo por artigo, em dólares; vazia, vale
+  `1.00` (provisório, até a rodada real). A produção cujo custo conhecido passa dele para antes
+  da etapa seguinte, com o motivo do teto; execução de modelo sem preço não conta. Zero,
+  negativo ou não numérico barra o deploy no `check-env`. Não substitui o limite de gasto no
+  painel do provedor.
 - **Sinais no vigia (`HEARTBEAT_BASE_URL`):** além do `backoffice-worker` (a cada 5 minutos), o
   worker confere a cada minuto a página inicial de cada site publicado e, se ela responde 2xx,
   envia o sinal `site-<id do site>` (ex.: `site-exemplo-a`); quem avisa no Slack é o vigia, pela
