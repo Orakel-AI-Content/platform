@@ -14,13 +14,16 @@ export const dynamic = 'force-dynamic';
 // Só o envelope: o conteúdo em si é validado pelo domínio, com a mesma regra da tela.
 const Body = z.object({
   siteId: z.string().min(1),
+  /** Chave de entrega do motor: repetir a mesma no site devolve o conteúdo já criado. */
+  deliveryKey: z.string().min(1).max(200).optional(),
   content: z.looseObject({ blocks: z.array(z.looseObject({})) }),
 });
 
 /**
  * Criação de conteúdo pelo gerador, na rede interna (o hostname público bloqueia
  * /api/internal), com o token do gerador. O conteúdo nasce `em_revisao` em nome do
- * `GENERATOR_ACTOR`, que não aprova nem publica (RN-GEN-02).
+ * `GENERATOR_ACTOR`, que não aprova nem publica (RN-GEN-02). Com `deliveryKey`, a entrega é
+ * idempotente no site (`createForReview`).
  */
 export async function POST(request: Request): Promise<Response> {
   if (!hasBearer(request.headers.get('authorization'), getEnv().GENERATOR_TOKEN)) {
@@ -36,12 +39,13 @@ export async function POST(request: Request): Promise<Response> {
   const body = parseInput(Body, json);
   if (!body.ok) return problem(400, 'Corpo inválido', body.issues);
 
-  const { siteId, content } = body.value;
+  const { siteId, deliveryKey, content } = body.value;
   const result = await createForReview(
     getDb().db,
     GENERATOR_ACTOR,
     siteId,
     content as unknown as ContentEdit,
+    deliveryKey === undefined ? {} : { deliveryKey },
   );
   if (!result.ok) {
     const notFound = result.issues.some((issue) => issue.code === 'site.not_found');
@@ -49,5 +53,10 @@ export async function POST(request: Request): Promise<Response> {
       ? problem(404, 'Site não encontrado')
       : problem(422, 'Conteúdo inválido', result.issues);
   }
-  return Response.json(result.value, { status: 201, headers: { 'cache-control': 'no-store' } });
+  // 201 na criação; 200 na repetição de uma chave de entrega, com o mesmo corpo.
+  const { id, version, created } = result.value;
+  return Response.json(
+    { id, version },
+    { status: created ? 201 : 200, headers: { 'cache-control': 'no-store' } },
+  );
 }

@@ -1,7 +1,7 @@
 import type { Issue, Result } from '@orakel/content-model';
 import { and, desc, eq } from 'drizzle-orm';
 
-import type { Db } from '../../db/client.ts';
+import type { Db, Executor } from '../../db/client.ts';
 import { contents, contentVersions } from '../../db/schema/index.ts';
 import type { Actor } from '../access/rbac.ts';
 import { pendingReturn } from '../reviews/reviews.ts';
@@ -14,32 +14,89 @@ const siteNotFound = (siteId: string): Issue => ({
   path: [],
 });
 
+/** Restrição de unicidade da chave de entrega (`contents`). */
+const DELIVERY_KEY_CONSTRAINT = 'contents_site_delivery_key_unique';
+
+/** Erro de unicidade do Postgres na restrição da chave de entrega, na cadeia de causas. */
+function isDeliveryKeyConflict(error: unknown): boolean {
+  let cause: unknown = error;
+  for (let depth = 0; depth < 4 && cause instanceof Error; depth++) {
+    const { code, constraint } = cause as { code?: unknown; constraint?: unknown };
+    if (code === '23505' && constraint === DELIVERY_KEY_CONSTRAINT) return true;
+    cause = cause.cause;
+  }
+  return false;
+}
+
+/** Conteúdo que uma entrega anterior criou com a chave, no site. */
+async function delivered(
+  tx: Executor,
+  siteId: string,
+  deliveryKey: string,
+): Promise<{ id: number; version: number; created: false } | undefined> {
+  const [row] = await tx
+    .select({ id: contents.id })
+    .from(contents)
+    .where(and(eq(contents.siteId, siteId), eq(contents.deliveryKey, deliveryKey)));
+  // A entrega cria sempre a versão 1: a repetição devolve a mesma, ainda que já haja outras.
+  return row === undefined ? undefined : { id: row.id, version: 1, created: false };
+}
+
 /**
  * Conteúdo do gerador (rota interna): cria a versão 1 e a envia para revisão na mesma
  * transação, validada como na tela (`createContent`, recursos da release do site). Quem
  * chama passa o `GENERATOR_ACTOR`, que não aprova nem publica: o conteúdo sempre termina
  * `em_revisao`, à espera de uma pessoa.
+ *
+ * Com `deliveryKey`, a entrega é idempotente no site: se a chave já criou um conteúdo, devolve
+ * esse (`created: false`) sem gravar nada, nem comparar o corpo. A unicidade
+ * `(site_id, delivery_key)` é a garantia contra duas entregas simultâneas: a segunda esbarra
+ * nela, desfaz a transação e devolve o conteúdo da primeira.
  */
 export async function createForReview(
   db: Db,
   actor: Actor,
   siteId: string,
   input: ContentEdit,
-): Promise<Result<{ id: number; version: number }>> {
-  return db.transaction(async (tx) => {
-    if (!(await siteExists(tx, siteId))) {
-      return { ok: false, issues: [siteNotFound(siteId)] };
-    }
-    const created = await createContent(tx, actor, siteId, input, {
-      resources: await resourcesFor(tx, siteId),
+  options: { deliveryKey?: string } = {},
+): Promise<Result<{ id: number; version: number; created: boolean }>> {
+  const { deliveryKey } = options;
+  try {
+    return await db.transaction(async (tx) => {
+      if (!(await siteExists(tx, siteId))) {
+        return { ok: false, issues: [siteNotFound(siteId)] };
+      }
+      if (deliveryKey !== undefined) {
+        const previous = await delivered(tx, siteId, deliveryKey);
+        if (previous !== undefined) return { ok: true, value: previous };
+      }
+      const created = await createContent(tx, actor, siteId, input, {
+        resources: await resourcesFor(tx, siteId),
+      });
+      if (!created.ok) return created;
+      if (deliveryKey !== undefined) {
+        await tx
+          .update(contents)
+          .set({ deliveryKey })
+          .where(and(eq(contents.siteId, siteId), eq(contents.id, created.value.id)));
+      }
+      const submitted = await submitForReview(tx, actor, siteId, created.value.id);
+      // A versão 1 acabou de nascer em rascunho: a recusa aqui é invariante quebrada, e o
+      // throw desfaz a criação (nenhum rascunho do gerador fica fora da fila).
+      if (!submitted.ok) {
+        throw new Error(`Envio para revisão recusado: ${submitted.issues[0]?.code}`);
+      }
+      return {
+        ok: true,
+        value: { id: created.value.id, version: submitted.value.version, created: true },
+      };
     });
-    if (!created.ok) return created;
-    const submitted = await submitForReview(tx, actor, siteId, created.value.id);
-    // A versão 1 acabou de nascer em rascunho: a recusa aqui é invariante quebrada, e o
-    // throw desfaz a criação (nenhum rascunho do gerador fica fora da fila).
-    if (!submitted.ok) throw new Error(`Envio para revisão recusado: ${submitted.issues[0]?.code}`);
-    return { ok: true, value: { id: created.value.id, version: submitted.value.version } };
-  });
+  } catch (error) {
+    if (deliveryKey === undefined || !isDeliveryKeyConflict(error)) throw error;
+    const previous = await delivered(db, siteId, deliveryKey);
+    if (previous === undefined) throw error;
+    return { ok: true, value: previous };
+  }
 }
 
 /**
