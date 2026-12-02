@@ -1,8 +1,8 @@
-// Envio ao Incoming Webhook do Slack (platform#993), só no backoffice-worker. `fetch` puro, no
-// molde do lib/cloudflare.ts: a falha volta como valor (`falha`), nunca como exceção. A URL do
-// webhook é o segredo: nenhuma mensagem a repete.
+// Envio ao Incoming Webhook do Slack (platform#993). `fetch` puro: a falha volta como valor
+// (`falha`), nunca como exceção. A URL do webhook é o segredo: nenhuma mensagem a repete.
 
-import type { ProviderFailure } from './cloudflare.ts';
+/** Falha do provedor (mesmo formato do Backoffice); `transient` quando vale repetir. */
+export type ProviderFailure = { kind: 'falha'; message: string; transient: boolean };
 
 export type SlackResult = { kind: 'ok' } | ProviderFailure;
 

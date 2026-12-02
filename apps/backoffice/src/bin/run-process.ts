@@ -2,7 +2,7 @@ import { configureBuildWindow } from '../domain/builds/schedule.ts';
 import { configureDailyPublishLimit } from '../domain/publications/publish.ts';
 import { getEnv } from '../env.ts';
 import { createLogger, type Logger } from '../lib/logger.ts';
-import { initSentry } from '../lib/sentry.ts';
+import { initSentry } from '@orakel/monitoring/sentry';
 
 /** Partida comum dos processos Node: valida o ambiente, liga o Sentry e loga a falha fatal. */
 export async function runProcess(

@@ -3,7 +3,7 @@ import type { Task } from 'graphile-worker';
 import type { Db } from '../../db/client.ts';
 import { readAlertMark, writeAlertMark } from '../../domain/alerts/mark.ts';
 import type { SentryApi, SentryIssue } from '../../lib/sentry-api.ts';
-import { slackEscape, type SlackWebhook } from '../../lib/slack.ts';
+import { slackEscape, type SlackWebhook } from '@orakel/monitoring/slack';
 
 export const NOTIFY_NEW_ISSUES_TASK = 'notify-new-issues';
 

@@ -1,6 +1,6 @@
 import type { Task } from 'graphile-worker';
 
-import { pingHeartbeat } from '../../lib/heartbeat.ts';
+import { pingHeartbeat } from '@orakel/monitoring/heartbeat';
 
 /** Sinal de vida do worker para o monitor externo (cron). Os jobs críticos pingam o próprio nome. */
 export const heartbeat: Task = async (_payload, helpers) => {

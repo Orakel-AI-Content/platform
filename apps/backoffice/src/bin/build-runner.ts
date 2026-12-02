@@ -23,7 +23,7 @@ import type { ReleaseDriver } from '../jobs/tasks/release-run.ts';
 import { dockerRuntime } from '../lib/docker.ts';
 import { workerRemoverFrom } from '../lib/cloudflare.ts';
 import { githubClient } from '../lib/github.ts';
-import { reportJobFailures } from '../lib/sentry.ts';
+import { reportJobFailures } from '@orakel/monitoring/sentry';
 import { runProcess } from './run-process.ts';
 
 function settingsFrom(env: Env, runner: BuildRunnerEnv): BuildSettings {

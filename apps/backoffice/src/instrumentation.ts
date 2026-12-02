@@ -15,11 +15,11 @@ export async function register(): Promise<void> {
     configureBuildWindow(env.BUILD_WINDOW_SECONDS * 1000);
     configureDailyPublishLimit(env.PUBLISH_DAILY_LIMIT);
   }
-  // Só no runtime Node: as opções comuns vêm de lib/sentry.ts, que usa o @sentry/node.
+  // Só no runtime Node: as opções comuns vêm de @orakel/monitoring/sentry, que usa o @sentry/node.
   if (process.env.NEXT_RUNTIME !== 'nodejs' || !process.env.SENTRY_DSN) return;
   const [Sentry, { sentryOptions }] = await Promise.all([
     import('@sentry/nextjs'),
-    import('./lib/sentry.ts'),
+    import('@orakel/monitoring/sentry'),
   ]);
   Sentry.init(sentryOptions('web', process.env.SENTRY_DSN));
 }

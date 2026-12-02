@@ -512,6 +512,13 @@ units:
       status: generated,
     }
   - {
+      name: monitoring,
+      path: packages/monitoring,
+      type: lib,
+      role: 'Monitoramento dos processos Node: filtro e opções do Sentry, falha definitiva de job do Graphile, cliente do Incoming Webhook do Slack e sinal de vida (Healthchecks.io); um subcaminho por módulo; usado pelo Backoffice e pelo motor de geração',
+      status: generated,
+    }
+  - {
       name: build-site,
       path: tooling/build-site,
       type: cli,

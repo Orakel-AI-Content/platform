@@ -6,7 +6,7 @@ import { AGGREGATE_AUDIENCE_TASK, defaultAudienceWindow } from '../../domain/aud
 import type { AeSqlClient } from '../../domain/audience/sql.ts';
 import { findAudienceEnv } from '../../env.ts';
 import { aeSqlClient } from '../../lib/clickhouse.ts';
-import { pingHeartbeat } from '../../lib/heartbeat.ts';
+import { pingHeartbeat } from '@orakel/monitoring/heartbeat';
 
 export type AggregateAudienceTaskDeps = {
   db: Db;
