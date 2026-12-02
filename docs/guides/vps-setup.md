@@ -807,6 +807,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `SENTRY_PROJECT`                    | `backoffice`                 | —        |
 | `SLACK_WEBHOOK_URL`                 | Slack, Incoming Webhook      | —        |
 | `SENTRY_API_URL`                    | Vazio, ou `de.sentry.io`     | —        |
+| `GENERATOR_SENTRY_DSN`              | Sentry, DSN do motor         | —        |
 | `HEARTBEAT_BASE_URL`                | Healthchecks.io, ping key    | —        |
 | `LLM_RECIPE_MODELS`                 | Vazio, ou JSON (motor)       | —        |
 | `PRODUCTION_STALL_MINUTES`          | Vazio, ou minutos (motor)    | —        |
@@ -846,6 +847,10 @@ O que cada grupo exige:
   `event:read` e `project:read`), `SENTRY_ORG`, `SENTRY_PROJECT` e `SLACK_WEBHOOK_URL` (Incoming
   Webhook do canal). Qualquer uma delas vazia desliga o aviso, sem barrar o deploy. O
   `SENTRY_API_URL` fica vazio na região dos EUA e vale `https://de.sentry.io` na UE.
+- **`GENERATOR_SENTRY_DSN` (motor):** o DSN do projeto do motor no Sentry, separado do
+  `SENTRY_DSN` do Backoffice (Client Keys do projeto do motor, na mesma organização e região).
+  O compose o passa como `SENTRY_DSN` do serviço `generator`. Vazia desliga o envio dos erros do
+  motor, sem barrar o deploy; DSN que não é URL barra o deploy no `check-env`.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
   `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e
