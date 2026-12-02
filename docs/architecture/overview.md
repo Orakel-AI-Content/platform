@@ -56,7 +56,9 @@ flowchart LR
   `public` do Postgres e das migrações dele. O motor de geração tem schema próprio no mesmo
   Postgres (`generator`, com o controle `generator.__drizzle_migrations`) e migrações próprias
   (`apps/generator/drizzle`, `pnpm db:migrate` da unidade), sem chave estrangeira para o
-  Backoffice: as duas migrações rodam em qualquer ordem (ADR 0034).
+  Backoffice: as duas migrações rodam em qualquer ordem (ADR 0034). A fila do motor (Graphile
+  Worker, no mesmo processo do `generator`) fica no schema `generator_worker`, separada do
+  `graphile_worker` do Backoffice.
 - **Entrega:** a imagem `site-builder` lê a API de exportação e gera o site estático de
   cada `SITE_ID`; o `wrangler.jsonc` de cada site é gerado pelo `build-site`. O SSR do
   `apps/blog` existe só para a visualização no Backoffice: a prévia, um container que o

@@ -233,7 +233,23 @@ a consulta e o registro de execução respondem 500 `internal`. Os testes de con
 Postgres (no CI, ao mesmo tempo); por isso o usuário precisa poder criar banco. A convivência
 com o Backoffice aplica a pasta `apps/backoffice/drizzle` por caminho de arquivo.
 
+## Fila
+
+O motor executa trabalho em segundo plano pelo Graphile Worker (versão do `catalog`, a mesma do
+Backoffice), no mesmo processo e no mesmo pool do HTTP: não há serviço separado no compose. A
+fila fica no schema `generator_worker` (`src/jobs/runner.ts`), fora do `generator`, que é do
+Drizzle, e do `graphile_worker` do Backoffice: o `backoffice-worker` nunca vê os jobs do motor,
+nem o motor os dele. O `pnpm db:migrate` (o `generator-migrate`) aplica as migrações da fila
+depois das do Drizzle, em qualquer ordem com as do Backoffice.
+
+O runner sobe depois do HTTP. Com o Postgres fora do ar, o motor sobe e responde a saúde, e o
+runner tenta de novo a cada 5 s em segundo plano (log `fila do motor indisponível`) até
+conectar; se cair depois, sobe de novo do mesmo jeito. As tasks ficam em `src/jobs/task-list.ts`;
+por ora só a sonda (`probe`), que registra no log que rodou e serve para provar que o processo
+pega jobs.
+
 ## Encerramento
 
-No `SIGTERM` (o `docker stop`) ou `SIGINT`, o servidor para de aceitar conexões, espera as
-respostas em andamento terminarem, fecha o pool do banco e o processo sai com 0.
+No `SIGTERM` (o `docker stop`) ou `SIGINT`, o runner da fila para de pegar jobs e espera os em
+curso; depois o servidor para de aceitar conexões e espera as respostas em andamento
+terminarem; por fim fecha o pool do banco e o processo sai com 0.

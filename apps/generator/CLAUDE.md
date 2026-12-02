@@ -35,7 +35,10 @@ gerais no `CLAUDE.md` da raiz.
 - Nunca importe `apps/backoffice`: o que os dois compartilham vira pacote.
 - Toda tabela do motor fica no schema `generator` (`generator.table`), com o controle das
   migrações em `generator.__drizzle_migrations`; nada no `public` nem chave estrangeira para o
-  Backoffice. Migrações só aditivas.
+  Backoffice. Migrações só aditivas. Exceção: a fila do Graphile, no schema `generator_worker`
+  (`QUEUE_SCHEMA`), nunca no `graphile_worker` do Backoffice.
+- Task nova da fila: fábrica em `src/jobs/tasks/`, acrescentada a `generatorTasks` no
+  `src/jobs/task-list.ts`. O runner roda no processo do `serve.ts`; nada de serviço à parte.
 - Teste de contrato só toca banco descartável próprio (`test/contract/helpers.ts`): o CI roda o
   do Backoffice no mesmo Postgres, ao mesmo tempo.
 
