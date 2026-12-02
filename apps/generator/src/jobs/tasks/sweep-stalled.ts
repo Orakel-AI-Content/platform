@@ -14,13 +14,21 @@ export interface SweepStalledDeps {
   db: Db;
   logger: Logger;
   stallMinutes: number;
+  /** Teto de produções `running`, para admitir as em espera na vaga liberada. */
+  maxRunning: number;
 }
 
-/** Para como `stalled` a produção em curso sem etapa concluída há mais de `stallMinutes`. */
-export function createSweepStalledTask({ db, logger, stallMinutes }: SweepStalledDeps): Task {
+/**
+ * Para como `stalled` a produção em curso sem etapa concluída há mais de `stallMinutes` e admite
+ * as em espera nas vagas liberadas.
+ */
+export function createSweepStalledTask(deps: SweepStalledDeps): Task {
+  const { db, logger, stallMinutes, maxRunning } = deps;
   return async () => {
-    for (const productionId of await stopStalledProductions(db, stallMinutes)) {
+    const { stopped, admitted } = await stopStalledProductions(db, stallMinutes, { maxRunning });
+    for (const productionId of stopped) {
       logger.warn({ productionId, stallMinutes }, 'produção sem progresso parada por prazo');
     }
+    if (admitted.length > 0) logger.info({ admitted }, 'produções em espera admitidas na vaga');
   };
 }

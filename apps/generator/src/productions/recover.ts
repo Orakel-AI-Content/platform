@@ -10,12 +10,14 @@
 // tocadas. A tentativa interrompida continua contada, no job e na etapa.
 //
 // Periódica (cron do runner do motor): a produção `running` sem progresso além do prazo para com
-// o motivo `stalled`; o job pendente dela sai sem rodar (`skipped_inactive_production`).
+// o motivo `stalled`; o job pendente dela sai sem rodar (`skipped_inactive_production`). Na mesma
+// transação, a vaga liberada vai para a mais antiga em espera (admission.ts, platform#1070).
 import { and, eq, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { executions, productions } from '../db/schema.ts';
 import type { FailureReason } from '../executions.ts';
 import { QUEUE_SCHEMA } from '../jobs/runner.ts';
+import { admitQueued, type AdmitOptions } from './admission.ts';
 
 /** Motivo da execução que o processo anterior deixou aberta. */
 export const INTERRUPTED_REASON = 'interrupted' satisfies FailureReason;
@@ -58,20 +60,35 @@ export async function recoverInterruptedProductions(db: Db, bootAt: Date): Promi
   });
 }
 
+export type StalledSweep = {
+  /** Ids das produções paradas por prazo. */
+  stopped: number[];
+  /** Ids das produções em espera admitidas nas vagas liberadas. */
+  admitted: number[];
+};
+
 /**
  * Para como `stopped`/`stalled` a produção `running` cujo último progresso é mais antigo que
- * `stallMinutes`. Devolve os ids das produções paradas.
+ * `stallMinutes` e, se parou alguma, admite as em espera, numa transação.
  */
-export async function stopStalledProductions(db: Db, stallMinutes: number): Promise<number[]> {
-  const stopped = await db
-    .update(productions)
-    .set({ state: 'stopped', stopReason: 'stalled', finishedAt: sql`now()` })
-    .where(
-      and(
-        eq(productions.state, 'running'),
-        lt(productions.progressedAt, sql`now() - make_interval(mins => ${stallMinutes}::int)`),
-      ),
-    )
-    .returning({ id: productions.id });
-  return stopped.map((row) => row.id).sort((a, b) => a - b);
+export async function stopStalledProductions(
+  db: Db,
+  stallMinutes: number,
+  admission: AdmitOptions,
+): Promise<StalledSweep> {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(productions)
+      .set({ state: 'stopped', stopReason: 'stalled', finishedAt: sql`now()` })
+      .where(
+        and(
+          eq(productions.state, 'running'),
+          lt(productions.progressedAt, sql`now() - make_interval(mins => ${stallMinutes}::int)`),
+        ),
+      )
+      .returning({ id: productions.id });
+    const stopped = rows.map((row) => row.id).sort((a, b) => a - b);
+    const admitted = stopped.length > 0 ? await admitQueued(tx, admission) : [];
+    return { stopped, admitted };
+  });
 }

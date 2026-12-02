@@ -18,6 +18,7 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
     models: singleModel(resolveModel('fixture')),
     log: memoryExecutionLog(),
     stallMinutes: 60,
+    maxRunning: 2,
   };
 }
 

@@ -37,6 +37,8 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 const logger = pino({ level: 'silent' });
 const DEAD_WORKER = 'worker-do-processo-morto';
+/** Folga para as produções dos testes nunca esperarem vaga, salvo onde o teste pede. */
+const MAX_RUNNING = 10;
 
 let temp: TempDatabase;
 let db: Db;
@@ -73,12 +75,13 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: model }),
     log,
     logger,
+    maxRunning: MAX_RUNNING,
     ...overrides,
   };
 }
 
-async function start(): Promise<number> {
-  const started = await startProduction(db, request);
+async function start(maxRunning = MAX_RUNNING): Promise<number> {
+  const started = await startProduction(db, request, { maxRunning });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -260,7 +263,10 @@ describe('varredura das produções sem progresso', () => {
     await stalledFor(finished, 600);
     const finishedBefore = await production(finished);
 
-    expect(await stopStalledProductions(db, 60)).toEqual([stalled]);
+    expect(await stopStalledProductions(db, 60, { maxRunning: MAX_RUNNING })).toEqual({
+      stopped: [stalled],
+      admitted: [],
+    });
 
     const stopped = await production(stalled);
     expect(stopped).toMatchObject({ state: 'stopped', stopReason: 'stalled' });
@@ -273,6 +279,30 @@ describe('varredura das produções sem progresso', () => {
       'skipped_inactive_production',
     );
     expect(await steps(stalled)).toEqual([]);
+  });
+
+  it('a vaga da produção parada vai para a mais antiga em espera, na mesma transação', async () => {
+    const stalled = await start(1);
+    const waiting = await start(1);
+    expect(await production(waiting)).toMatchObject({ state: 'queued' });
+    await stalledFor(stalled, 61);
+
+    expect(await stopStalledProductions(db, 60, { maxRunning: 1 })).toEqual({
+      stopped: [stalled],
+      admitted: [waiting],
+    });
+    expect(await production(waiting)).toMatchObject({ state: 'running' });
+  });
+
+  it('sem produção parada, não admite ninguém', async () => {
+    await start(1);
+    const waiting = await start(1);
+
+    expect(await stopStalledProductions(db, 60, { maxRunning: 2 })).toEqual({
+      stopped: [],
+      admitted: [],
+    });
+    expect(await production(waiting)).toMatchObject({ state: 'queued' });
   });
 
   it('pela task da fila do motor', async () => {

@@ -160,6 +160,8 @@ services:
       LLM_API_KEY: ${GENERATOR_LLM_API_KEY:-}
       # Minutos sem etapa concluída até a produção parar como `stalled` (platform#1068); vazio, 60.
       PRODUCTION_STALL_MINUTES: ${PRODUCTION_STALL_MINUTES:-}
+      # Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1); vazio, o padrão provisório 2.
+      GENERATOR_MAX_RUNNING_PRODUCTIONS: ${GENERATOR_MAX_RUNNING_PRODUCTIONS:-}
     networks: [internal]
     cpus: 0.5
     mem_limit: 256m

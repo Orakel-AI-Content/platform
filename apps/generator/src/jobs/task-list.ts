@@ -15,6 +15,8 @@ export interface GeneratorTaskDeps {
   log: ExecutionLog;
   /** Prazo sem progresso da varredura (PRODUCTION_STALL_MINUTES). */
   stallMinutes: number;
+  /** Teto de produções `running` (GENERATOR_MAX_RUNNING_PRODUCTIONS), para a admissão. */
+  maxRunning: number;
 }
 
 /**

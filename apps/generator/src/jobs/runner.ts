@@ -4,7 +4,9 @@
 //
 // O run() do Graphile conecta (e migra a fila) ao começar. Para o boot não depender do Postgres,
 // startQueueRunner tenta em segundo plano e, se falhar ou o runner cair, tenta de novo depois de
-// `retryMs`, até stop(). Os sinais são do serve.ts (noHandleSignals).
+// `retryMs`, até stop(). Os sinais são do serve.ts (noHandleSignals). A cada vez que a fila
+// conecta, roda o `onStart` (no serve.ts, a admissão das produções em espera); a falha dele só
+// vai para o log, sem derrubar a fila.
 //
 // `beforeFirstRun` (a recuperação depois de queda, platform#1068) roda antes do primeiro run() e
 // é tentado de novo com ele enquanto falhar; depois de dar certo, não roda mais neste processo: um
@@ -50,12 +52,14 @@ export interface QueueRunnerOptions {
   beforeFirstRun?: () => Promise<void>;
   /** Cron embutido do Graphile (formato crontab + nome da task). */
   crontab?: string;
+  /** Roda a cada vez que a fila conecta: a admissão das produções em espera (platform#1070). */
+  onStart?: () => Promise<void>;
   /** Só para os testes; em produção, o run() do Graphile. */
   run?: typeof run;
 }
 
 export function startQueueRunner(options: QueueRunnerOptions): QueueRunner {
-  const { pool, taskList, logger, retryMs = RETRY_MS, run: start = run } = options;
+  const { pool, taskList, logger, retryMs = RETRY_MS, run: start = run, onStart } = options;
   const { beforeFirstRun, crontab } = options;
   let prepared = beforeFirstRun === undefined;
   let stopped = false;
@@ -91,6 +95,13 @@ export function startQueueRunner(options: QueueRunnerOptions): QueueRunner {
           return;
         }
         logger.info({ schema: QUEUE_SCHEMA }, 'fila do motor no ar');
+        if (onStart !== undefined) {
+          try {
+            await onStart();
+          } catch (error) {
+            logger.warn({ err: error }, 'falha ao rodar a partida da fila do motor');
+          }
+        }
         await runner.promise;
         if (stopped) return;
         logger.error('a fila do motor parou sozinha; nova tentativa');
