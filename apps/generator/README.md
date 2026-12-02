@@ -66,6 +66,11 @@ longo (`longPrompt`): acima do limite de tokens de entrada, a chamada inteira us
 dela. `costUsd(modelo, uso)` devolve o custo em dólares, ou `null` (desconhecido, nunca zero)
 para modelo fora da tabela. O `fixture` custa zero.
 
+A busca na web tem preço por busca, por provedor (`WEB_SEARCH_PRICE_USD`: US$ 10 por 1.000 na
+Anthropic, zero no `fixture`). `costWithSearchesUsd(modelo, uso, buscas)` soma esse valor ao
+custo dos tokens, e o resultado continua desconhecido se o custo dos tokens for. A leitura de
+página não tem preço à parte, só os tokens (ADR 0035 da raiz).
+
 ## Chamada de teste ao LLM
 
 Uma tentativa só (`maxRetries: 0`), até 200 tokens de saída e prazo de 3 s, abaixo dos 4 s
@@ -300,6 +305,14 @@ de exemplo ao Backoffice, "em revisão".
 - **Chamada paga:** a etapa chama a receita pelo `callRecipe` do contexto, que usa o mesmo
   `generateLogged` da rota (`src/recipes/generate.ts`): abre a execução em `generator.executions`
   com `step_id` da etapa antes de chamar o LLM, não chama se não abrir e fecha em todo caminho.
+- **Leitura externa** (`src/llm/search.ts`, ADR 0035 da raiz): a etapa que precisa ler a web
+  chama a receita pelo `callRecipeWithWeb` do contexto. É a mesma chamada paga, mas o modelo
+  leva as ferramentas de buscar (`web_search`) e de ler página (`web_fetch`) da busca do provedor
+  do modelo, e nenhuma outra. Na Anthropic, são `web_search_20250305` e `web_fetch_20250910`,
+  executadas no provedor, com até 5 buscas e 10 leituras por chamada e 20 mil tokens por página.
+  No `fixture`, são duas ferramentas locais com uma página fixa, sem rede. Não há parâmetro de
+  ferramenta, e o `generateLogged` recusa outro conjunto antes de abrir a execução. As buscas
+  cobradas entram no `cost_usd` da execução, junto com os tokens.
 - **Limite de tentativas** (`src/productions/stop.ts`): todo job de etapa vai para a fila com
   `max_attempts` igual a `PRODUCTION_STAGE_MAX_ATTEMPTS`, e o Graphile repete a etapa que falha
   com o backoff dele (exp(n) segundos). Esgotadas as tentativas, o `job:failed` do runner para a
