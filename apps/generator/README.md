@@ -41,6 +41,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                     |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
+| `PRODUCTION_STALL_MINUTES`          | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`)              |
 | `LOG_LEVEL`                         | `info`                       | Nível do pino                                                             |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
@@ -171,12 +172,12 @@ entradas (as do `RunInputsSchema`, inclusive proposta, comentário e resumo no a
 
 Ao terminar, a mesma linha fecha com o modelo que respondeu, tokens, custo, duração (calculada
 no banco), desfecho e, na falha, o motivo: `provider_timeout`, `provider_error`,
-`invalid_output` ou `internal` (erro desconhecido). O custo sai do `costUsd` de `src/pricing.ts`
+`invalid_output`, `internal` (erro desconhecido) ou `interrupted` (o processo caiu com a chamada
+em curso; ver "Recuperação depois de queda"). O custo sai do `costUsd` de `src/pricing.ts`
 com o id configurado do modelo (a chave da tabela); modelo fora da tabela fica com custo nulo, e
 falha sem uso informado pelo provedor (prazo, recusa) fica com tokens e custo nulos. A saída fora
 do formato traz o uso, e o custo dele é gravado. Se o fechamento falhar, o erro vai ao log e a
-resposta sai mesmo assim, com o `runId`; a linha fica `running`, e recuperá-la é da
-workspace#186. O token de serviço, a chave e a mensagem do provedor nunca entram na linha.
+resposta sai mesmo assim, com o `runId`; a linha fica `running` até a partida seguinte do motor, que a fecha como `interrupted`. O token de serviço, a chave e a mensagem do provedor nunca entram na linha.
 
 ## Consultas de execuções e de custo
 
@@ -311,7 +312,25 @@ receita de exemplo) e `assemble` junta `brief` e `intro`.
   o publicado. Backoffice fora do ar, token recusado ou snapshot inválido viram `StageError`
   com o site e os códigos, nunca o token: a etapa falha e o job tenta de novo.
 
-A recuperação depois de queda fica numa Task seguinte da workspace#186.
+## Recuperação depois de queda
+
+`src/productions/recover.ts`, no padrão do `recover.ts` dos builds do Backoffice.
+
+- **Na partida:** antes de a fila pegar o primeiro job, numa transação, as execuções `running`
+  abertas antes do instante da partida fecham como `failed`/`interrupted` (as abertas depois,
+  pela rota de receita, que sobe antes, ficam como estão), e as travas de jobs e filas do
+  `generator_worker` são soltas (`force_unlock_workers`). Só há um motor por ambiente e o compose
+  para o antigo antes de subir o novo: toda trava presente no boot é de processo morto, e o
+  Graphile só a soltaria sozinho depois de horas. O job volta à fila e a etapa retoma; as
+  concluídas não rodam nem pagam de novo. A tentativa interrompida continua contada, no job e na
+  etapa. Com o Postgres fora, a recuperação é tentada de novo junto com a fila; depois de dar
+  certo, não roda mais no processo. Nunca toca o `graphile_worker` do Backoffice. Log:
+  `execuções interrompidas fechadas e travas da fila soltas`.
+- **Prazo sem progresso:** a task `sweep-stalled`, no cron da fila do motor a cada 5 minutos,
+  para como `stopped`/`stalled` a produção `running` sem etapa concluída há mais de
+  `PRODUCTION_STALL_MINUTES` (padrão provisório 60). O job pendente dela sai sem rodar e, na
+  mesma transação, a vaga vai para a mais antiga em espera. Log:
+  `produção sem progresso parada por prazo`.
 
 ## Encerramento
 

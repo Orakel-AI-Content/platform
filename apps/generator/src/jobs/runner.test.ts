@@ -116,6 +116,77 @@ describe('startQueueRunner', () => {
     expect(second.stop).toHaveBeenCalledOnce();
   });
 
+  it('roda o beforeFirstRun antes do primeiro run() e repassa o crontab', async () => {
+    const { runner } = fakeRunner();
+    const order: string[] = [];
+    const beforeFirstRun = vi.fn(() => {
+      order.push('before');
+      return Promise.resolve();
+    });
+    const run = vi.fn<(options: RunnerOptions) => Promise<Runner>>(() => {
+      order.push('run');
+      return Promise.resolve(runner);
+    });
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      beforeFirstRun,
+      crontab: '*/5 * * * * sonda',
+    });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(order).toEqual(['before', 'run']);
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ crontab: '*/5 * * * * sonda' });
+    await queue.stop();
+  });
+
+  it('beforeFirstRun que falha é tentado de novo, sem subir o runner antes de dar certo', async () => {
+    const { runner } = fakeRunner();
+    const beforeFirstRun = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+      .mockResolvedValueOnce(undefined);
+    const run = vi.fn<(options: RunnerOptions) => Promise<Runner>>(() => Promise.resolve(runner));
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      beforeFirstRun,
+      retryMs: 5,
+    });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(beforeFirstRun).toHaveBeenCalledTimes(2);
+    await queue.stop();
+  });
+
+  it('beforeFirstRun não roda de novo quando o runner cai e volta', async () => {
+    const first = fakeRunner();
+    const second = fakeRunner();
+    const beforeFirstRun = vi.fn(() => Promise.resolve());
+    const run = vi
+      .fn<(options: RunnerOptions) => Promise<Runner>>()
+      .mockResolvedValueOnce(first.runner)
+      .mockResolvedValueOnce(second.runner);
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      beforeFirstRun,
+      retryMs: 5,
+    });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    await first.runner.stop();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(beforeFirstRun).toHaveBeenCalledOnce();
+    await queue.stop();
+  });
+
   it('roda o onStart a cada vez que a fila conecta', async () => {
     const first = fakeRunner();
     const second = fakeRunner();

@@ -4,7 +4,7 @@
 //
 // O que entra na linha vem do pedido já validado pelo contrato e da rota; o Bearer, a chave do
 // provedor e a mensagem de erro do provedor nunca chegam aqui. Linhas que ficarem `running`
-// depois de uma queda são da recuperação da workspace#186.
+// depois de uma queda são fechadas na partida seguinte (src/productions/recover.ts).
 import type { RecipeRef, RunInputs, RunSource } from '@orakel/generator-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from './db/client.ts';
@@ -20,6 +20,8 @@ export const FAILURE_REASONS = [
   'provider_error',
   'invalid_output',
   'internal',
+  /** O processo caiu com a chamada em curso; fechada na partida seguinte (platform#1068). */
+  'interrupted',
 ] as const;
 export type FailureReason = (typeof FAILURE_REASONS)[number];
 

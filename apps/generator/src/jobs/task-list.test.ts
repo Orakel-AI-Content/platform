@@ -8,6 +8,7 @@ import { memoryExecutionLog } from '../testing/memory-executions.ts';
 import { generatorTasks, type GeneratorTaskDeps } from './task-list.ts';
 import { PROBE_TASK } from './tasks/probe.ts';
 import { RUN_STAGE_TASK } from './tasks/run-stage.ts';
+import { SWEEP_STALLED_TASK } from './tasks/sweep-stalled.ts';
 import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../env.ts';
 
 function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
@@ -17,6 +18,7 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
     db: {} as Db,
     models: singleModel(resolveModel('fixture')),
     log: memoryExecutionLog(),
+    stallMinutes: 60,
     maxAttempts: 3,
     readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
@@ -25,12 +27,19 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
 }
 
 describe('generatorTasks', () => {
-  it('registra a sonda, que só loga o job executado', async () => {
+  it('registra a sonda, a etapa e a varredura', () => {
+    expect(Object.keys(generatorTasks(deps(pino({ level: 'silent' }))))).toEqual([
+      PROBE_TASK,
+      RUN_STAGE_TASK,
+      SWEEP_STALLED_TASK,
+    ]);
+  });
+
+  it('a sonda só loga o job executado', async () => {
     const lines: string[] = [];
     const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
     const tasks = generatorTasks(deps(logger));
 
-    expect(Object.keys(tasks)).toEqual([PROBE_TASK, RUN_STAGE_TASK]);
     await tasks[PROBE_TASK]?.({}, { job: { id: '42' } } as unknown as JobHelpers);
 
     expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({ jobId: '42', msg: 'sonda executada' });

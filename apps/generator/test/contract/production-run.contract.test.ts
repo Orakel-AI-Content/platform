@@ -207,6 +207,7 @@ describe('produção em etapas', () => {
         db,
         models: deps().models,
         log,
+        stallMinutes: 60,
         maxAttempts: MAX_ATTEMPTS,
         readPublished,
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
@@ -396,6 +397,7 @@ function startQueue(languageModel: MockLanguageModelV4, maxAttempts: number): vo
       maxRunning: 2,
       costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
       readPublished,
+      stallMinutes: 60,
     }),
     logger,
     onEvents: (events) =>
