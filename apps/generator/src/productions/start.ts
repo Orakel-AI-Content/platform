@@ -14,7 +14,14 @@ export type StartProductionResult =
 export async function startProduction(
   db: Db,
   request: ProduceArticleRequest,
-  { enqueue = enqueueStage }: { enqueue?: EnqueueStage } = {},
+  {
+    maxAttempts,
+    enqueue = enqueueStage,
+  }: {
+    /** Tentativas de cada etapa (PRODUCTION_STAGE_MAX_ATTEMPTS). */
+    maxAttempts: number;
+    enqueue?: EnqueueStage;
+  },
 ): Promise<StartProductionResult> {
   const found = getPipeline(request.pipelineId);
   if (!found.ok) return { ok: false, code: 'unknown_pipeline', pipelineId: found.pipelineId };
@@ -32,7 +39,7 @@ export async function startProduction(
       })
       .returning({ id: productions.id });
     if (row === undefined) throw new Error('INSERT da produção não devolveu o id');
-    await enqueue(tx, { productionId: row.id, stage: first.id });
+    await enqueue(tx, { productionId: row.id, stage: first.id }, { maxAttempts });
     return row.id;
   });
   return { ok: true, productionId: String(productionId) };

@@ -43,6 +43,7 @@ describe('fila do motor', () => {
       db: createDb(db.pool),
       models: singleModel(resolveModel('fixture')),
       log: memoryExecutionLog(),
+      maxAttempts: 3,
     });
     queue = startQueueRunner({ pool: db.pool, taskList, logger });
 

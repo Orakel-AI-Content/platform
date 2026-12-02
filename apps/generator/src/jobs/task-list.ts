@@ -12,6 +12,8 @@ export interface GeneratorTaskDeps {
   db: Db;
   models: ModelSet;
   log: ExecutionLog;
+  /** Tentativas de cada etapa de produção (PRODUCTION_STAGE_MAX_ATTEMPTS). */
+  maxAttempts: number;
 }
 
 /** Tasks que o runner do motor executa: a sonda e as etapas das produções. */
