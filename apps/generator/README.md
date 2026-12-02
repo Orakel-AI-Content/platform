@@ -27,6 +27,8 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acim
 | Variável                            | Padrão                       | Uso                                                        |
 | ----------------------------------- | ---------------------------- | ---------------------------------------------------------- |
 | `GENERATOR_SERVICE_TOKEN`           | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
+| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna, para ler o publicado           |
+| `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)    |
 | `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice               |
 | `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                          |
 | `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
@@ -266,8 +268,9 @@ a etapa de produção (`run-stage`, abaixo).
 
 Um artigo é produzido por um pipeline: a lista ordenada de etapas em `src/pipelines/`, com o
 registro em `src/pipelines/registry.ts` (pipeline novo: módulo ao lado, acrescentado a
-`PIPELINES`). Por ora só o pipeline de exemplo (`example`), com três etapas de teste: `brief`
-lê a pauta, `intro` é paga (a receita de exemplo) e `assemble` junta as duas anteriores.
+`PIPELINES`). Por ora só o pipeline de exemplo (`example`), com quatro etapas de teste: `brief`
+lê a pauta, `published` lê o publicado do site e grava só as contagens, `intro` é paga (a
+receita de exemplo) e `assemble` junta `brief` e `intro`.
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
   senão, grava a produção como `queued` e a admite, na mesma transação.
@@ -290,6 +293,12 @@ lê a pauta, `intro` é paga (a receita de exemplo) e `assemble` junta as duas a
 - **Chamada paga:** a etapa chama a receita pelo `callRecipe` do contexto, que usa o mesmo
   `generateLogged` da rota (`src/recipes/generate.ts`): abre a execução em `generator.executions`
   com `step_id` da etapa antes de chamar o LLM, não chama se não abrir e fecha em todo caminho.
+- **Leitura do publicado** (`src/backoffice/published.ts`): a etapa lê o snapshot do site do
+  pedido pelo `readPublished` do contexto, que usa o `readSnapshot` do
+  `@orakel/content-client/v1` — um `GET` em `/api/export/v1/sites/<site>/snapshot` do
+  `BACKOFFICE_URL`, com o `GENERATOR_TOKEN`. Somente leitura: o motor não tem chamada que altere
+  o publicado. Backoffice fora do ar, token recusado ou snapshot inválido viram `StageError`
+  com o site e os códigos, nunca o token: a etapa falha e o job tenta de novo.
 
 Rotas de pedido e de andamento, limites de tentativa e de custo e a
 recuperação depois de queda ficam nas Tasks seguintes da workspace#186.

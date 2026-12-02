@@ -1,7 +1,8 @@
-// Pipeline de exemplo (workspace#186): três etapas de teste que provam a execução em etapas de
+// Pipeline de exemplo (workspace#186): quatro etapas de teste que provam a execução em etapas de
 // ponta a ponta, sem as etapas reais do artigo (pesquisa, escrita, SEO, imagens, avaliação).
-// `brief` só lê o pedido; `intro` é paga, pela receita de exemplo; `assemble` junta os
-// resultados das duas anteriores.
+// `brief` só lê o pedido; `published` lê o publicado do site no Backoffice e grava só as
+// contagens (platform#1073); `intro` é paga, pela receita de exemplo; `assemble` junta os
+// resultados de `brief` e `intro`.
 import { exampleRecipe } from '../recipes/example.ts';
 import { buildRecipePrompt } from '../recipes/prompt.ts';
 import { missingSections } from '../recipes/recipe.ts';
@@ -25,6 +26,13 @@ export const examplePipeline: Pipeline = {
           brief: request.brief,
           attachments: request.attachments?.length ?? 0,
         }),
+    },
+    {
+      id: 'published',
+      run: async ({ readPublished }) => {
+        const snapshot = await readPublished();
+        return { site: snapshot.header.site, counts: snapshot.end.counts };
+      },
     },
     {
       id: 'intro',

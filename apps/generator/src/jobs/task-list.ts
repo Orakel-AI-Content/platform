@@ -1,6 +1,7 @@
 import type { TaskList } from 'graphile-worker';
 import type { Logger } from 'pino';
 
+import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
@@ -12,6 +13,7 @@ export interface GeneratorTaskDeps {
   db: Db;
   models: ModelSet;
   log: ExecutionLog;
+  readPublished: ReadPublished;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
   costCeilingUsd: number;
   /** Teto de produções `running` (GENERATOR_MAX_RUNNING_PRODUCTIONS), para a admissão. */

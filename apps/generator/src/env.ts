@@ -65,6 +65,16 @@ const EnvObjectSchema = z.object({
    */
   GENERATOR_SERVICE_TOKEN: z.string().min(32, 'O token tem pelo menos 32 caracteres'),
   /**
+   * Backoffice visto pelo motor, na rede interna (http://backoffice-web:3000 no compose): a API
+   * de exportação, para ler o publicado. Nunca o hostname público, que bloqueia /api/export.
+   */
+  BACKOFFICE_URL: blankAsUndefined(z.url()),
+  /**
+   * Credencial do motor no Backoffice (motor → Backoffice), a mesma que o Backoffice espera.
+   * Nunca vai para log, erro, resposta nem banco.
+   */
+  GENERATOR_TOKEN: blankAsUndefined(z.string().min(32, 'O token tem pelo menos 32 caracteres')),
+  /**
    * Postgres do motor: a mesma URL do Backoffice (sem papel próprio), com os dados no schema
    * `generator` (ADR 0034). O compose a monta a partir de POSTGRES_USER e POSTGRES_PASSWORD.
    */

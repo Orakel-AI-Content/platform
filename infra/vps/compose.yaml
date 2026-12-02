@@ -150,6 +150,12 @@ services:
       NODE_ENV: production
       GENERATOR_VERSION: ${BACKOFFICE_TAG:-local}
       GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
+      # Sentido contrário (motor → Backoffice): leitura do publicado pela API de exportação, na
+      # rede internal (o hostname público bloqueia /api/export), com o GENERATOR_TOKEN que o
+      # backoffice-web já confere. Sem depends_on do backoffice-web: o motor sobe sem ele, e a
+      # leitura com o Backoffice fora do ar só falha a etapa.
+      BACKOFFICE_URL: http://backoffice-web:3000
+      GENERATOR_TOKEN: ${GENERATOR_TOKEN:?defina GENERATOR_TOKEN}
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orakel}
       LLM_MODEL: ${LLM_MODEL:-anthropic:claude-haiku-5-5}
       # Modelo por receita, em JSON {"<receita>":"<modelo>"}; vazio, toda receita usa o LLM_MODEL.
