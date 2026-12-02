@@ -25,6 +25,18 @@ export const PRICING = {
   fixture: { input: 0, output: 0 },
 } as const satisfies PricingTable;
 
+/**
+ * Dólares por busca na web, por provedor (platform#1090; ADR 0035 da raiz). Só a busca é cobrada
+ * à parte; a leitura de página custa os tokens do conteúdo, já na conta dos tokens.
+ */
+export const WEB_SEARCH_PRICE_USD = {
+  // US$ 10 por 1.000 buscas; busca que falha não é cobrada.
+  // https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool, consultado em
+  // 2026-12-01.
+  anthropic: 10 / 1000,
+  fixture: 0,
+} as const satisfies Readonly<Record<'anthropic' | 'fixture', number>>;
+
 const PER_MILLION = 1_000_000;
 
 /** Custo em dólares de uma chamada; `null` quando o modelo não está na tabela (não é erro). */
@@ -40,4 +52,19 @@ export function costUsd(
       ? price.longPrompt
       : price;
   return (usage.inputTokens * tier.input + usage.outputTokens * tier.output) / PER_MILLION;
+}
+
+/**
+ * Custo de uma chamada com buscas: o dos tokens mais o das buscas. Desconhecido (`null`) quando o
+ * dos tokens é: uma parte só não é o custo da chamada.
+ */
+export function costWithSearchesUsd(
+  model: string,
+  usage: TokenUsage,
+  searches: { provider: keyof typeof WEB_SEARCH_PRICE_USD; count: number },
+  table: PricingTable = PRICING,
+): number | null {
+  const tokens = costUsd(model, usage, table);
+  if (tokens === null) return null;
+  return tokens + searches.count * WEB_SEARCH_PRICE_USD[searches.provider];
 }

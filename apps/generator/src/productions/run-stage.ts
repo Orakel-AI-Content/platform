@@ -7,7 +7,8 @@
 //    etapa, e não o job, que diz se ela já foi feita (e paga).
 // 3. Roda a etapa com o pedido da produção e os resultados das anteriores. A chamada paga passa
 //    pelo generateLogged, com a execução ligada à etapa (`executions.step_id`): sem a linha
-//    aberta, não há chamada. A leitura do publicado vai presa ao site do pedido; a entrega do
+//    aberta, não há chamada. A leitura da web leva só as ferramentas de buscar e ler da busca do
+//    provedor do modelo (llm/search.ts). A leitura do publicado vai presa ao site do pedido; a entrega do
 //    artigo, ao site e à chave de entrega da produção (`production:<id>`, a mesma em toda
 //    tentativa), que torna a repetição da entrega idempotente no Backoffice (platform#1074).
 // 4. Numa transação só: grava o resultado e o fim da etapa, marca o progresso da produção e
@@ -28,6 +29,9 @@ import type { Db } from '../db/client.ts';
 import { executions, productionSteps, productions } from '../db/schema.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
+import { searchFor, type WebSearch } from '../llm/search.ts';
+import type { RecipePrompt } from '../recipes/prompt.ts';
+import type { Recipe } from '../recipes/recipe.ts';
 import type { StageContext, StageResult } from '../pipelines/pipeline.ts';
 import { StageError } from '../pipelines/pipeline.ts';
 import { getPipeline } from '../pipelines/registry.ts';
@@ -175,35 +179,51 @@ export async function runStage(
     if (before.has(row.step)) previous[row.step] = row.result as StageResult;
   }
 
+  // A chamada paga da etapa; com `web`, a leitura externa, com a busca do provedor do modelo.
+  const callPaid = async <Output>(
+    recipe: Recipe<Output>,
+    prompt: RecipePrompt,
+    web: boolean,
+  ): Promise<Output> => {
+    const ref = { id: recipe.id, version: recipe.version };
+    const model = deps.models.forRecipe(recipe.id);
+    const search: WebSearch | undefined = web ? searchFor(model.provider) : undefined;
+    const result = await generateLogged(
+      {
+        log: deps.log,
+        now: deps.now ?? (() => new Date()),
+        timeoutMs: deps.timeoutMs ?? STAGE_PROVIDER_TIMEOUT_MS,
+        logger,
+      },
+      model,
+      {
+        source: { siteId: request.siteId },
+        recipe: ref,
+        inputs: RunInputsSchema.parse({
+          mode: 'generate',
+          profile: request.profile,
+          extraInstructions: request.extraInstructions,
+        }),
+        stepId: step.id,
+      },
+      {
+        ...prompt,
+        schema: recipe.outputSchema,
+        name: outputName(recipe.id, 'generate'),
+        ref,
+        ...(search === undefined ? {} : { search }),
+      },
+    );
+    if (!result.ok) throw new StageError(`Receita ${recipe.id}: ${result.message}`);
+    return result.generated.output;
+  };
+
   const context: StageContext = {
     productionId,
     request,
     previous,
-    callRecipe: async (recipe, prompt) => {
-      const ref = { id: recipe.id, version: recipe.version };
-      const result = await generateLogged(
-        {
-          log: deps.log,
-          now: deps.now ?? (() => new Date()),
-          timeoutMs: deps.timeoutMs ?? STAGE_PROVIDER_TIMEOUT_MS,
-          logger,
-        },
-        deps.models.forRecipe(recipe.id),
-        {
-          source: { siteId: request.siteId },
-          recipe: ref,
-          inputs: RunInputsSchema.parse({
-            mode: 'generate',
-            profile: request.profile,
-            extraInstructions: request.extraInstructions,
-          }),
-          stepId: step.id,
-        },
-        { ...prompt, schema: recipe.outputSchema, name: outputName(recipe.id, 'generate'), ref },
-      );
-      if (!result.ok) throw new StageError(`Receita ${recipe.id}: ${result.message}`);
-      return result.generated.output;
-    },
+    callRecipe: (recipe, prompt) => callPaid(recipe, prompt, false),
+    callRecipeWithWeb: (recipe, prompt) => callPaid(recipe, prompt, true),
     readPublished: () => deps.readPublished(request.siteId),
     deliver: (content) =>
       deps.deliverContent({

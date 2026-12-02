@@ -47,6 +47,10 @@ gerais no `CLAUDE.md` da raiz.
 - Pipeline novo: módulo em `src/pipelines/`, acrescentado a `PIPELINES` no `registry.ts`. A etapa
   só devolve um objeto JSON; a chamada paga dela passa pelo `callRecipe` do contexto (execução
   ligada à etapa). Concluir a etapa e enfileirar a seguinte ficam na mesma transação.
+- Leitura da web só pelo `callRecipeWithWeb` do contexto, com as ferramentas fechadas em
+  `src/llm/search.ts` (buscar e ler, nada mais; ADR 0035 da raiz). Nunca acrescente ferramenta
+  a uma chamada nem passe ferramenta por parâmetro; outro provedor de busca ou outra versão das
+  ferramentas muda a ADR.
 - Teste de contrato só toca banco descartável próprio (`test/contract/helpers.ts`): o CI roda o
   do Backoffice no mesmo Postgres, ao mesmo tempo.
 
@@ -54,4 +58,5 @@ gerais no `CLAUDE.md` da raiz.
 
 - `README.md` – rotas, variáveis, banco e encerramento
 - `docs/decisions/0034-motor-de-geracao-como-servico-proprio.md` (raiz) – por que é assim
+- `docs/decisions/0035-leitura-externa-do-motor-so-busca-e-le.md` (raiz) – leitura da web, preço e limites da busca
 - `packages/generator-contract/README.md` – os schemas
