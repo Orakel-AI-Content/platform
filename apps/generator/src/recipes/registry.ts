@@ -2,8 +2,9 @@
 // Id desconhecido volta como resultado, não como exceção: a rota o traduz em erro do contrato.
 import { exampleRecipe } from './example.ts';
 import type { Recipe } from './recipe.ts';
+import { referenceTestRecipe } from './reference-test.ts';
 
-export const RECIPES: readonly Recipe[] = [exampleRecipe];
+export const RECIPES: readonly Recipe[] = [exampleRecipe, referenceTestRecipe];
 
 const byId = new Map<string, Recipe>(RECIPES.map((recipe) => [recipe.id, recipe]));
 
