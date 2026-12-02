@@ -42,6 +42,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
 | `PRODUCTION_STALL_MINUTES`          | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`)              |
+| `SENTRY_DSN`                        | vazio                        | Projeto do motor no Sentry; vazio desliga o envio dos erros               |
 | `SLACK_WEBHOOK_URL`                 | vazio                        | Incoming Webhook (`https`) do aviso de produção parada; vazio, não avisa  |
 | `HEARTBEAT_BASE_URL`                | vazio                        | Healthchecks.io, sem o nome do sinal; vazio, o sinal `generator` não sai  |
 | `LOG_LEVEL`                         | `info`                       | Nível do pino                                                             |
@@ -399,6 +400,46 @@ da produção; nunca o pedido (pauta, anexos, instruções) nem a URL do webhook
   `HEARTBEAT_BASE_URL/generator` (período de 5 minutos e tolerância de 9 no Healthchecks.io). Sai
   pela fila: com ela parada, o sinal para, mesmo com o HTTP respondendo. Vazia, não envia;
   falha no envio só vai para o log (`sinal de vida não enviado`), sem derrubar o job.
+
+## Erros no Sentry
+
+Com `SENTRY_DSN` (na VPS, o `GENERATOR_SENTRY_DSN`, projeto próprio do motor), o `serve.ts` liga
+o Sentry pelo `@orakel/monitoring` com a marca `part: generator`. Vão ao Sentry:
+
+- **Erro inesperado do HTTP:** o que responde `500 internal`, com as marcas `method` e `route`
+  (o caminho, sem query). As respostas de erro previstas (400, 401, 404, 422, 503) não vão.
+- **Falha definitiva de job da fila:** pelo `job:failed` (`reportJobFailures`), com a marca
+  `task` e `jobId`, `attempts` e `maxAttempts`. A tentativa que ainda será repetida não vai.
+
+O evento não leva texto livre (`src/sentry.ts`): a mensagem de cada erro, inclusive as
+encadeadas em `cause`, vira `mensagem omitida pelo motor (...)`, e saem os breadcrumbs e os
+extras fora da lista. Assim nem a pauta, os anexos, o perfil, o prompt ou a chave do provedor
+chegam ao Sentry, mesmo quando o erro original os traz; ficam o tipo, o stack e as marcas, e o
+detalhe segue no log. Só o erro de mensagem fixa (`FixedMessageError`, o do erro de teste)
+mantém a mensagem.
+
+### Provocar um erro de teste
+
+Comprova que a falha de um job do motor chega ao Sentry do motor. Quem faz: o dono, na VPS, com
+a pilha no ar:
+
+```sh
+cd /opt/orakel
+docker compose --profile production run --rm --no-deps --no-TTY \
+  generator node src/bin/error-test.ts
+```
+
+O comando enfileira na fila do motor um job `error-test` de uma tentativa só, que o `generator`
+no ar pega e faz falhar, e espera a falha (até 90 s). Imprime uma linha de log e sai com 0 quando
+confirmou, ou 1 (job saiu sem falhar, prazo vencido, banco fora do ar); no fim tira o job da fila:
+
+```text
+generator: erro de teste disparado; o job falhou: Erro de teste de diagnóstico (generator): ...
+```
+
+Para conferir: no projeto do motor no Sentry, um problema com a mensagem `Erro de teste de
+diagnóstico (generator)` e as marcas `part: generator` e `task: error-test`. Depois, marque-o
+como resolvido.
 
 ## Encerramento
 

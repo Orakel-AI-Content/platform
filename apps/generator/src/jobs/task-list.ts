@@ -7,6 +7,7 @@ import type { Db } from '../db/client.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
 import type { NotifyStop } from '../productions/notify-stop.ts';
+import { createErrorTestTask, ERROR_TEST_TASK } from './tasks/error-test.ts';
 import { createHeartbeatTask, HEARTBEAT_TASK } from './tasks/heartbeat.ts';
 import { createProbeTask, PROBE_TASK } from './tasks/probe.ts';
 import { createRunStageTask, RUN_STAGE_TASK } from './tasks/run-stage.ts';
@@ -35,7 +36,8 @@ export interface GeneratorTaskDeps {
 
 /**
  * Tasks que o runner do motor executa: a sonda, as etapas das produções, a varredura das
- * produções sem progresso e o sinal de vida (essas duas no cron, `GENERATOR_CRONTAB`).
+ * produções sem progresso e o sinal de vida (essas duas no cron, `GENERATOR_CRONTAB`) e o erro
+ * de teste (`bin/error-test.ts`).
  */
 export function generatorTasks(deps: GeneratorTaskDeps): TaskList {
   return {
@@ -43,6 +45,7 @@ export function generatorTasks(deps: GeneratorTaskDeps): TaskList {
     [RUN_STAGE_TASK]: createRunStageTask(deps),
     [SWEEP_STALLED_TASK]: createSweepStalledTask(deps),
     [HEARTBEAT_TASK]: createHeartbeatTask(deps),
+    [ERROR_TEST_TASK]: createErrorTestTask(),
   };
 }
 

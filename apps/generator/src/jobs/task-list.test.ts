@@ -6,6 +6,7 @@ import type { Db } from '../db/client.ts';
 import { resolveModel, singleModel } from '../llm/model.ts';
 import { memoryExecutionLog } from '../testing/memory-executions.ts';
 import { GENERATOR_CRONTAB, generatorTasks, type GeneratorTaskDeps } from './task-list.ts';
+import { ERROR_TEST_TASK } from './tasks/error-test.ts';
 import { HEARTBEAT_TASK } from './tasks/heartbeat.ts';
 import { PROBE_TASK } from './tasks/probe.ts';
 import { RUN_STAGE_TASK } from './tasks/run-stage.ts';
@@ -32,12 +33,13 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
 }
 
 describe('generatorTasks', () => {
-  it('registra a sonda, a etapa, a varredura e o sinal de vida', () => {
+  it('registra a sonda, a etapa, a varredura, o sinal de vida e o erro de teste', () => {
     expect(Object.keys(generatorTasks(deps(pino({ level: 'silent' }))))).toEqual([
       PROBE_TASK,
       RUN_STAGE_TASK,
       SWEEP_STALLED_TASK,
       HEARTBEAT_TASK,
+      ERROR_TEST_TASK,
     ]);
   });
 

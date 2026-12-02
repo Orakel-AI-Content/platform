@@ -68,6 +68,25 @@ describe('sentryOptions', () => {
     });
     expect(options.beforeSend).toBe(scrubEvent);
   });
+
+  it('aplica o filtro do processo depois do scrubEvent', () => {
+    const seen: ErrorEvent[] = [];
+    const options = sentryOptions('generator', 'https://k@o.ingest.sentry.io/1', (event) => {
+      seen.push(structuredClone(event));
+      return { ...event, message: 'filtrado' };
+    });
+
+    const sent = options.beforeSend(eventWithRequest(), {});
+
+    expect(seen[0]?.user).toBeUndefined();
+    expect(seen[0]?.request?.headers).toBeUndefined();
+    expect(sent?.message).toBe('filtrado');
+  });
+
+  it('descarta o evento quando o filtro do processo devolve null', () => {
+    const options = sentryOptions('generator', 'https://k@o.ingest.sentry.io/1', () => null);
+    expect(options.beforeSend(eventWithRequest(), {})).toBeNull();
+  });
 });
 
 describe('partOf', () => {

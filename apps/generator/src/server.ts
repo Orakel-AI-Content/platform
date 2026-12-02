@@ -16,6 +16,8 @@
 // Os modelos do LLM chegam resolvidos do boot (llm/model.ts): a chamada de teste usa o padrão
 // e "executar receita", o da receita. Os testes injetam o fixture.
 // Toda resposta segue o @orakel/generator-contract, inclusive as de erro.
+// Erro inesperado (o 500 internal) vai ao Sentry pelo `report` (platform#1091), com o método e a
+// rota sem query; as respostas de erro previstas (400, 401, 404, 422, 503) não vão.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import {
@@ -25,6 +27,7 @@ import {
   type ErrorResponse,
   type MissingSectionsError,
 } from '@orakel/generator-contract';
+import { reportToSentry, type ReportFailure } from '@orakel/monitoring/sentry';
 import type { Logger } from 'pino';
 import type { Db } from './db/client.ts';
 import type { Env } from './env.ts';
@@ -229,6 +232,8 @@ async function route(
 export type ServerOptions = {
   /** Registro de execuções; por padrão, o do Postgres sobre o mesmo Db. */
   executions?: ExecutionLog;
+  /** Relato do erro inesperado; por padrão, o Sentry (sem DSN, não faz nada). */
+  report?: ReportFailure;
 };
 
 export function createGeneratorServer(
@@ -236,11 +241,13 @@ export function createGeneratorServer(
   models: ModelSet,
   db: Db,
   logger?: Logger,
-  { executions = createExecutionLog(db) }: ServerOptions = {},
+  { executions = createExecutionLog(db), report = reportToSentry }: ServerOptions = {},
 ): Server {
   return createServer((req, res) => {
     route({ env, models, db, executions, logger }, req, res).catch((error: unknown) => {
       logger?.error({ err: error, method: req.method, url: req.url }, 'falha ao responder');
+      const path = (req.url ?? '/').split(/[?#]/, 1)[0] ?? '/';
+      report({ error, tags: { method: req.method ?? 'desconhecido', route: path } });
       if (!res.headersSent) sendError(res, 'internal', 'Erro interno do motor');
       else res.destroy();
     });

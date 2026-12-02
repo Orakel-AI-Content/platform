@@ -3,11 +3,11 @@
 Monitoramento dos processos Node do Backoffice e do motor de geração, nas contas que já
 existem: Sentry (região UE), Slack e Healthchecks.io. Um subcaminho por módulo.
 
-| Subcaminho                     | Conteúdo                                                                                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@orakel/monitoring/sentry`    | `scrubEvent` (tira cabeçalhos, cookies, corpo, query e usuário), `sentryOptions`, `initSentry`, `reportToSentry` e `reportJobFailures` (Graphile) |
-| `@orakel/monitoring/slack`     | `slackWebhook` (publica no Incoming Webhook, falha como valor) e `slackEscape` (mrkdwn)                                                           |
-| `@orakel/monitoring/heartbeat` | `pingHeartbeat` (POST em `<base>/<nome>`; sem base não faz nada; nunca lança)                                                                     |
+| Subcaminho                     | Conteúdo                                                                                                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@orakel/monitoring/sentry`    | `scrubEvent` (tira cabeçalhos, cookies, corpo, query e usuário), `sentryOptions` e `initSentry` (com filtro opcional do processo), `reportToSentry` e `reportJobFailures` (Graphile) |
+| `@orakel/monitoring/slack`     | `slackWebhook` (publica no Incoming Webhook, falha como valor) e `slackEscape` (mrkdwn)                                                                                              |
+| `@orakel/monitoring/heartbeat` | `pingHeartbeat` (POST em `<base>/<nome>`; sem base não faz nada; nunca lança)                                                                                                        |
 
 ```ts
 import { initSentry, reportJobFailures } from '@orakel/monitoring/sentry';

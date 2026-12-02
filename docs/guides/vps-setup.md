@@ -807,6 +807,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `SENTRY_PROJECT`                    | `backoffice,generator`       | —        |
 | `SLACK_WEBHOOK_URL`                 | Slack, Incoming Webhook      | —        |
 | `SENTRY_API_URL`                    | Vazio, ou `de.sentry.io`     | —        |
+| `GENERATOR_SENTRY_DSN`              | Sentry, DSN do motor         | —        |
 | `HEARTBEAT_BASE_URL`                | Healthchecks.io, ping key    | —        |
 | `LLM_RECIPE_MODELS`                 | Vazio, ou JSON (motor)       | —        |
 | `PRODUCTION_STALL_MINUTES`          | Vazio, ou minutos (motor)    | —        |
@@ -850,6 +851,10 @@ O que cada grupo exige:
   um com a sua marca do que já foi avisado; um projeto que entra na lista começa a ser avisado
   dali em diante, sem o passado. O `SENTRY_API_URL` fica vazio na região dos EUA e vale
   `https://de.sentry.io` na UE.
+- **`GENERATOR_SENTRY_DSN` (motor):** o DSN do projeto do motor no Sentry, separado do
+  `SENTRY_DSN` do Backoffice (Client Keys do projeto do motor, na mesma organização e região).
+  O compose o passa como `SENTRY_DSN` do serviço `generator`. Vazia desliga o envio dos erros do
+  motor, sem barrar o deploy; DSN que não é URL barra o deploy no `check-env`.
 - **Aviso de produção parada (motor):** o `SLACK_WEBHOOK_URL` chega também ao `generator`, que
   publica no mesmo canal toda produção parada (tentativas esgotadas, teto de custo ou falta de
   progresso). Vazio, o motor sobe e não avisa; fora de `https`, o deploy barra a versão.

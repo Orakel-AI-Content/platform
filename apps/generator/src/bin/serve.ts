@@ -17,11 +17,16 @@
 // abertas antes desta partida fecham como interrompidas e as travas do processo anterior soltam;
 // é tentada de novo com a fila enquanto o Postgres estiver fora. O cron da fila para as produções
 // sem progresso além de PRODUCTION_STALL_MINUTES e admite as em espera na vaga liberada.
+// Sentry (platform#1091): ligado logo depois do ambiente, com o DSN do projeto do motor (SENTRY_DSN,
+// vazio desliga) e o filtro do motor (src/sentry.ts), que tira a mensagem livre dos erros. Vão o
+// erro inesperado do HTTP (server.ts) e a falha definitiva de job (`reportJobFailures`, no
+// `job:failed` de cada runner); a tentativa que ainda será repetida não vai.
 // Aviso de parada (src/productions/notify-stop.ts): toda produção parada é avisada no Slack pelo
 // SLACK_WEBHOOK_URL; sem ele, o motor sobe e não avisa.
 // Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
+import { initSentry, reportJobFailures } from '@orakel/monitoring/sentry';
 import { slackWebhook } from '@orakel/monitoring/slack';
 import pino, { type Logger } from 'pino';
 import { createContentDeliverer } from '../backoffice/contents.ts';
@@ -36,6 +41,7 @@ import { admitQueued } from '../productions/admission.ts';
 import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
 import { recoverInterruptedProductions } from '../productions/recover.ts';
 import { stopProductionsOnExhaustion } from '../productions/stop.ts';
+import { generatorEventFilter } from '../sentry.ts';
 import { createGeneratorServer } from '../server.ts';
 
 interface SignalSource {
@@ -96,6 +102,7 @@ export async function serve(
     logger.fatal(error.message);
     return 1;
   }
+  const sentry = initSentry('generator', parsed.SENTRY_DSN, { filter: generatorEventFilter });
   const models = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, parsed.LLM_API_KEY);
   const pool = createPool(parsed.DATABASE_URL, logger);
   const db = createDb(pool);
@@ -114,6 +121,7 @@ export async function serve(
       model: models.default.id,
       recipeModels: parsed.LLM_RECIPE_MODELS,
       maxRunningProductions: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
+      sentry,
       stopNotice: parsed.SLACK_WEBHOOK_URL !== undefined,
     },
     'motor no ar',
@@ -161,8 +169,10 @@ export async function serve(
       }
     },
     onStart: admit,
-    onEvents: (events) =>
-      stopProductionsOnExhaustion(events, { db, logger, admit: admission, notifyStop }),
+    onEvents: (events) => {
+      reportJobFailures(events);
+      stopProductionsOnExhaustion(events, { db, logger, admit: admission, notifyStop });
+    },
   });
   stopQueue = () => queue.stop();
   await closed;
