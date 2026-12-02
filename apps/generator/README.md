@@ -24,16 +24,17 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acim
 
 ## Variáveis
 
-| Variável                  | Padrão                       | Uso                                                        |
-| ------------------------- | ---------------------------- | ---------------------------------------------------------- |
-| `GENERATOR_SERVICE_TOKEN` | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
-| `DATABASE_URL`            | —                            | Postgres do motor; a mesma URL do Backoffice               |
-| `GENERATOR_PORT`          | `3100`                       | Porta do servidor                                          |
-| `GENERATOR_VERSION`       | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
-| `LLM_MODEL`               | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
-| `LLM_RECIPE_MODELS`       | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão   |
-| `LLM_API_KEY`             | —                            | Chave do provedor; obrigatória fora de `fixture`           |
-| `LOG_LEVEL`               | `info`                       | Nível do pino                                              |
+| Variável                   | Padrão                       | Uso                                                          |
+| -------------------------- | ---------------------------- | ------------------------------------------------------------ |
+| `GENERATOR_SERVICE_TOKEN`  | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)      |
+| `DATABASE_URL`             | —                            | Postgres do motor; a mesma URL do Backoffice                 |
+| `GENERATOR_PORT`           | `3100`                       | Porta do servidor                                            |
+| `GENERATOR_VERSION`        | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem)   |
+| `LLM_MODEL`                | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                 |
+| `LLM_RECIPE_MODELS`        | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão     |
+| `LLM_API_KEY`              | —                            | Chave do provedor; obrigatória fora de `fixture`             |
+| `PRODUCTION_STALL_MINUTES` | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`) |
+| `LOG_LEVEL`                | `info`                       | Nível do pino                                                |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
 problema, nunca o valor.
@@ -163,12 +164,12 @@ entradas (as do `RunInputsSchema`, inclusive proposta, comentário e resumo no a
 
 Ao terminar, a mesma linha fecha com o modelo que respondeu, tokens, custo, duração (calculada
 no banco), desfecho e, na falha, o motivo: `provider_timeout`, `provider_error`,
-`invalid_output` ou `internal` (erro desconhecido). O custo sai do `costUsd` de `src/pricing.ts`
+`invalid_output`, `internal` (erro desconhecido) ou `interrupted` (o processo caiu com a chamada
+em curso; ver "Recuperação depois de queda"). O custo sai do `costUsd` de `src/pricing.ts`
 com o id configurado do modelo (a chave da tabela); modelo fora da tabela fica com custo nulo, e
 falha sem uso informado pelo provedor (prazo, recusa) fica com tokens e custo nulos. A saída fora
 do formato traz o uso, e o custo dele é gravado. Se o fechamento falhar, o erro vai ao log e a
-resposta sai mesmo assim, com o `runId`; a linha fica `running`, e recuperá-la é da
-workspace#186. O token de serviço, a chave e a mensagem do provedor nunca entram na linha.
+resposta sai mesmo assim, com o `runId`; a linha fica `running` até a partida seguinte do motor, que a fecha como `interrupted`. O token de serviço, a chave e a mensagem do provedor nunca entram na linha.
 
 ## Consultas de execuções e de custo
 
@@ -282,8 +283,27 @@ lê a pauta, `intro` é paga (a receita de exemplo) e `assemble` junta as duas a
   `generateLogged` da rota (`src/recipes/generate.ts`): abre a execução em `generator.executions`
   com `step_id` da etapa antes de chamar o LLM, não chama se não abrir e fecha em todo caminho.
 
-Rotas de pedido e de andamento, espera por vaga, limites de tentativa e de custo e a
-recuperação depois de queda ficam nas Tasks seguintes da workspace#186.
+Rotas de pedido e de andamento, espera por vaga e limites de tentativa e de custo ficam nas
+Tasks seguintes da workspace#186.
+
+## Recuperação depois de queda
+
+`src/productions/recover.ts`, no padrão do `recover.ts` dos builds do Backoffice.
+
+- **Na partida:** antes de a fila pegar o primeiro job, numa transação, as execuções `running`
+  abertas antes do instante da partida fecham como `failed`/`interrupted` (as abertas depois,
+  pela rota de receita, que sobe antes, ficam como estão), e as travas de jobs e filas do
+  `generator_worker` são soltas (`force_unlock_workers`). Só há um motor por ambiente e o compose
+  para o antigo antes de subir o novo: toda trava presente no boot é de processo morto, e o
+  Graphile só a soltaria sozinho depois de horas. O job volta à fila e a etapa retoma; as
+  concluídas não rodam nem pagam de novo. A tentativa interrompida continua contada, no job e na
+  etapa. Com o Postgres fora, a recuperação é tentada de novo junto com a fila; depois de dar
+  certo, não roda mais no processo. Nunca toca o `graphile_worker` do Backoffice. Log:
+  `execuções interrompidas fechadas e travas da fila soltas`.
+- **Prazo sem progresso:** a task `sweep-stalled`, no cron da fila do motor a cada 5 minutos,
+  para como `stopped`/`stalled` a produção `running` sem etapa concluída há mais de
+  `PRODUCTION_STALL_MINUTES` (padrão provisório 60). O job pendente dela sai sem rodar. Log:
+  `produção sem progresso parada por prazo`.
 
 ## Encerramento
 
