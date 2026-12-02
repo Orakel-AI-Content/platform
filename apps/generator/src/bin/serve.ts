@@ -7,13 +7,15 @@
 // de execuções e a fila, e as migrações rodam antes, no generator-migrate. Os modelos do LLM (o
 // padrão e o de cada receita) são resolvidos aqui, uma vez.
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
-// novo em segundo plano enquanto o Postgres estiver fora.
+// novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
+// os mesmos modelos e o mesmo registro de execuções do HTTP.
 // Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';
 import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
+import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
 import { generatorTasks } from '../jobs/task-list.ts';
 import { resolveModels } from '../llm/model.ts';
@@ -77,7 +79,8 @@ export async function serve(
   }
   const models = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, parsed.LLM_API_KEY);
   const pool = createPool(parsed.DATABASE_URL, logger);
-  const server = createGeneratorServer(parsed, models, createDb(pool), logger);
+  const db = createDb(pool);
+  const server = createGeneratorServer(parsed, models, db, logger);
   // Sinal antes de a fila subir: não há o que parar.
   let stopQueue = (): Promise<void> => Promise.resolve();
   const closed = closeOnSignal(server, logger, { beforeClose: () => stopQueue() });
@@ -94,7 +97,8 @@ export async function serve(
     },
     'motor no ar',
   );
-  const queue = startQueueRunner({ pool, taskList: generatorTasks({ logger }), logger });
+  const taskList = generatorTasks({ logger, db, models, log: createExecutionLog(db) });
+  const queue = startQueueRunner({ pool, taskList, logger });
   stopQueue = () => queue.stop();
   await closed;
   await pool.end();
