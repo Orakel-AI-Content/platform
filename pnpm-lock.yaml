@@ -584,6 +584,9 @@ importers:
       '@ai-sdk/anthropic':
         specifier: 'catalog:'
         version: 4.0.94(zod@4.6.5)
+      '@orakel/content-client':
+        specifier: workspace:*
+        version: link:../../packages/content-client
       '@orakel/generator-contract':
         specifier: workspace:*
         version: link:../../packages/generator-contract
@@ -606,6 +609,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.5
     devDependencies:
+      '@orakel/content-model':
+        specifier: workspace:*
+        version: link:../../packages/content-model
       '@orakel/eslint-config':
         specifier: workspace:*
         version: link:../../tooling/eslint-config
