@@ -16,6 +16,7 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
     db: {} as Db,
     models: singleModel(resolveModel('fixture')),
     log: memoryExecutionLog(),
+    maxRunning: 2,
   };
 }
 
