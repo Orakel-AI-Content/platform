@@ -115,4 +115,42 @@ describe('startQueueRunner', () => {
     await queue.stop();
     expect(second.stop).toHaveBeenCalledOnce();
   });
+
+  it('roda o onStart a cada vez que a fila conecta', async () => {
+    const first = fakeRunner();
+    const second = fakeRunner();
+    const run = vi
+      .fn<(options: RunnerOptions) => Promise<Runner>>()
+      .mockResolvedValueOnce(first.runner)
+      .mockResolvedValueOnce(second.runner);
+    const onStart = vi.fn(() => Promise.resolve());
+
+    const queue = startQueueRunner({
+      pool,
+      taskList: {},
+      logger: silent,
+      run,
+      retryMs: 5,
+      onStart,
+    });
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledOnce());
+    await first.runner.stop();
+    await vi.waitFor(() => expect(onStart).toHaveBeenCalledTimes(2));
+    await queue.stop();
+  });
+
+  it('a falha do onStart vai para o log sem derrubar a fila', async () => {
+    const { runner, stop } = fakeRunner();
+    const run = vi.fn<(options: RunnerOptions) => Promise<Runner>>(() => Promise.resolve(runner));
+    const onStart = vi.fn(() => Promise.reject(new Error('banco fora')));
+    const lines: string[] = [];
+    const logger = pino({ level: 'warn' }, { write: (line: string) => lines.push(line) });
+
+    const queue = startQueueRunner({ pool, taskList: {}, logger, run, onStart });
+    await vi.waitFor(() => expect(lines.join('')).toContain('partida da fila'));
+    expect(run).toHaveBeenCalledOnce();
+    expect(stop).not.toHaveBeenCalled();
+    await queue.stop();
+    expect(stop).toHaveBeenCalledOnce();
+  });
 });

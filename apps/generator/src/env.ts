@@ -51,6 +51,8 @@ const llmRecipeModels = z.string().transform((value, ctx): RecipeModels => {
 
 /** Tentativas de cada etapa de produção, quando o ambiente não define. */
 export const DEFAULT_STAGE_MAX_ATTEMPTS = 3;
+/** Padrão provisório do teto de produções simultâneas; o definitivo sai de uma rodada real. */
+export const DEFAULT_MAX_RUNNING_PRODUCTIONS = 2;
 
 const EnvObjectSchema = z.object({
   /** Porta do servidor HTTP, só na rede interna. */
@@ -84,6 +86,17 @@ const EnvObjectSchema = z.object({
       .min(1, 'Use ao menos 1 tentativa')
       .max(25, 'Use no máximo 25 tentativas')
       .default(DEFAULT_STAGE_MAX_ATTEMPTS),
+  ),
+  /**
+   * Teto de artigos em produção ao mesmo tempo (platform#1070): conta produções `running`, não
+   * etapas; a produção além dele espera a vez (src/productions/admission.ts).
+   */
+  GENERATOR_MAX_RUNNING_PRODUCTIONS: blankAsUndefined(
+    z.coerce
+      .number()
+      .int('Use um número inteiro')
+      .min(1, 'Use 1 ou mais')
+      .default(DEFAULT_MAX_RUNNING_PRODUCTIONS),
   ),
 });
 

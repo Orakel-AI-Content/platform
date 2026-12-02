@@ -14,6 +14,8 @@ export interface GeneratorTaskDeps {
   log: ExecutionLog;
   /** Tentativas de cada etapa de produção (PRODUCTION_STAGE_MAX_ATTEMPTS). */
   maxAttempts: number;
+  /** Teto de produções `running` (GENERATOR_MAX_RUNNING_PRODUCTIONS), para a admissão. */
+  maxRunning: number;
 }
 
 /** Tasks que o runner do motor executa: a sonda e as etapas das produções. */

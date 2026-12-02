@@ -8,8 +8,10 @@
 // padrão e o de cada receita) são resolvidos aqui, uma vez.
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
-// os mesmos modelos e o mesmo registro de execuções do HTTP; a etapa que esgota as tentativas
-// (PRODUCTION_STAGE_MAX_ATTEMPTS) para a produção pelo `job:failed` de cada runner.
+// os mesmos modelos e o mesmo registro de execuções do HTTP. A cada vez que a fila conecta, as
+// produções em espera são admitidas até o GENERATOR_MAX_RUNNING_PRODUCTIONS (platform#1070); a
+// etapa que esgota as tentativas (PRODUCTION_STAGE_MAX_ATTEMPTS) para a produção pelo
+// `job:failed` de cada runner, e a vaga liberada admite a próxima.
 // Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
@@ -20,6 +22,7 @@ import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
 import { generatorTasks } from '../jobs/task-list.ts';
 import { resolveModels } from '../llm/model.ts';
+import { admitQueued } from '../productions/admission.ts';
 import { stopProductionsOnExhaustion } from '../productions/stop.ts';
 import { createGeneratorServer } from '../server.ts';
 
@@ -96,21 +99,31 @@ export async function serve(
       version: parsed.GENERATOR_VERSION,
       model: models.default.id,
       recipeModels: parsed.LLM_RECIPE_MODELS,
+      maxRunningProductions: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
     },
     'motor no ar',
   );
+  const admission = {
+    maxRunning: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
+    maxAttempts: parsed.PRODUCTION_STAGE_MAX_ATTEMPTS,
+  };
   const taskList = generatorTasks({
     logger,
     db,
     models,
     log: createExecutionLog(db),
-    maxAttempts: parsed.PRODUCTION_STAGE_MAX_ATTEMPTS,
+    ...admission,
   });
+  const admit = async () => {
+    const admitted = await db.transaction((tx) => admitQueued(tx, admission));
+    if (admitted.length > 0) logger.info({ admitted }, 'produções em espera admitidas na partida');
+  };
   const queue = startQueueRunner({
     pool,
     taskList,
     logger,
-    onEvents: (events) => stopProductionsOnExhaustion(events, { db, logger }),
+    onStart: admit,
+    onEvents: (events) => stopProductionsOnExhaustion(events, { db, logger, admit: admission }),
   });
   stopQueue = () => queue.stop();
   await closed;

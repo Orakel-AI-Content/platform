@@ -72,12 +72,13 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     log,
     logger,
     maxAttempts: MAX_ATTEMPTS,
+    maxRunning: 2,
     ...overrides,
   };
 }
 
 async function start(): Promise<number> {
-  const started = await startProduction(db, request, { maxAttempts: MAX_ATTEMPTS });
+  const started = await startProduction(db, request, { maxAttempts: MAX_ATTEMPTS, maxRunning: 2 });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -119,7 +120,10 @@ const introText = (FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID] as { text: string }
 
 describe('iniciar produção', () => {
   it('grava a produção em curso e enfileira a primeira etapa na fila dela', async () => {
-    const started = await startProduction(db, request, { maxAttempts: MAX_ATTEMPTS });
+    const started = await startProduction(db, request, {
+      maxAttempts: MAX_ATTEMPTS,
+      maxRunning: 2,
+    });
     if (!started.ok) throw new Error('produção não iniciada');
     expect(started.productionId).toMatch(/^[1-9]\d*$/);
     const id = Number(started.productionId);
@@ -147,7 +151,7 @@ describe('iniciar produção', () => {
     const started = await startProduction(
       db,
       { ...request, pipelineId: 'nao-existe' },
-      { maxAttempts: MAX_ATTEMPTS },
+      { maxAttempts: MAX_ATTEMPTS, maxRunning: 2 },
     );
     expect(started).toEqual({ ok: false, code: 'unknown_pipeline', pipelineId: 'nao-existe' });
     expect(await db.select().from(productions)).toEqual([]);
@@ -157,7 +161,7 @@ describe('iniciar produção', () => {
   it('não grava a produção se o enfileiramento falhar', async () => {
     const failing = () => Promise.reject(new Error('fila fora do ar'));
     await expect(
-      startProduction(db, request, { maxAttempts: MAX_ATTEMPTS, enqueue: failing }),
+      startProduction(db, request, { maxAttempts: MAX_ATTEMPTS, maxRunning: 2, enqueue: failing }),
     ).rejects.toThrow('fila fora');
     expect(await db.select().from(productions)).toEqual([]);
   });
@@ -173,6 +177,7 @@ describe('produção em etapas', () => {
         models: deps().models,
         log,
         maxAttempts: MAX_ATTEMPTS,
+        maxRunning: 2,
       }),
       logger,
     });
@@ -312,14 +317,15 @@ function startQueue(languageModel: MockLanguageModelV4, maxAttempts: number): vo
   const models = singleModel({ id: 'fixture', provider: 'fixture', languageModel });
   queue = startQueueRunner({
     pool: temp.pool,
-    taskList: generatorTasks({ logger, db, models, log, maxAttempts }),
+    taskList: generatorTasks({ logger, db, models, log, maxAttempts, maxRunning: 2 }),
     logger,
-    onEvents: (events) => stopProductionsOnExhaustion(events, { db, logger }),
+    onEvents: (events) =>
+      stopProductionsOnExhaustion(events, { db, logger, admit: { maxAttempts, maxRunning: 2 } }),
   });
 }
 
 async function startWith(maxAttempts: number): Promise<number> {
-  const started = await startProduction(db, request, { maxAttempts });
+  const started = await startProduction(db, request, { maxAttempts, maxRunning: 2 });
   if (!started.ok) throw new Error('produção não iniciada');
   return Number(started.productionId);
 }
@@ -379,7 +385,11 @@ describe('limite de tentativas por etapa', () => {
     let events: WorkerEvents;
     beforeEach(() => {
       events = new EventEmitter() as WorkerEvents;
-      stopProductionsOnExhaustion(events, { db, logger });
+      stopProductionsOnExhaustion(events, {
+        db,
+        logger,
+        admit: { maxAttempts: MAX_ATTEMPTS, maxRunning: 2 },
+      });
     });
 
     const failed = (id: number, job: Partial<Job> = {}) => {
@@ -400,6 +410,16 @@ describe('limite de tentativas por etapa', () => {
       failed(id);
       await expect.poll(async () => (await production(id)).stopReason).toBe('attempts_exhausted');
       expect((await production(id)).state).toBe('stopped');
+    });
+
+    it('a vaga liberada pela parada admite a produção em espera', async () => {
+      const first = await start();
+      await start();
+      const waiting = await start();
+      expect((await production(waiting)).state).toBe('queued');
+      failed(first);
+      await expect.poll(async () => (await production(waiting)).state).toBe('running');
+      expect((await production(first)).state).toBe('stopped');
     });
 
     it('ignora outra task e a falha que ainda será repetida', async () => {

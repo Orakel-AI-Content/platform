@@ -4,7 +4,9 @@
 //
 // O run() do Graphile conecta (e migra a fila) ao começar. Para o boot não depender do Postgres,
 // startQueueRunner tenta em segundo plano e, se falhar ou o runner cair, tenta de novo depois de
-// `retryMs`, até stop(). Os sinais são do serve.ts (noHandleSignals).
+// `retryMs`, até stop(). Os sinais são do serve.ts (noHandleSignals). A cada vez que a fila
+// conecta, roda o `onStart` (no serve.ts, a admissão das produções em espera); a falha dele só
+// vai para o log, sem derrubar a fila.
 import {
   Logger as GraphileLogger,
   run,
@@ -48,12 +50,22 @@ export interface QueueRunnerOptions {
    * produção que esgotou as tentativas escuta o `job:failed` aqui.
    */
   onEvents?: (events: WorkerEvents) => void;
+  /** Roda a cada vez que a fila conecta: a admissão das produções em espera (platform#1070). */
+  onStart?: () => Promise<void>;
   /** Só para os testes; em produção, o run() do Graphile. */
   run?: typeof run;
 }
 
 export function startQueueRunner(options: QueueRunnerOptions): QueueRunner {
-  const { pool, taskList, logger, retryMs = RETRY_MS, onEvents, run: start = run } = options;
+  const {
+    pool,
+    taskList,
+    logger,
+    retryMs = RETRY_MS,
+    onEvents,
+    run: start = run,
+    onStart,
+  } = options;
   let stopped = false;
   let runner: Runner | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -82,6 +94,13 @@ export function startQueueRunner(options: QueueRunnerOptions): QueueRunner {
         }
         onEvents?.(runner.events);
         logger.info({ schema: QUEUE_SCHEMA }, 'fila do motor no ar');
+        if (onStart !== undefined) {
+          try {
+            await onStart();
+          } catch (error) {
+            logger.warn({ err: error }, 'falha ao rodar a partida da fila do motor');
+          }
+        }
         await runner.promise;
         if (stopped) return;
         logger.error('a fila do motor parou sozinha; nova tentativa');
