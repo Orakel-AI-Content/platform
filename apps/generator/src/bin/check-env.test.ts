@@ -63,6 +63,12 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     });
   });
 
+  it('nomeia o teto de produções simultâneas inválido', () => {
+    expect(linesOf({ ...generator, GENERATOR_MAX_RUNNING_PRODUCTIONS: '0' })).toMatch(
+      /^- GENERATOR_MAX_RUNNING_PRODUCTIONS: /,
+    );
+  });
+
   it('fora de fixture, a chave vazia conta como ausente', () => {
     expect(linesOf({ ...generator, LLM_API_KEY: '' })).toMatch(/^- LLM_API_KEY: /);
   });
@@ -101,6 +107,18 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
       lines: [expect.stringMatching(/^- LLM_RECIPE_MODELS: /)],
     });
     expect(JSON.stringify(result)).not.toContain('sigilosa');
+  });
+
+  it('com o teto de custo inválido, cita a variável e não o valor', () => {
+    const result = checkEnv('generator', {
+      ...generator,
+      PRODUCTION_COST_CEILING_USD: 'teto-nao-numerico',
+    });
+    expect(result).toEqual({
+      kind: 'invalid',
+      lines: [expect.stringMatching(/^- PRODUCTION_COST_CEILING_USD: /)],
+    });
+    expect(JSON.stringify(result)).not.toContain('teto-nao-numerico');
   });
 
   it('com LLM_MODEL=fixture e uma receita na Anthropic, sem a chave, acusa a chave', () => {

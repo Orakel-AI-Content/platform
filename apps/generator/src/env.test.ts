@@ -14,12 +14,35 @@ describe('parseEnv', () => {
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
+      PRODUCTION_COST_CEILING_USD: 1,
+      GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
     });
   });
 
   it('converte a porta recebida como texto', () => {
     const env = parseEnv({ ...FIXTURE, GENERATOR_PORT: '4000' });
     expect(env.GENERATOR_PORT).toBe(4000);
+  });
+
+  describe('GENERATOR_MAX_RUNNING_PRODUCTIONS', () => {
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, usa o padrão provisório 2', (_, value) => {
+      const env = parseEnv({ ...FIXTURE, GENERATOR_MAX_RUNNING_PRODUCTIONS: value });
+      expect(env.GENERATOR_MAX_RUNNING_PRODUCTIONS).toBe(2);
+    });
+
+    it('converte o limite recebido como texto', () => {
+      const env = parseEnv({ ...FIXTURE, GENERATOR_MAX_RUNNING_PRODUCTIONS: '5' });
+      expect(env.GENERATOR_MAX_RUNNING_PRODUCTIONS).toBe(5);
+    });
+
+    it.each(['0', '-1', '1.5', 'dois'])('%s, barra citando o nome', (value) => {
+      expect(() => parseEnv({ ...FIXTURE, GENERATOR_MAX_RUNNING_PRODUCTIONS: value })).toThrow(
+        /GENERATOR_MAX_RUNNING_PRODUCTIONS/,
+      );
+    });
   });
 
   it('cita a variável ausente', () => {
@@ -55,6 +78,39 @@ describe('parseEnv', () => {
     expect(message).toMatch(/GENERATOR_PORT/);
     expect(message).not.toContain(curto);
     expect(message).not.toContain('porta-errada');
+  });
+
+  describe('PRODUCTION_COST_CEILING_USD', () => {
+    // O vazio é o que o compose repassa para uma variável não definida.
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, vale US$ 1,00', (_, value) => {
+      expect(parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: value })).toMatchObject({
+        PRODUCTION_COST_CEILING_USD: 1,
+      });
+    });
+
+    it('aceita valor decimal recebido como texto', () => {
+      const env = parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: '0.25' });
+      expect(env.PRODUCTION_COST_CEILING_USD).toBe(0.25);
+    });
+
+    it.each(['0', '-1', 'Infinity'])('recusa %s citando o nome', (value) => {
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: value })).toThrow(
+        /PRODUCTION_COST_CEILING_USD/,
+      );
+    });
+
+    it('não numérico, barra citando o nome e sem repetir o valor', () => {
+      const value = 'teto-nao-numerico';
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: value })).toThrow(
+        /PRODUCTION_COST_CEILING_USD/,
+      );
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_COST_CEILING_USD: value })).not.toThrow(
+        /teto-nao-numerico/,
+      );
+    });
   });
 
   describe('LLM', () => {
