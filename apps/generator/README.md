@@ -256,9 +256,34 @@ depois das do Drizzle, em qualquer ordem com as do Backoffice.
 
 O runner sobe depois do HTTP. Com o Postgres fora do ar, o motor sobe e responde a saúde, e o
 runner tenta de novo a cada 5 s em segundo plano (log `fila do motor indisponível`) até
-conectar; se cair depois, sobe de novo do mesmo jeito. As tasks ficam em `src/jobs/task-list.ts`;
-por ora só a sonda (`probe`), que registra no log que rodou e serve para provar que o processo
-pega jobs.
+conectar; se cair depois, sobe de novo do mesmo jeito. As tasks ficam em `src/jobs/task-list.ts`:
+a sonda (`probe`), que registra no log que rodou e serve para provar que o processo pega jobs, e
+a etapa de produção (`run-stage`, abaixo).
+
+## Produção em etapas
+
+Um artigo é produzido por um pipeline: a lista ordenada de etapas em `src/pipelines/`, com o
+registro em `src/pipelines/registry.ts` (pipeline novo: módulo ao lado, acrescentado a
+`PIPELINES`). Por ora só o pipeline de exemplo (`example`), com três etapas de teste: `brief`
+lê a pauta, `intro` é paga (a receita de exemplo) e `assemble` junta as duas anteriores.
+
+- **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
+  senão, grava a produção como `running` e enfileira a primeira etapa, na mesma transação.
+- **Etapa** (`src/productions/run-stage.ts`, task `run-stage`): um job por etapa, na fila
+  `production:<id>` (uma etapa por vez em cada produção), com `job_key`
+  `production:<id>:<etapa>`. O job abre a linha da etapa em `generator.production_steps` (ou
+  conta mais uma tentativa) e roda a etapa com o pedido da produção e os resultados das
+  anteriores. Numa transação só, grava o resultado e o fim da etapa, marca o progresso e
+  enfileira a seguinte; na última, fecha a produção como `completed`. Falhou o enfileiramento,
+  a etapa não conclui, e o job tenta de novo.
+- **Sem refazer:** etapa que já tem resultado não roda de novo nem abre execução paga, mesmo
+  com o job executado outra vez; produção concluída ou parada não roda mais nada.
+- **Chamada paga:** a etapa chama a receita pelo `callRecipe` do contexto, que usa o mesmo
+  `generateLogged` da rota (`src/recipes/generate.ts`): abre a execução em `generator.executions`
+  com `step_id` da etapa antes de chamar o LLM, não chama se não abrir e fecha em todo caminho.
+
+Rotas de pedido e de andamento, espera por vaga, limites de tentativa e de custo e a
+recuperação depois de queda ficam nas Tasks seguintes da workspace#186.
 
 ## Encerramento
 
