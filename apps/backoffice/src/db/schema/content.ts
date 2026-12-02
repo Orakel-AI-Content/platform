@@ -131,8 +131,17 @@ export const contents = pgTable(
     /** Próximo número de bloco: atribuído pelo servidor, nunca reutilizado. */
     nextBlockN: integer().notNull().default(1),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Chave de entrega do motor (rota interna de conteúdos): repetir a entrega com a mesma chave
+     * no site devolve este conteúdo em vez de criar outro. Só operacional, fora do snapshot; nula
+     * no que não veio do motor com chave.
+     */
+    deliveryKey: text(),
   },
-  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+  (t) => [
+    primaryKey({ columns: [t.siteId, t.id] }),
+    unique('contents_site_delivery_key_unique').on(t.siteId, t.deliveryKey),
+  ],
 );
 
 export const CONTENT_STATUSES = [
