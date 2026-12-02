@@ -816,7 +816,10 @@ O que cada grupo exige:
   sobe nada. O `GENERATOR_SERVICE_TOKEN` é a credencial com que o Backoffice chama o motor
   (seção 16), diferente do `GENERATOR_TOKEN`, que é a do sentido contrário. Ele chega ao motor,
   ao `backoffice-web` (tela de geração assistida) e ao `backoffice-worker` (jobs), e a nenhum
-  outro serviço.
+  outro serviço. O `GENERATOR_TOKEN` chega também ao motor, que lê o publicado pela API de
+  exportação; o motor não sobe sem ele.
+- **`BACKOFFICE_URL` não entra no arquivo:** o `compose.yaml` a fixa no motor em
+  `http://backoffice-web:3000`, a rede interna. O motor não sobe sem ela.
 - **`DATABASE_URL` não entra no arquivo:** o `compose.yaml` a monta de `POSTGRES_USER` e
   `POSTGRES_PASSWORD` para o Backoffice e para o motor (`generator` e `generator-migrate`), que
   usam o mesmo usuário do Postgres; os dados do motor ficam no schema `generator`. O motor não
