@@ -50,6 +50,7 @@ describe('fila do motor', () => {
       deliverContent: () => Promise.reject(new Error('entrega inesperada')),
       costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
       maxRunning: 2,
+      heartbeatBaseUrl: undefined,
     });
     queue = startQueueRunner({ pool: db.pool, taskList, logger });
 

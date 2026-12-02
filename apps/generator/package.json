@@ -18,6 +18,7 @@
     "@ai-sdk/anthropic": "catalog:",
     "@orakel/content-client": "workspace:*",
     "@orakel/generator-contract": "workspace:*",
+    "@orakel/monitoring": "workspace:*",
     "ai": "catalog:",
     "drizzle-orm": "catalog:",
     "graphile-worker": "catalog:",

@@ -593,6 +593,9 @@ importers:
       '@orakel/generator-contract':
         specifier: workspace:*
         version: link:../../packages/generator-contract
+      '@orakel/monitoring':
+        specifier: workspace:*
+        version: link:../../packages/monitoring
       ai:
         specifier: 'catalog:'
         version: 7.0.159(zod@4.6.5)

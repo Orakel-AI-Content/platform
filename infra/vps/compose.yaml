@@ -173,6 +173,9 @@ services:
       GENERATOR_MAX_RUNNING_PRODUCTIONS: ${GENERATOR_MAX_RUNNING_PRODUCTIONS:-}
       # Tentativas de cada etapa de produção, a primeira inclusa; esgotadas, a produção para.
       PRODUCTION_STAGE_MAX_ATTEMPTS: ${PRODUCTION_STAGE_MAX_ATTEMPTS:-3}
+      # Sinal de vida `generator` no Healthchecks.io, pelo cron da fila do motor a cada 5 minutos
+      # (platform#1092); vazio, não envia. O mesmo endereço do projeto que o Backoffice usa.
+      HEARTBEAT_BASE_URL: ${HEARTBEAT_BASE_URL:-}
     networks: [internal]
     cpus: 0.5
     mem_limit: 256m
