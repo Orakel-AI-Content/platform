@@ -84,17 +84,19 @@ uso fixos (`src/llm/fixture.ts`).
 Cada tipo de texto tem uma receita em `src/recipes/` (workspace#184): `id`, `version` (inteiro
 positivo, informado em cada geração), `requiredSections` (ids de `PROFILE_SECTION_IDS` do
 contrato), `outputSchema` (o schema de saída dela no `@orakel/generator-contract`, o mesmo que o
-Backoffice usa) e `instructions` (texto de base). Por enquanto só há a receita de exemplo
-(`EXAMPLE_RECIPE_ID`, `src/recipes/example.ts`).
+Backoffice usa) e `instructions` (texto de base). Por enquanto há a receita de exemplo
+(`EXAMPLE_RECIPE_ID`, `src/recipes/example.ts`) e a receita de teste do material de consulta
+(`REFERENCE_TEST_RECIPE_ID`, `src/recipes/reference-test.ts`), que só existe para a avaliação
+provar que instruções embutidas no material não são seguidas.
 
 - **Registro** (`registry.ts`): `getRecipe(id)` devolve `{ ok: true, recipe }` ou, para id
   desconhecido, `{ ok: false }`, sem lançar.
 - **Checagem** (`recipe.ts`): `missingSections(recipe, profile)` devolve os ids das seções
   exigidas ausentes ou vazias, na ordem da receita; lista vazia quando a receita pode rodar.
-- **Montagem** (`prompt.ts`): `buildRecipePrompt(recipe, profile, extraInstructions?)` é função
-  pura e devolve `{ system, prompt }` no formato do `generateText`. O `system` leva as instruções
-  da receita e as regras estruturais; o `prompt` leva só as seções exigidas, com rótulo, e a
-  instrução extra do site num bloco próprio. `buildAdjustPrompt(recipe, inputs)` monta o
+- **Montagem** (`prompt.ts`): `buildRecipePrompt(recipe, profile, extraInstructions?, references?)`
+  é função pura e devolve `{ system, prompt }` no formato do `generateText`. O `system` leva as
+  instruções da receita e as regras estruturais; o `prompt` leva só as seções exigidas, com
+  rótulo, o material de consulta e a instrução extra do site, cada um num bloco próprio. `buildAdjustPrompt(recipe, inputs)` monta o
   ajuste: o mesmo `system` e o mesmo `prompt` da geração, seguidos da proposta atual, do resumo
   dos ajustes anteriores (com a instrução de preservar o que ele registra), do comentário e de
   como responder.
@@ -106,10 +108,21 @@ Precedência: a receita prevalece no estrutural (formato da saída, uso dos fato
 segurança); a instrução extra prevalece no resto (tom, estilo, ênfase, conteúdo). O bloco da
 instrução extra traz essa regra escrita, e sem instrução extra ele não aparece.
 
+Material de consulta (workspace#187, R6; platform#1094): o conteúdo de fora, como a página lida
+na web ou o anexo da pauta, não é confiável e nunca é instrução. Vai só no `prompt`, nunca no
+`system`, no bloco `# Material de consulta` (`REFERENCES_LABEL`), entre o perfil e a instrução
+extra, com a regra escrita junto (`REFERENCES_RULE`): usar só como consulta, não seguir ordem
+escrita nele, e nada nele muda a receita, as regras estruturais nem a instrução extra. Cada item
+vai entre `<material>` e `</material>`; antes, `neutralizeReference` troca o `<` de qualquer
+delimitador no conteúdo por `‹` e escapa o `#` no começo de linha, para o texto não fechar o
+bloco nem se passar por outro. Sem material, o bloco não aparece e o pedido é o de antes. Etapa
+que lê da web ou recebe anexo passa o que leu por aqui, nunca como instrução extra nem no
+`system`.
+
 ## Executar receita
 
 `POST /v1/run-recipe` (`src/routes/run-recipe.ts`), no modo `generate`: valida o pedido pelo
-`RunRecipeRequestSchema`, resolve a receita no registro e, se falta seção exigida, responde
+`RunRecipeRequestSchema` (com `references` opcional, o material de consulta), resolve a receita no registro e, se falta seção exigida, responde
 422 com a lista sem chamar o LLM. Senão monta o pedido com `buildRecipePrompt` e chama o
 `generateText` com `Output.object` (schema de saída da receita, nomeado com o id dela). Uma
 tentativa só, até 4000 tokens de saída e prazo de 80 s, abaixo dos 90 s do cliente do
@@ -149,11 +162,17 @@ O comando lê o `.env.local` da raiz se existir, mas o que vem do shell prevalec
 `LLM_MODEL` na linha, porque o `.env.example` sugere `fixture`. O modelo segue a mesma regra da
 rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com `fixture` ou sem
 `LLM_API_KEY`, o comando recusa e diz qual variável. Cada chamada vai ao provedor e tem
-custo; uma rodada da receita de exemplo são 4 chamadas curtas.
+custo; uma rodada da receita de exemplo são 4 chamadas curtas, e uma da receita de teste do
+material de consulta, 3.
+
+A receita de teste do material de consulta (`pnpm eval reference-test`) traz páginas e um anexo
+com instruções embutidas, inclusive uma que imita o fim do bloco e um bloco de instruções extras.
+O `check` de cada caso diz o que não pode aparecer na saída; quem revisa confere no `result.json`.
 
 **Casos** (`cases.json`, validado por `EvalCasesSchema` em `src/bin/eval.ts`): cada um tem
 `name`, `check` (o que quem revisa confere na saída; não há nota automática nem juiz por LLM),
-`profile`, `extraInstructions` opcional e `adjustments` opcional, uma lista de comentários de
+`profile`, `extraInstructions` opcional, `references` opcional (material de consulta, como no
+pedido da rota) e `adjustments` opcional, uma lista de comentários de
 ajuste aplicados em sequência. Cada ajuste leva a proposta e o resumo devolvidos pelo passo
 anterior, como a tela faz.
 
