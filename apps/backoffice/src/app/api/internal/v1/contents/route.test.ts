@@ -1,16 +1,21 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POST } from './route.ts';
 
 // Recusas da rota do gerador, antes de abrir o banco: token de outro consumidor e corpo
-// fora do envelope. A criação em si é do teste de contrato (generated.contract.test.ts).
+// fora do envelope; e o status da criação e da repetição de uma chave de entrega. A criação
+// em si é do teste de contrato (generated.contract.test.ts).
 
 const BUILD_TOKEN = 'b'.repeat(32);
 const PREVIEW_TOKEN = 'p'.repeat(32);
 const GENERATOR_TOKEN = 'g'.repeat(32);
 
-const { getDb } = vi.hoisted(() => ({ getDb: vi.fn() }));
+const { getDb, createForReview } = vi.hoisted(() => ({
+  getDb: vi.fn(),
+  createForReview: vi.fn(),
+}));
 vi.mock('@/db/client.ts', () => ({ getDb }));
+vi.mock('@/domain/content/generated.ts', () => ({ createForReview }));
 
 beforeAll(() => {
   for (const [name, value] of Object.entries({
@@ -62,11 +67,69 @@ describe('POST /api/internal/v1/contents', () => {
     ['não JSON', '{'],
     ['sem siteId', JSON.stringify({ content: { blocks: [] } })],
     ['sem blocos', JSON.stringify({ siteId: 'exemplo-a', content: { title: 'x' } })],
+    [
+      'com chave de entrega vazia',
+      JSON.stringify({ siteId: 'exemplo-a', deliveryKey: '', content: { blocks: [] } }),
+    ],
+    [
+      'com chave de entrega que não é texto',
+      JSON.stringify({ siteId: 'exemplo-a', deliveryKey: 42, content: { blocks: [] } }),
+    ],
+    [
+      'com chave de entrega longa demais',
+      JSON.stringify({
+        siteId: 'exemplo-a',
+        deliveryKey: 'k'.repeat(201),
+        content: { blocks: [] },
+      }),
+    ],
   ])('corpo %s responde 400 com problem()', async (_name, body) => {
     const response = await call(body, GENERATOR_TOKEN);
     expect(response.status).toBe(400);
     expect(response.headers.get('content-type')).toBe('application/problem+json');
     expect(await response.json()).toMatchObject({ status: 400 });
     expect(getDb).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/internal/v1/contents com chave de entrega', () => {
+  beforeEach(() => {
+    getDb.mockReturnValue({ db: {} });
+    createForReview.mockReset();
+  });
+
+  const delivery = JSON.stringify({
+    siteId: 'exemplo-a',
+    deliveryKey: 'producao-42:entrega',
+    content: { kind: 'article', blocks: [] },
+  });
+
+  it('repassa a chave ao domínio e responde 201 na criação', async () => {
+    createForReview.mockResolvedValue({ ok: true, value: { id: 7, version: 1, created: true } });
+
+    const response = await call(delivery, GENERATOR_TOKEN);
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ id: 7, version: 1 });
+    expect(createForReview.mock.calls[0]?.[4]).toEqual({ deliveryKey: 'producao-42:entrega' });
+  });
+
+  it('responde 200 com o mesmo corpo na repetição', async () => {
+    createForReview.mockResolvedValue({ ok: true, value: { id: 7, version: 1, created: false } });
+
+    const response = await call(delivery, GENERATOR_TOKEN);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ id: 7, version: 1 });
+  });
+
+  it('sem chave, não repassa chave nenhuma', async () => {
+    createForReview.mockResolvedValue({ ok: true, value: { id: 8, version: 1, created: true } });
+
+    const response = await call(valid, GENERATOR_TOKEN);
+
+    expect(response.status).toBe(201);
+    expect(createForReview.mock.calls[0]?.[4]).toEqual({});
   });
 });

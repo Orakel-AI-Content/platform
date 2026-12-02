@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/client.ts';
-import { contentVersions } from '../../src/db/schema/index.ts';
+import { contents, contentVersions } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { GENERATOR_ACTOR, SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
@@ -13,6 +13,7 @@ import {
   type ContentEdit,
 } from '../../src/domain/content/contents.ts';
 import { correctForReview, createForReview } from '../../src/domain/content/generated.ts';
+import { snapshotLines } from '../../src/domain/export/snapshot.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
 import { publishVersion } from '../../src/domain/publications/publish.ts';
 import { approveVersion, pendingReturn, returnVersion } from '../../src/domain/reviews/reviews.ts';
@@ -38,17 +39,17 @@ beforeEach(async () => {
   if (!imported.ok) throw new Error(JSON.stringify(imported.issues));
 });
 
-async function versions(contentId: number) {
+async function versions(contentId: number, siteId = SITE) {
   return db
     .select()
     .from(contentVersions)
-    .where(and(eq(contentVersions.siteId, SITE), eq(contentVersions.contentId, contentId)))
+    .where(and(eq(contentVersions.siteId, siteId), eq(contentVersions.contentId, contentId)))
     .orderBy(asc(contentVersions.version));
 }
 
 /** Artigo novo a partir do conteúdo 1 do fixture, com slug e título próprios. */
-async function generatedArticle(): Promise<ContentEdit> {
-  const base = (await versions(1)).at(-1)?.data;
+async function generatedArticle(siteId = SITE): Promise<ContentEdit> {
+  const base = (await versions(1, siteId)).at(-1)?.data;
   if (base === undefined) throw new Error('conteúdo 1 sem versão');
   return {
     ...base,
@@ -123,6 +124,105 @@ describe('conteúdo do gerador', () => {
     expect(
       await createForReview(db, GENERATOR_ACTOR, 'nao-existe', await generatedArticle()),
     ).toMatchObject({ ok: false, issues: [{ code: 'site.not_found' }] });
+  });
+});
+
+describe('chave de entrega do motor', () => {
+  const KEY = 'producao-42:entrega';
+
+  async function deliveredContents(siteId = SITE) {
+    return db
+      .select({ id: contents.id })
+      .from(contents)
+      .where(and(eq(contents.siteId, siteId), eq(contents.deliveryKey, KEY)));
+  }
+
+  it('repetir a chave no site devolve o mesmo conteúdo e a mesma versão, sem criar outro', async () => {
+    const first = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      deliveryKey: KEY,
+    });
+    expect(first).toMatchObject({ ok: true, value: { version: 1, created: true } });
+    if (!first.ok) return;
+    const before = await db.select().from(contentVersions);
+
+    const again = await createForReview(
+      db,
+      GENERATOR_ACTOR,
+      SITE,
+      { ...(await generatedArticle()), title: 'Outro corpo, mesma entrega' },
+      { deliveryKey: KEY },
+    );
+
+    expect(again).toEqual({
+      ok: true,
+      value: { id: first.value.id, version: 1, created: false },
+    });
+    expect(await db.select().from(contentVersions)).toEqual(before);
+    expect(await deliveredContents()).toEqual([{ id: first.value.id }]);
+  });
+
+  it('duas entregas simultâneas com a mesma chave criam um conteúdo só', async () => {
+    const article = await generatedArticle();
+    const [a, b] = await Promise.all([
+      createForReview(db, GENERATOR_ACTOR, SITE, article, { deliveryKey: KEY }),
+      createForReview(db, GENERATOR_ACTOR, SITE, article, { deliveryKey: KEY }),
+    ]);
+
+    expect([a, b]).toMatchObject([{ ok: true }, { ok: true }]);
+    if (!a.ok || !b.ok) return;
+    expect(a.value.id).toBe(b.value.id);
+    expect([a.value.created, b.value.created].sort()).toEqual([false, true]);
+    expect(await deliveredContents()).toHaveLength(1);
+    expect((await versions(a.value.id)).map((row) => [row.version, row.status])).toEqual([
+      [1, 'em_revisao'],
+    ]);
+  });
+
+  it('a mesma chave em sites diferentes cria conteúdos independentes', async () => {
+    const imported = await importSnapshot(db, SYSTEM_ACTOR, await readFixture('exemplo-b'));
+    if (!imported.ok) throw new Error(JSON.stringify(imported.issues));
+
+    const a = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      deliveryKey: KEY,
+    });
+    const b = await createForReview(
+      db,
+      GENERATOR_ACTOR,
+      'exemplo-b',
+      await generatedArticle('exemplo-b'),
+      { deliveryKey: KEY },
+    );
+
+    expect(a).toMatchObject({ ok: true, value: { created: true } });
+    expect(b).toMatchObject({ ok: true, value: { created: true } });
+    expect(await deliveredContents()).toHaveLength(1);
+    expect(await deliveredContents('exemplo-b')).toHaveLength(1);
+  });
+
+  it('sem chave, cada entrega cria um conteúdo, como antes', async () => {
+    const first = await generate();
+    const article = { ...(await generatedArticle()), slug: 'artigo-gerado-2' };
+    const second = await createForReview(db, GENERATOR_ACTOR, SITE, article);
+
+    expect(second).toMatchObject({ ok: true, value: { version: 1, created: true } });
+    expect(second.ok && second.value.id).not.toBe(first);
+  });
+
+  it('a chave não entra no snapshot de exportação', async () => {
+    await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      deliveryKey: KEY,
+    });
+
+    const lines: unknown[] = [];
+    await db.transaction(
+      async (tx) => {
+        for await (const line of snapshotLines(tx, SITE, 'latest')) lines.push(line);
+      },
+      { isolationLevel: 'repeatable read' },
+    );
+
+    expect(JSON.stringify(lines)).toContain('Artigo gerado');
+    expect(JSON.stringify(lines)).not.toContain(KEY);
   });
 });
 

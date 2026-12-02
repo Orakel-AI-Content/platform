@@ -281,6 +281,13 @@
       "when": 1796087110780,
       "tag": "0039_aviso_de_erros_no_slack",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796172910012,
+      "tag": "0040_chave_de_entrega_dos_conteudos",
+      "breakpoints": true
     }
   ]
 }
