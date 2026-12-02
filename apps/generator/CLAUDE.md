@@ -7,7 +7,7 @@ gerais no `CLAUDE.md` da raiz.
 
 ## Comandos (rodar nesta pasta)
 
-- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN` e, fora de `LLM_MODEL=fixture`, `LLM_API_KEY`; ver `.env.example` da raiz)
+- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN`, `BACKOFFICE_URL`, `GENERATOR_TOKEN`, `DATABASE_URL` e, fora de `LLM_MODEL=fixture`, `LLM_API_KEY`; ver `.env.example` da raiz)
 - Conferir o ambiente (o que o deploy roda): `node src/bin/check-env.ts generator`
 - Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
@@ -20,7 +20,10 @@ gerais no `CLAUDE.md` da raiz.
   contrato primeiro (aditivo), com o Backoffice no mesmo PR quando ele consome.
 - Só `GET /health` é público; toda outra rota passa pelo Bearer (`hasBearer`, tempo constante).
 - `GENERATOR_SERVICE_TOKEN` (Backoffice → motor) nunca é o `GENERATOR_TOKEN` (motor →
-  Backoffice), nem aparece em log, erro ou resposta.
+  Backoffice); nenhum dos dois aparece em log, erro, resposta ou linha do banco.
+- Acesso ao Backoffice só em `src/backoffice/`, com `BACKOFFICE_URL` e `GENERATOR_TOKEN`; a
+  leitura do publicado é pelo `@orakel/content-client/v1`, nunca cliente próprio. A etapa o usa
+  pelo `readPublished` do contexto, já preso ao site do pedido.
 - `process` só no `src/bin/`; o servidor recebe o ambiente já validado e o modelo já resolvido.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
