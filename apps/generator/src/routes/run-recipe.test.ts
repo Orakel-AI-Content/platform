@@ -504,6 +504,22 @@ describe('runRecipe', () => {
       ]);
     });
 
+    it('o material de consulta vai ao pedido e às entradas, na geração e no ajuste', async () => {
+      const references = ['Página lida na web.'];
+      await run(singleModel(resolveModel('fixture')), { ...GENERATE, references });
+      const adjust = { ...ADJUST, references };
+      await run(singleModel(resolveModel('fixture')), adjust);
+
+      expect(log.rows[0]?.open.inputs).toEqual({ mode: 'generate', profile: PROFILE, references });
+      expect(log.rows[0]?.open.prompt).toEqual(
+        buildRecipePrompt(exampleRecipe, PROFILE, undefined, references),
+      );
+      expect(log.rows[0]?.open.prompt.prompt).toContain(references[0]);
+      expect(log.rows[1]?.open.inputs).toMatchObject({ mode: 'adjust', references });
+      expect(log.rows[1]?.open.prompt).toEqual(buildAdjustPrompt(exampleRecipe, adjust));
+      expect(log.rows[1]?.open.prompt.prompt).toContain(references[0]);
+    });
+
     it('num ajuste, as entradas têm a proposta atual, o comentário e o resumo', async () => {
       const body = { ...ADJUST, summary: 'Encurtado.' };
       await run(singleModel(resolveModel('fixture')), body);
