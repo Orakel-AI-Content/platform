@@ -115,6 +115,7 @@ export async function serve(
     models,
     log: createExecutionLog(db),
     stallMinutes: parsed.PRODUCTION_STALL_MINUTES,
+    costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
     maxRunning,
   });
   const admit = async () => {

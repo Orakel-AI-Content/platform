@@ -33,6 +33,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acim
 | `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                 |
 | `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão     |
 | `LLM_API_KEY`                       | —                            | Chave do provedor; obrigatória fora de `fixture`             |
+| `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)        |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)     |
 | `PRODUCTION_STALL_MINUTES`          | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`) |
 | `LOG_LEVEL`                         | `info`                       | Nível do pino                                                |

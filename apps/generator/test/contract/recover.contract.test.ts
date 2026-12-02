@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { executions, productionSteps, productions } from '../../src/db/schema.ts';
+import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { createExecutionLog, type ExecutionLog } from '../../src/executions.ts';
 import {
   migrateQueue,
@@ -75,6 +76,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: model }),
     log,
     logger,
+    costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: MAX_RUNNING,
     ...overrides,
   };
