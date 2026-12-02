@@ -322,6 +322,13 @@ infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-runs.ts 
 infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-runs.ts cost <site> 2026-11-01 2026-11-30
 ```
 
+Para pedir ao motor o artigo de exemplo e acompanhar as etapas até ele chegar "em revisão" no
+Backoffice (saída e falhas no `apps/backoffice/README.md`):
+
+```sh
+infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-article.ts <site>
+```
+
 ## Redes
 
 `orakel-internal` (serviços da VPS, o motor e a prévia), `orakel-export` (API de exportação, a prévia e
