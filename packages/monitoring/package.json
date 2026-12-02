@@ -1,0 +1,31 @@
+{
+  "name": "@orakel/monitoring",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Monitoramento dos processos Node: filtro e opções do Sentry, cliente do webhook do Slack e sinal de vida (Healthchecks.io); usado pelo Backoffice e pelo motor de geração",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./sentry": "./src/sentry.ts",
+    "./slack": "./src/slack.ts",
+    "./heartbeat": "./src/heartbeat.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sentry/node": "catalog:"
+  },
+  "devDependencies": {
+    "@orakel/eslint-config": "workspace:*",
+    "@orakel/tsconfig": "workspace:*",
+    "@orakel/vitest-config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "graphile-worker": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

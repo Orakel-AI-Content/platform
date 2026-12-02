@@ -2,7 +2,7 @@ import type { Task } from 'graphile-worker';
 
 import type { Db } from '../../db/client.ts';
 import { sitesForUpCheck } from '../../domain/builds/site-state.ts';
-import { pingHeartbeat } from '../../lib/heartbeat.ts';
+import { pingHeartbeat } from '@orakel/monitoring/heartbeat';
 
 /** User-agent fixo da conferência: identifica o pedido nos logs e na regra da comprovação. */
 export const SITE_UP_USER_AGENT = 'orakel-site-up-check';

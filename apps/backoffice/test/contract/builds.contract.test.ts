@@ -48,7 +48,7 @@ import {
   PermanentBuildError,
   TransientBuildError,
 } from '../../src/jobs/tasks/build.ts';
-import type { FailureReport } from '../../src/lib/sentry.ts';
+import type { FailureReport } from '@orakel/monitoring/sentry';
 import { resetDatabase, setupDatabase } from './helpers.ts';
 
 let db: Db;

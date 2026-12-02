@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ProviderFailure } from '../../lib/cloudflare.ts';
 import type { OpenSentryIssue, SentryApi, SentryResult } from '../../lib/sentry-api.ts';
-import type { SlackResult, SlackWebhook } from '../../lib/slack.ts';
+import type { SlackResult, SlackWebhook } from '@orakel/monitoring/slack';
 import {
   createWeeklyIssuesSummaryTask,
   SUMMARY_MAX_ISSUES,

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ProviderFailure } from './cloudflare.ts';
-import { slackEscape, slackWebhook } from './slack.ts';
+import { type ProviderFailure, slackEscape, slackWebhook } from './slack.ts';
 
 const webhookUrl = 'https://hooks.slack.com/services/T000/B000/segredo-do-webhook';
 

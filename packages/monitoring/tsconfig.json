@@ -1,0 +1,8 @@
+{
+  "extends": "@orakel/tsconfig/library.json",
+  "compilerOptions": {
+    // Lido no Node 24: os processos do Backoffice e o motor (apps/generator).
+    "types": ["node"]
+  },
+  "include": ["src", "*.ts"]
+}
