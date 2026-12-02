@@ -233,6 +233,7 @@ describe('produção em etapas', () => {
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
         maxRunning: 2,
         notifyStop,
+        heartbeatBaseUrl: undefined,
       }),
       logger,
     });
@@ -548,6 +549,7 @@ function startQueue(languageModel: MockLanguageModelV4, maxAttempts: number): vo
       deliverContent: contents.deliverContent,
       stallMinutes: 60,
       notifyStop,
+      heartbeatBaseUrl: undefined,
     }),
     logger,
     onEvents: (events) =>

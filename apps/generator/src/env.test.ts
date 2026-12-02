@@ -31,6 +31,32 @@ describe('parseEnv', () => {
     });
   });
 
+  describe('HEARTBEAT_BASE_URL', () => {
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, desliga o sinal', (_, value) => {
+      expect(
+        parseEnv({ ...FIXTURE, HEARTBEAT_BASE_URL: value }).HEARTBEAT_BASE_URL,
+      ).toBeUndefined();
+    });
+
+    it('aceita o endereço do projeto', () => {
+      expect(
+        parseEnv({ ...FIXTURE, HEARTBEAT_BASE_URL: 'https://hc-ping.com/chave-de-ping' })
+          .HEARTBEAT_BASE_URL,
+      ).toBe('https://hc-ping.com/chave-de-ping');
+    });
+
+    it('recusa o que não é URL citando o nome, sem o valor', () => {
+      const value = 'chave-de-ping-sem-esquema';
+      const parse = () => parseEnv({ ...FIXTURE, HEARTBEAT_BASE_URL: value });
+      expect(parse).toThrow(EnvError);
+      expect(parse).toThrow(/HEARTBEAT_BASE_URL/);
+      expect(parse).not.toThrow(value);
+    });
+  });
+
   describe('PRODUCTION_STALL_MINUTES', () => {
     it.each([
       ['ausente', undefined],

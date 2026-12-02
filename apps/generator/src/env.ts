@@ -135,6 +135,14 @@ const EnvObjectSchema = z.object({
   SLACK_WEBHOOK_URL: blankAsUndefined(
     z.url({ protocol: /^https$/, error: 'Use a URL https do Incoming Webhook' }).optional(),
   ),
+  /**
+   * Endereço do projeto no Healthchecks.io, sem o nome do sinal (platform#1092): a fila do motor
+   * envia o sinal `generator` a cada 5 minutos. Vazia desliga o envio. Contém a ping key: nunca
+   * vai para log nem para a mensagem de erro.
+   */
+  HEARTBEAT_BASE_URL: blankAsUndefined(
+    z.url('Use uma URL, como https://hc-ping.com/<ping key>').optional(),
+  ),
 });
 
 /**

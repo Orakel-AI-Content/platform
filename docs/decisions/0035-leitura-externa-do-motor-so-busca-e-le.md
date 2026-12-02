@@ -1,0 +1,73 @@
+# 0035 – Leitura externa do motor: só busca e lê
+
+- Status: aceito
+- Data: 2026-12-01
+
+## Contexto
+
+A pesquisa do artigo (workspace#171) vai ler páginas da web, e o que a web devolve pode trazer
+texto escrito para manipular a IA. A operação e segurança do motor (workspace#187, R5) pede que
+a etapa que lê conteúdo externo só possa buscar e ler. Cada busca também tem preço próprio, que
+precisa entrar no custo da execução e no teto de custo por artigo (platform#1071). A interface
+de busca do motor é a da seção 6.3 do `06-motor-de-geracao.md`, no repositório `workspace`.
+
+Preço e limites conferidos na documentação da Anthropic em 2026-12-01
+([web search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool),
+[web fetch](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool)):
+
+- **Busca:** US$ 10 por 1.000 buscas, mais os tokens dos resultados, que contam como entrada.
+  Busca que falha não é cobrada, mas conta para o `max_uses`. A resposta informa as buscas em
+  `usage.server_tool_use.web_search_requests`.
+- **Leitura de página:** sem cobrança à parte, só os tokens do conteúdo (página média em torno
+  de 2.500 tokens; um PDF pode passar de 100 mil). `max_content_tokens` limita o conteúdo,
+  aproximado e sem valer para PDF. Só lê URL que já apareceu na conversa (pedido, resultado de
+  busca ou de leitura), não a que está só no `system` ou só na saída do modelo; não roda
+  JavaScript.
+- **Versões:** as de 2026 (`web_search_20260209`/`20260318`, `web_fetch_20260209` em diante)
+  fazem filtragem dinâmica, e para isso o provedor liga sozinho a execução de código na
+  chamada. As de 2025 (`web_search_20250305`, `web_fetch_20250910`) não.
+- **Erros** de busca e de leitura (limite, URL recusada, conteúdo grande demais) voltam com
+  HTTP 200, no resultado da ferramenta; o modelo segue com o que tem. Ferramenta desligada na
+  organização pelo Console vira HTTP 400.
+
+## Decisão
+
+- **Interface de busca própria** (`apps/generator/src/llm/search.ts`): a busca de cada provedor
+  devolve um conjunto fechado de ferramentas, `web_search` e `web_fetch`, e conta as buscas
+  cobradas. A da Anthropic usa as ferramentas de provedor do `@ai-sdk/anthropic`, executadas no
+  provedor; a `fixture` usa duas ferramentas locais com uma página fixa, sem rede, para o CI
+  seguir sem chave. A leitura externa usa a busca do mesmo provedor do modelo da receita.
+- **Só buscar e ler.** A etapa alcança a leitura externa só pelo `callRecipeWithWeb` do
+  `StageContext`, que não tem parâmetro de ferramenta. O `generateLogged` recusa, antes de
+  abrir a execução, qualquer conjunto que não seja exatamente o de buscar e ler. A etapa continua
+  sem banco e sem Backoffice, e o `callRecipe` continua sem ferramenta nenhuma.
+- **Versões de 2025** das ferramentas da Anthropic, para que a execução de código não seja
+  ligada na chamada.
+- **Limites por chamada:** até 5 buscas e 10 leituras (`max_uses`), com até 20 mil tokens por
+  página lida. No pior caso, uma chamada custa US$ 0,05 de busca mais os tokens das páginas.
+- **Custo:** o das buscas cobradas é somado ao dos tokens em `generator.executions.cost_usd`,
+  pelo preço por busca em `src/pricing.ts`. Sem coluna nova. Saída fora do formato numa leitura
+  externa grava custo desconhecido (`null`), porque o erro não informa as buscas feitas.
+- **Registro:** a leitura externa é uma chamada de receita como as outras, pelo
+  `generateLogged`. Abre e fecha a linha em `generator.executions`, ligada à etapa.
+
+## Alternativas consideradas
+
+- **Versões de 2026, com filtragem dinâmica:** menos tokens por página, mas o provedor executa
+  código na chamada, o que passa de buscar e ler. Também não vale para ZDR.
+- **Lista de ferramentas passada por quem chama, validada por uma lista de permitidas:** o
+  parâmetro existiria, e um erro na lista abriria a etapa a outra ferramenta.
+- **Busca separada, fora do `generateLogged`:** duplicaria o abrir e fechar da execução, e uma
+  busca poderia acontecer sem a linha aberta.
+- **Coluna própria para o custo da busca:** nenhuma consulta pede a separação hoje. O teto de
+  custo soma `cost_usd`.
+
+## Consequências
+
+- O teto de custo por artigo já conta as buscas, porque elas entram no `cost_usd` da execução.
+- Se o administrador desligar a busca na organização da Anthropic, a leitura externa falha como
+  provedor indisponível (HTTP 400), e a etapa tenta de novo até o limite de tentativas.
+- Trocar para as versões de 2026, ou acrescentar outro provedor de busca, pede nova revisão
+  desta ADR. Preço novo entra por PR em `src/pricing.ts`.
+- O tratamento do conteúdo lido como material de consulta, e não como instrução, é da Task
+  seguinte (platform#1094). A lista de sites permitidos ou bloqueados está fora desta decisão.

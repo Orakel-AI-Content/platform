@@ -804,7 +804,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `DOCKER_SOCKET_GID`                 | 15.7                         | —        |
 | `SENTRY_API_TOKEN`                  | Sentry, token de leitura     | 12 meses |
 | `SENTRY_ORG`                        | Sentry, slug da organização  | —        |
-| `SENTRY_PROJECT`                    | `backoffice`                 | —        |
+| `SENTRY_PROJECT`                    | `backoffice,generator`       | —        |
 | `SLACK_WEBHOOK_URL`                 | Slack, Incoming Webhook      | —        |
 | `SENTRY_API_URL`                    | Vazio, ou `de.sentry.io`     | —        |
 | `HEARTBEAT_BASE_URL`                | Healthchecks.io, ping key    | —        |
@@ -845,7 +845,11 @@ O que cada grupo exige:
 - **Aviso de erros no Slack (`backoffice-worker`):** `SENTRY_API_TOKEN` (token de leitura, com
   `event:read` e `project:read`), `SENTRY_ORG`, `SENTRY_PROJECT` e `SLACK_WEBHOOK_URL` (Incoming
   Webhook do canal). Qualquer uma delas vazia desliga o aviso, sem barrar o deploy. O
-  `SENTRY_API_URL` fica vazio na região dos EUA e vale `https://de.sentry.io` na UE.
+  `SENTRY_PROJECT` é a lista dos projetos lidos, separados por vírgula e com o do Backoffice
+  primeiro (`backoffice,generator`): todos na mesma organização e lidos com o mesmo token, cada
+  um com a sua marca do que já foi avisado; um projeto que entra na lista começa a ser avisado
+  dali em diante, sem o passado. O `SENTRY_API_URL` fica vazio na região dos EUA e vale
+  `https://de.sentry.io` na UE.
 - **Aviso de produção parada (motor):** o `SLACK_WEBHOOK_URL` chega também ao `generator`, que
   publica no mesmo canal toda produção parada (tentativas esgotadas, teto de custo ou falta de
   progresso). Vazio, o motor sobe e não avisa; fora de `https`, o deploy barra a versão.
@@ -884,10 +888,14 @@ O que cada grupo exige:
 - **Sinal de vida (`HEARTBEAT_BASE_URL`):** o endereço do projeto no Healthchecks.io, no
   formato `https://hc-ping.com/<ping key>`, sem o nome do sinal no fim: o processo acrescenta
   `/<nome>` a cada envio. O sinal `backoffice-worker` está configurado lá com período de 5
-  minutos e tolerância de 9; sem envio nesse prazo, o Healthchecks.io avisa. Vazia desliga o
-  envio, sem barrar o deploy. Em produção, só o `backoffice-worker` envia sinal: o agregador de
-  audiência (`aggregate-audience`) só envia quando as `AE_SQL_*` existem, e o `build-runner` não
-  envia.
+  minutos e tolerância de 9; sem envio nesse prazo, o Healthchecks.io avisa. O motor
+  (`generator`) envia o sinal `generator`, que deve ser criado lá com o mesmo período de 5 minutos
+  e tolerância de 9: o envio sai pelo cron da fila do motor, então com a fila parada o sinal para
+  e o aviso chega em até 14 minutos, mesmo com o HTTP do motor respondendo. Vazia desliga o
+  envio, sem barrar o deploy; valor que não é URL barra o deploy no `check-env` do motor, que
+  cita só o nome da variável. Em produção, enviam sinal o `backoffice-worker` e o motor: o
+  agregador de audiência (`aggregate-audience`) só envia quando as `AE_SQL_*` existem, e o
+  `build-runner` não envia.
 
 Nenhum desses valores é guardado em outro lugar, nem no gestor de senhas. Perdeu um? Decifre
 com a chave do dono: `sops decrypt infra/vps/production.env`.

@@ -1,20 +1,18 @@
-import { sql } from 'drizzle-orm';
-import { check, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
-
-/** Chave da única linha de `sentry_alert_state`. */
-export const SENTRY_ALERT_STATE_ID = 'sentry';
+import { pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 
 /**
- * Marca do aviso de erros no Slack (platform#993): uma linha só, garantida pela chave fixa.
- * `noticedUntil` é o instante até onde os problemas do Sentry já foram avisados. Operacional:
- * fora do snapshot, sem mudança pendente.
+ * Chave da marca de antes da lista de projetos (platform#993, uma linha só): o primeiro projeto
+ * da lista a herda na primeira leitura (platform#1089).
  */
-export const sentryAlertState = pgTable(
-  'sentry_alert_state',
-  {
-    id: text().primaryKey().default(SENTRY_ALERT_STATE_ID),
-    noticedUntil: timestamp({ withTimezone: true }).notNull(),
-    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [check('sentry_alert_state_single_row', sql`${t.id} = 'sentry'`)],
-);
+export const LEGACY_SENTRY_ALERT_STATE_ID = 'sentry';
+
+/**
+ * Marca do aviso de erros no Slack (platform#993), uma linha por projeto do Sentry (platform#1089):
+ * `id` é o slug do projeto e `noticedUntil` o instante até onde os problemas dele já foram
+ * avisados. Operacional: fora do snapshot, sem mudança pendente.
+ */
+export const sentryAlertState = pgTable('sentry_alert_state', {
+  id: text().primaryKey(),
+  noticedUntil: timestamp({ withTimezone: true }).notNull(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});

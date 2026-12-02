@@ -52,6 +52,7 @@ describe('fila do motor', () => {
       costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
       maxRunning: 2,
       notifyStop: noStopNotice,
+      heartbeatBaseUrl: undefined,
     });
     queue = startQueueRunner({ pool: db.pool, taskList, logger });
 

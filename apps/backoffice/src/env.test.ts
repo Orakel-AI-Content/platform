@@ -475,7 +475,7 @@ describe('parseSentryAlertEnv (platform#993)', () => {
       apiUrl: 'https://sentry.io',
       token: full.SENTRY_API_TOKEN,
       org: 'orakel',
-      project: 'backoffice',
+      projects: ['backoffice'],
       webhookUrl: full.SLACK_WEBHOOK_URL,
     });
     expect(parseSentryAlertEnv({ ...full, SENTRY_API_URL: 'https://de.sentry.io' })).toMatchObject({
@@ -502,6 +502,26 @@ describe('parseSentryAlertEnv (platform#993)', () => {
       expect(String(error)).not.toContain('segredo');
     }
   });
+
+  it('SENTRY_PROJECT aceita uma lista, na ordem dada (platform#1089)', () => {
+    expect(parseSentryAlertEnv({ ...full, SENTRY_PROJECT: 'backoffice, generator' })).toMatchObject(
+      { projects: ['backoffice', 'generator'] },
+    );
+  });
+
+  it.each(['backoffice,backoffice', 'backoffice,', 'backoffice,gera dor'])(
+    'SENTRY_PROJECT=%s é inválida, sem repetir o token',
+    (projects) => {
+      expect(() => parseSentryAlertEnv({ ...full, SENTRY_PROJECT: projects })).toThrow(
+        /SENTRY_PROJECT/,
+      );
+      try {
+        parseSentryAlertEnv({ ...full, SENTRY_PROJECT: projects });
+      } catch (error) {
+        expect(String(error)).not.toContain(full.SENTRY_API_TOKEN);
+      }
+    },
+  );
 
   it('o ambiente do app não exige nenhuma variável do aviso', () => {
     expect(() => parseEnv(valid)).not.toThrow();

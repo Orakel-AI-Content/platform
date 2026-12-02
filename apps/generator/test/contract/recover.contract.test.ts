@@ -193,7 +193,7 @@ describe('recuperação na partida', () => {
     const startedAt = Date.now();
     queue = startQueueRunner({
       pool: temp.pool,
-      taskList: generatorTasks({ ...deps(), stallMinutes: 60 }),
+      taskList: generatorTasks({ ...deps(), stallMinutes: 60, heartbeatBaseUrl: undefined }),
       logger,
       beforeFirstRun: async () => {
         await recoverInterruptedProductions(db, bootAt);
@@ -350,7 +350,7 @@ describe('varredura das produções sem progresso', () => {
     await temp.pool.query(`delete from "${QUEUE_SCHEMA}"._private_jobs`);
     queue = startQueueRunner({
       pool: temp.pool,
-      taskList: generatorTasks({ ...deps(), stallMinutes: 20 }),
+      taskList: generatorTasks({ ...deps(), stallMinutes: 20, heartbeatBaseUrl: undefined }),
       logger,
     });
     await quickAddJob({ pgPool: temp.pool, schema: QUEUE_SCHEMA }, SWEEP_STALLED_TASK, {});

@@ -1,7 +1,9 @@
 import type { Task } from 'graphile-worker';
 
+import { slackEscape } from '@orakel/monitoring/slack';
+
 import type { OpenSentryIssue, SentryApi } from '../../lib/sentry-api.ts';
-import { slackEscape, type SlackWebhook } from '@orakel/monitoring/slack';
+import type { SentryAlerts } from './notify-new-issues.ts';
 
 export const WEEKLY_ISSUES_SUMMARY_TASK = 'weekly-issues-summary';
 
@@ -13,7 +15,7 @@ const MAX_TITLE = 150;
 
 export type WeeklyIssuesSummaryTaskDeps = {
   /** Clientes do Sentry e do Slack; ausentes quando falta variável (resumo desligado). */
-  alerts?: { sentry: SentryApi; slack: SlackWebhook };
+  alerts?: SentryAlerts;
   now?: () => Date;
 };
 
@@ -61,9 +63,10 @@ export function summaryText(items: SummaryIssue[], at: Date): string {
 
 /**
  * Resumo semanal no Slack dos problemas abertos no Sentry (platform#994), pelo cron de segunda
- * às 9h de São Paulo. Sem estado: lista os abertos, busca a parte de cada um e publica uma
- * mensagem só. Falha do Sentry ou do Slack lança, para o Graphile repetir: sem efeito parcial,
- * repetir não duplica, e a falha definitiva chega ao Sentry pelo `reportJobFailures`.
+ * às 9h de São Paulo, juntando os projetos da lista numa mensagem só (platform#1089). Sem
+ * estado: lista os abertos, busca a parte de cada um e publica uma mensagem. Falha do Sentry ou
+ * do Slack lança, para o Graphile repetir: sem efeito parcial, repetir não duplica, e a falha
+ * definitiva chega ao Sentry pelo `reportJobFailures`.
  */
 export function createWeeklyIssuesSummaryTask(deps: WeeklyIssuesSummaryTaskDeps): Task {
   const now = deps.now ?? (() => new Date());
@@ -74,25 +77,31 @@ export function createWeeklyIssuesSummaryTask(deps: WeeklyIssuesSummaryTaskDeps)
       log.debug('resumo semanal de erros no Slack desligado: falta variável');
       return;
     }
-    const listed = await alerts.sentry.unresolvedIssues();
-    if (listed.kind === 'falha') throw new Error(`resumo semanal de erros: ${listed.message}`);
+    const listed: { issue: OpenSentryIssue; sentry: SentryApi }[] = [];
+    for (const { slug, sentry } of alerts.projects) {
+      const issues = await sentry.unresolvedIssues();
+      if (issues.kind === 'falha') {
+        throw new Error(`resumo semanal de erros (${slug}): ${issues.message}`);
+      }
+      for (const issue of issues.value) listed.push({ issue, sentry });
+    }
 
     // Mais frequentes primeiro pela contagem total: a ordem `freq` do Sentry conta só um período.
-    const open = listed.value.toSorted((a, b) => b.count - a.count);
+    const open = listed.toSorted((a, b) => b.issue.count - a.issue.count);
     const items: SummaryIssue[] = [];
-    for (const [index, issue] of open.entries()) {
+    for (const [index, { issue, sentry }] of open.entries()) {
       // A parte só aparece nas linhas listadas; as do "e mais N" não precisam dela.
       if (index >= SUMMARY_MAX_ISSUES) {
         items.push({ issue, part: undefined });
         continue;
       }
-      const part = await alerts.sentry.part(issue.id);
+      const part = await sentry.part(issue.id);
       if (part.kind === 'falha') throw new Error(`resumo semanal de erros: ${part.message}`);
       items.push({ issue, part: part.value });
     }
 
     const sent = await alerts.slack.post(summaryText(items, now()));
     if (sent.kind === 'falha') throw new Error(`resumo semanal de erros: ${sent.message}`);
-    log.info(`resumo semanal de erros enviado ao Slack (${listed.value.length} abertos)`);
+    log.info(`resumo semanal de erros enviado ao Slack (${listed.length} abertos)`);
   };
 }
