@@ -1,8 +1,10 @@
+import { readFile } from 'node:fs/promises';
 import { ProduceArticleRequestSchema } from '@orakel/generator-contract';
 import { asc, eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createPublishedReader } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { productions } from '../../src/db/schema.ts';
@@ -24,6 +26,16 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 const logger = pino({ level: 'silent' });
 const LIMIT = 2;
+/** Backoffice falso: a etapa `published` lê sempre o snapshot de exemplo. */
+const published = await readFile(
+  new URL(import.meta.resolve('@orakel/content-model/fixtures/v1/exemplo-a.ndjson')),
+  'utf8',
+);
+const readPublished = createPublishedReader({
+  baseUrl: 'http://backoffice-web:3000',
+  token: 'token-do-motor-para-o-backoffice-0001',
+  fetch: () => Promise.resolve(new Response(published)),
+});
 
 let temp: TempDatabase;
 let db: Db;
@@ -51,6 +63,7 @@ function deps(maxRunning = LIMIT): RunStageDeps {
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
     log: createExecutionLog(db),
     logger,
+    readPublished,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning,
     maxAttempts: 3,
@@ -85,7 +98,7 @@ async function jobKeys() {
 
 /** Roda as etapas do pipeline de exemplo até concluir a produção. */
 async function complete(id: number) {
-  for (const stage of ['brief', 'intro', 'assemble']) {
+  for (const stage of ['brief', 'published', 'intro', 'assemble']) {
     await runStage(deps(), { productionId: id, stage });
   }
 }

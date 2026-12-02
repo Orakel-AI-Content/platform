@@ -4,7 +4,8 @@ Motor de geração de conteúdo: serviço HTTP interno, chamado pelo Backoffice,
 plataforma que fala com o LLM (ADR 0034). Nesta versão tem saúde, credencial, ambiente
 validado no boot, encerramento limpo, a chamada de teste ao LLM e "executar receita" na geração
 e no ajuste por comentário, com cada execução registrada no Postgres, todos com o modo
-`fixture`, e as consultas de execuções e de custo.
+`fixture`, as consultas de execuções e de custo, e produzir artigo em etapas com a consulta de
+andamento.
 
 ## Rotas
 
@@ -16,17 +17,21 @@ e no ajuste por comentário, com cada execução registrada no Postgres, todos c
 | `GET /v1/runs/:id`                                         | Bearer     | 200, `RunSchema`; id inexistente ou fora do formato: 404 `not_found`                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `GET /v1/sites/:siteId/contents/:contentId/runs`           | Bearer     | 200, `ContentRunsSchema` (lista vazia e totais zerados quando não há execução); site ou conteúdo fora do formato: 400 `bad_request`                                                                                                                                                                                                                                                                                                                                                         |
 | `GET /v1/sites/:siteId/cost?from=AAAA-MM-DD&to=AAAA-MM-DD` | Bearer     | 200, `SiteCostSchema`; período ausente, malformado ou com fim antes do início: 400 `bad_request`                                                                                                                                                                                                                                                                                                                                                                                            |
+| `POST /v1/productions`                                     | Bearer     | 200, `ProduceArticleResponseSchema` (`productionId`), sem esperar etapa nenhuma: a produção é gravada e a primeira etapa enfileirada na mesma transação; corpo fora do `ProduceArticleRequestSchema` ou pipeline desconhecido: 400 `bad_request`; banco fora: 500 `internal`, sem nada gravado                                                                                                                                                                                              |
+| `GET /v1/productions/:id`                                  | Bearer     | 200, `ProductionProgressSchema` (`status`, etapa atual, concluídas na ordem de término, `contentId` entregue e, na parada, `stopReason` e `stoppedAtStage`); id inexistente ou fora do formato: 404 `not_found`                                                                                                                                                                                                                                                                             |
 | qualquer outra                                             | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract` (o de seção ausente, o
 `MissingSectionsErrorSchema`); quem chama decide pelo `error.code`, nunca pela mensagem. Teto
-de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita; acima dele, 400.
+de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em produzir artigo; acima dele, 400.
 
 ## Variáveis
 
 | Variável                            | Padrão                       | Uso                                                                       |
 | ----------------------------------- | ---------------------------- | ------------------------------------------------------------------------- |
 | `GENERATOR_SERVICE_TOKEN`           | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)                   |
+| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna, para ler o publicado                          |
+| `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)                   |
 | `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice                              |
 | `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                                         |
 | `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem)                |
@@ -267,8 +272,9 @@ a etapa de produção (`run-stage`, abaixo).
 
 Um artigo é produzido por um pipeline: a lista ordenada de etapas em `src/pipelines/`, com o
 registro em `src/pipelines/registry.ts` (pipeline novo: módulo ao lado, acrescentado a
-`PIPELINES`). Por ora só o pipeline de exemplo (`example`), com três etapas de teste: `brief`
-lê a pauta, `intro` é paga (a receita de exemplo) e `assemble` junta as duas anteriores.
+`PIPELINES`). Por ora só o pipeline de exemplo (`example`), com quatro etapas de teste: `brief`
+lê a pauta, `published` lê o publicado do site e grava só as contagens, `intro` é paga (a
+receita de exemplo) e `assemble` junta `brief` e `intro`.
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
   senão, grava a produção como `queued` e a admite, na mesma transação.
@@ -295,12 +301,17 @@ lê a pauta, `intro` é paga (a receita de exemplo) e `assemble` junta as duas a
   `max_attempts` igual a `PRODUCTION_STAGE_MAX_ATTEMPTS`, e o Graphile repete a etapa que falha
   com o backoff dele (exp(n) segundos). Esgotadas as tentativas, o `job:failed` do runner para a
   produção ainda `running` como `stopped` / `attempts_exhausted`; a etapa em que ela parou é a
-  linha aberta de `production_steps`, e nada mais é enfileirado. Na mesma transação, a vaga liberada admite a produção
-  em espera mais antiga. Cada tentativa paga fica na sua
-  execução, fechada como falha com o motivo.
+  linha aberta de `production_steps`, e nada mais é enfileirado. Na mesma transação, a vaga
+  liberada admite a produção em espera mais antiga. Cada tentativa paga fica na sua execução,
+  fechada como falha com o motivo.
+- **Leitura do publicado** (`src/backoffice/published.ts`): a etapa lê o snapshot do site do
+  pedido pelo `readPublished` do contexto, que usa o `readSnapshot` do
+  `@orakel/content-client/v1` — um `GET` em `/api/export/v1/sites/<site>/snapshot` do
+  `BACKOFFICE_URL`, com o `GENERATOR_TOKEN`. Somente leitura: o motor não tem chamada que altere
+  o publicado. Backoffice fora do ar, token recusado ou snapshot inválido viram `StageError`
+  com o site e os códigos, nunca o token: a etapa falha e o job tenta de novo.
 
-Rotas de pedido e de andamento e a recuperação depois de queda ficam nas Tasks seguintes da
-workspace#186.
+A recuperação depois de queda fica numa Task seguinte da workspace#186.
 
 ## Encerramento
 

@@ -10,6 +10,8 @@ import { checkEnv, EXIT_INVALID, EXIT_OK, EXIT_USAGE, SERVICE_SCHEMAS } from './
 const generator = {
   GENERATOR_VERSION: 'abc123',
   GENERATOR_SERVICE_TOKEN: 's'.repeat(32),
+  BACKOFFICE_URL: 'http://backoffice-web:3000',
+  GENERATOR_TOKEN: 'g'.repeat(32),
   DATABASE_URL: 'postgres://orakel:senha-do-banco@postgres:5432/orakel',
   LLM_MODEL: 'anthropic:claude-haiku-5-5',
   LLM_API_KEY: 'sk-ant-chave-do-motor-de-teste',
@@ -49,6 +51,17 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
       /^- PRODUCTION_STAGE_MAX_ATTEMPTS: /,
     );
   });
+
+  it.each(['BACKOFFICE_URL', 'GENERATOR_TOKEN'])(
+    'nomeia %s ausente ou vazia (acesso ao Backoffice), sem o valor das outras',
+    (name) => {
+      for (const value of [undefined, '']) {
+        const lines = linesOf({ ...generator, [name]: value });
+        expect(lines).toMatch(new RegExp(`^- ${name}: `));
+        expect(lines).not.toContain(generator.GENERATOR_TOKEN);
+      }
+    },
+  );
 
   // O vazio é o que o compose repassa para uma variável não definida.
   it.each(['generator', 'generator-migrate'])(

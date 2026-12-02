@@ -22,6 +22,7 @@ import {
 import { resolveModel, singleModel } from './llm/model.ts';
 import pg from 'pg';
 import { exampleRecipe } from './recipes/example.ts';
+import { PRODUCE_MAX_BODY_BYTES } from './routes/productions.ts';
 import { RUN_MAX_BODY_BYTES } from './routes/run-recipe.ts';
 import { memoryExecutionLog } from './testing/memory-executions.ts';
 import {
@@ -46,7 +47,12 @@ const executions = memoryExecutionLog();
 
 beforeAll(async () => {
   server = createGeneratorServer(
-    { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+    {
+      GENERATOR_VERSION: '1.2.3',
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+      PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+    },
     singleModel(resolveModel('fixture')),
     db,
     undefined,
@@ -160,6 +166,85 @@ describe('consultas de execuções e de custo', () => {
 
   it('com o banco fora do ar, responde 500 internal sem detalhe da conexão', async () => {
     const res = await get('/v1/runs/1');
+    expect(res.status).toBe(500);
+    const body = ErrorResponseSchema.parse(await res.json());
+    expect(body.error.code).toBe('internal');
+    expect(JSON.stringify(body)).not.toContain('127.0.0.1');
+  });
+});
+
+describe('produzir artigo e andamento', () => {
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  const valid = {
+    siteId: 'jardim',
+    pipelineId: 'example',
+    brief: 'Como podar roseiras.',
+    profile: { theme_audience: 'Quem cuida de jardim' },
+  };
+  const produce = (body: string, headers: Record<string, string> = auth) =>
+    fetch(`${base}/v1/productions`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body,
+    });
+
+  it.each([
+    ['POST', '/v1/productions'],
+    ['GET', '/v1/productions/1'],
+  ])('sem credencial, %s %s responde 401 sem consultar o banco', async (method, path) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      ...(method === 'POST' ? { body: JSON.stringify(valid) } : {}),
+    });
+    expect(res.status).toBe(401);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('unauthorized');
+  });
+
+  it.each([
+    ['JSON inválido', '{'],
+    ['pedido fora do contrato', JSON.stringify({ ...valid, brief: '' })],
+    ['sem perfil', JSON.stringify({ ...valid, profile: undefined })],
+    ['pipeline desconhecido', JSON.stringify({ ...valid, pipelineId: 'nao-existe' })],
+    [
+      'corpo acima do teto',
+      JSON.stringify({ ...valid, brief: 'x'.repeat(PRODUCE_MAX_BODY_BYTES) }),
+    ],
+  ])('%s responde 400 sem consultar o banco', async (_, body) => {
+    const res = await produce(body);
+    expect(res.status).toBe(400);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('bad_request');
+  });
+
+  it.each(['abc', '0', '-1', '1.5', '1234567890123456'])(
+    'id %s fora do formato responde 404 sem consultar o banco',
+    async (id) => {
+      const res = await fetch(`${base}/v1/productions/${id}`, { headers: auth });
+      expect(res.status).toBe(404);
+      expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('not_found');
+    },
+  );
+
+  it.each([
+    ['GET', '/v1/productions'],
+    ['POST', '/v1/productions/1'],
+    ['GET', '/v1/productions/1/steps'],
+  ])('%s %s responde 404', async (method, path) => {
+    const res = await fetch(`${base}${path}`, { method, headers: auth });
+    expect(res.status).toBe(404);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('not_found');
+  });
+
+  it('id com codificação inválida responde 400', async () => {
+    const res = await fetch(`${base}/v1/productions/%E0%A4%A`, { headers: auth });
+    expect(res.status).toBe(400);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('bad_request');
+  });
+
+  it.each([
+    ['o pedido', () => produce(JSON.stringify(valid))],
+    ['a consulta', () => fetch(`${base}/v1/productions/1`, { headers: auth })],
+  ])('com o banco fora do ar, %s responde 500 internal', async (_, call) => {
+    const res = await call();
     expect(res.status).toBe(500);
     const body = ErrorResponseSchema.parse(await res.json());
     expect(body.error.code).toBe('internal');
@@ -363,7 +448,12 @@ describe('POST /v1/run-recipe e o registro da execução', () => {
       languageModel: new MockLanguageModelV4({ modelId: 'claude-haiku-5-5', doGenerate }),
     };
     const srv = createGeneratorServer(
-      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+      },
       singleModel(model),
       db,
       undefined,
@@ -457,7 +547,12 @@ describe('modelo por receita', () => {
   beforeAll(async () => {
     const fixture = resolveModel('fixture');
     mixed = createGeneratorServer(
-      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+      },
       {
         default: fixture,
         forRecipe: (recipeId) => (recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture),
@@ -511,7 +606,12 @@ describe('POST /v1/test-call com o provedor sem responder', () => {
         }),
     });
     const slow = createGeneratorServer(
-      { GENERATOR_VERSION: '1.2.3', GENERATOR_SERVICE_TOKEN: TOKEN },
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+      },
       singleModel({
         id: 'anthropic:claude-haiku-5-5',
         provider: 'anthropic',

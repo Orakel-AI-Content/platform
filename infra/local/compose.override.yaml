@@ -156,10 +156,15 @@ services:
   # GENERATOR_LLM_API_KEY no .env.local. Sem porta no host, como na VPS. O modelo por receita
   # também só vem do shell (LOCAL_LLM_RECIPE_MODELS): o LLM_RECIPE_MODELS do .env.local não liga
   # o provedor real no E2E.
+  # A leitura do publicado segue o Caddy: com BACKOFFICE_UPSTREAM=host.docker.internal:3000, o
+  # motor lê do `pnpm dev` na máquina; sem ela, do backoffice-web do compose.
   generator:
     environment:
       LLM_MODEL: ${LOCAL_LLM_MODEL:-fixture}
       LLM_RECIPE_MODELS: ${LOCAL_LLM_RECIPE_MODELS:-}
+      BACKOFFICE_URL: http://${BACKOFFICE_UPSTREAM:-backoffice-web:3000}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
 
   build-runner:
     environment:
