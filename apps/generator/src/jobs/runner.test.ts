@@ -1,0 +1,88 @@
+import type { Runner, RunnerOptions } from 'graphile-worker';
+import type pg from 'pg';
+import pino from 'pino';
+import { describe, expect, it, vi } from 'vitest';
+
+import { QUEUE_SCHEMA, startQueueRunner } from './runner.ts';
+
+const silent = pino({ level: 'silent' });
+const pool = {} as pg.Pool;
+
+/** Runner falso: promise resolve no stop(), como o do Graphile. */
+function fakeRunner() {
+  let finish!: () => void;
+  const promise = new Promise<void>((resolve) => (finish = resolve));
+  const stop = vi.fn(() => {
+    finish();
+    return Promise.resolve();
+  });
+  return { runner: { promise, stop } as unknown as Runner, stop };
+}
+
+describe('startQueueRunner', () => {
+  it('sobe no schema do motor, sem tratar sinais, e para no stop()', async () => {
+    const { runner, stop } = fakeRunner();
+    const run = vi.fn<(options: RunnerOptions) => Promise<Runner>>(() => Promise.resolve(runner));
+
+    const queue = startQueueRunner({ pool, taskList: {}, logger: silent, run });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(run.mock.calls[0]?.[0]).toMatchObject({
+      pgPool: pool,
+      schema: QUEUE_SCHEMA,
+      noHandleSignals: true,
+    });
+
+    await queue.stop();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('sem banco, tenta de novo até conseguir', async () => {
+    const { runner } = fakeRunner();
+    const run = vi
+      .fn<(options: RunnerOptions) => Promise<Runner>>()
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+      .mockResolvedValueOnce(runner);
+
+    const queue = startQueueRunner({ pool, taskList: {}, logger: silent, run, retryMs: 5 });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    await queue.stop();
+  });
+
+  it('o stop() durante a espera cancela a nova tentativa', async () => {
+    const run = vi.fn((): Promise<Runner> => Promise.reject(new Error('ECONNREFUSED')));
+
+    const queue = startQueueRunner({ pool, taskList: {}, logger: silent, run, retryMs: 60_000 });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    await queue.stop();
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('o stop() durante a conexão para o runner assim que ele sobe', async () => {
+    const { runner, stop } = fakeRunner();
+    let connect!: (value: Runner) => void;
+    const run = vi.fn(() => new Promise<Runner>((resolve) => (connect = resolve)));
+
+    const queue = startQueueRunner({ pool, taskList: {}, logger: silent, run });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    const stopped = queue.stop();
+    connect(runner);
+    await stopped;
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('se o runner cai sozinho, sobe de novo', async () => {
+    const first = fakeRunner();
+    const second = fakeRunner();
+    const run = vi
+      .fn<(options: RunnerOptions) => Promise<Runner>>()
+      .mockResolvedValueOnce(first.runner)
+      .mockResolvedValueOnce(second.runner);
+
+    const queue = startQueueRunner({ pool, taskList: {}, logger: silent, run, retryMs: 5 });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    await first.runner.stop();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    await queue.stop();
+    expect(second.stop).toHaveBeenCalledOnce();
+  });
+});
