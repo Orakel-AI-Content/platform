@@ -804,7 +804,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `DOCKER_SOCKET_GID`                 | 15.7                         | —        |
 | `SENTRY_API_TOKEN`                  | Sentry, token de leitura     | 12 meses |
 | `SENTRY_ORG`                        | Sentry, slug da organização  | —        |
-| `SENTRY_PROJECT`                    | `backoffice`                 | —        |
+| `SENTRY_PROJECT`                    | `backoffice,generator`       | —        |
 | `SLACK_WEBHOOK_URL`                 | Slack, Incoming Webhook      | —        |
 | `SENTRY_API_URL`                    | Vazio, ou `de.sentry.io`     | —        |
 | `HEARTBEAT_BASE_URL`                | Healthchecks.io, ping key    | —        |
@@ -845,7 +845,11 @@ O que cada grupo exige:
 - **Aviso de erros no Slack (`backoffice-worker`):** `SENTRY_API_TOKEN` (token de leitura, com
   `event:read` e `project:read`), `SENTRY_ORG`, `SENTRY_PROJECT` e `SLACK_WEBHOOK_URL` (Incoming
   Webhook do canal). Qualquer uma delas vazia desliga o aviso, sem barrar o deploy. O
-  `SENTRY_API_URL` fica vazio na região dos EUA e vale `https://de.sentry.io` na UE.
+  `SENTRY_PROJECT` é a lista dos projetos lidos, separados por vírgula e com o do Backoffice
+  primeiro (`backoffice,generator`): todos na mesma organização e lidos com o mesmo token, cada
+  um com a sua marca do que já foi avisado; um projeto que entra na lista começa a ser avisado
+  dali em diante, sem o passado. O `SENTRY_API_URL` fica vazio na região dos EUA e vale
+  `https://de.sentry.io` na UE.
 - **Opcionais, com padrão de produção certo:** `POSTGRES_DB` (`orakel`), `IMAGE_REGISTRY`,
   `BUILD_WINDOW_SECONDS` (60), `PUBLISH_DAILY_LIMIT` (10), `LLM_MODEL`, `RELEASE_DRIVER`,
   `INFRA_DRIVER` e `GITHUB_RELEASE_REPOSITORY`. `SENTRY_DSN` e

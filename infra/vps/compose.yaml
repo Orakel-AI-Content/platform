@@ -102,7 +102,8 @@ services:
       CLOUDFLARE_ZONE_READ_TOKEN: ${CLOUDFLARE_ZONE_READ_TOKEN:-}
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
       # Aviso de erros no Slack (platform#993): token de leitura do Sentry e webhook do canal,
-      # só neste serviço. Qualquer uma das quatro primeiras vazia desliga o aviso.
+      # só neste serviço. Qualquer uma das quatro primeiras vazia desliga o aviso. SENTRY_PROJECT
+      # é a lista dos projetos lidos, separados por vírgula (platform#1089).
       SENTRY_API_TOKEN: ${SENTRY_API_TOKEN:-}
       SENTRY_ORG: ${SENTRY_ORG:-}
       SENTRY_PROJECT: ${SENTRY_PROJECT:-}

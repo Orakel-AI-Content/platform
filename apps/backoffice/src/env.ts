@@ -395,15 +395,29 @@ const slug = z
 const httpsUrl = z.url({ protocol: /^https$/ });
 
 /**
+ * Lista de slugs de projeto do Sentry separados por vírgula (`backoffice,generator`), sem
+ * repetido; um item só é o caso de um projeto (platform#1089).
+ */
+const slugList = z
+  .string()
+  .transform((value) => value.split(',').map((item) => item.trim()))
+  .pipe(
+    z
+      .array(slug)
+      .refine((items) => new Set(items).size === items.length, 'Projeto repetido na lista'),
+  );
+
+/**
  * Só o backoffice-worker (platform#993): avisar no Slack problema novo ou que voltou no Sentry.
  * Fora do `EnvSchema` para o web nunca receber o token nem o webhook. Todas opcionais: com
  * qualquer uma das quatro primeiras vazia, o aviso fica desligado (`parseSentryAlertEnv`).
- * `SENTRY_API_URL` é o host da região da conta (`https://de.sentry.io` na UE).
+ * `SENTRY_PROJECT` é a lista dos projetos lidos, na mesma organização e com o mesmo token
+ * (platform#1089). `SENTRY_API_URL` é o host da região da conta (`https://de.sentry.io` na UE).
  */
 export const SentryAlertEnvSchema = z.object({
   SENTRY_API_TOKEN: optional(token),
   SENTRY_ORG: optional(slug),
-  SENTRY_PROJECT: optional(slug),
+  SENTRY_PROJECT: optional(slugList),
   SLACK_WEBHOOK_URL: optional(httpsUrl),
   SENTRY_API_URL: optional(httpsUrl),
 });
@@ -414,7 +428,8 @@ export type SentryAlertConfig = {
   apiUrl: string;
   token: string;
   org: string;
-  project: string;
+  /** Projetos lidos, na ordem da lista; o primeiro herda a marca de antes da lista. */
+  projects: string[];
   webhookUrl: string;
 };
 
@@ -441,7 +456,7 @@ export function parseSentryAlertEnv(
     apiUrl: env.SENTRY_API_URL ?? DEFAULT_SENTRY_API_URL,
     token: env.SENTRY_API_TOKEN,
     org: env.SENTRY_ORG,
-    project: env.SENTRY_PROJECT,
+    projects: env.SENTRY_PROJECT,
     webhookUrl: env.SLACK_WEBHOOK_URL,
   };
 }
