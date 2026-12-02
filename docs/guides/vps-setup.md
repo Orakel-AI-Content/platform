@@ -771,44 +771,45 @@ decifrar no deploy.
 
 O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o deploy o grava.
 
-| Variável                       | Valor ou origem              | Rotação  |
-| ------------------------------ | ---------------------------- | -------- |
-| `POSTGRES_USER`                | `orakel`                     | —        |
-| `POSTGRES_PASSWORD`            | 9.5, `openssl rand -hex 32`  | 12 meses |
-| `ACCESS_TEAM_DOMAIN`           | 5.1                          | —        |
-| `ACCESS_JWKS_URL`              | 5.1                          | —        |
-| `ACCESS_AUD`                   | 5.5                          | —        |
-| `EXPORT_BUILD_TOKEN`           | 9.5, `openssl rand -hex 32`  | 12 meses |
-| `EXPORT_PREVIEW_TOKEN`         | 9.5, `openssl rand -hex 32`  | 12 meses |
-| `GENERATOR_TOKEN`              | 9.5, `openssl rand -hex 32`  | 12 meses |
-| `GENERATOR_SERVICE_TOKEN`      | 16.1, `openssl rand -hex 32` | 12 meses |
-| `S3_ENDPOINT`                  | Seção 6                      | —        |
-| `S3_ACCESS_KEY_ID`             | Seção 6                      | 90 dias  |
-| `S3_SECRET_ACCESS_KEY`         | Seção 6                      | 90 dias  |
-| `PREVIEW_BASE_URL`             | `https://preview.<dominio>`  | —        |
-| `DEPLOY_TARGET`                | `cloudflare`                 | —        |
-| `CONTROL_PLANE_DOMAIN`         | `<dominio>`                  | —        |
-| `CLOUDFLARED_TUNNEL_ID`        | Seção 4                      | —        |
-| `CLOUDFLARED_CREDENTIALS_FILE` | Seção 4                      | —        |
-| `CLOUDFLARE_ACCOUNT_ID`        | 3.2                          | —        |
-| `CLOUDFLARE_ZONE_READ_TOKEN`   | 3.3                          | 90 dias  |
-| `LLM_API_KEY`                  | Seção 8                      | 12 meses |
-| `GENERATOR_LLM_API_KEY`        | 16.1                         | 12 meses |
-| `CLOUDFLARE_API_TOKEN`         | 15.4                         | 90 dias  |
-| `GITHUB_RELEASE_TOKEN`         | 15.6                         | 12 meses |
-| `CLOUDFLARE_INFRA_TOKEN`       | 15.5                         | 90 dias  |
-| `TOFU_STATE_ACCESS_KEY_ID`     | 15.5                         | 90 dias  |
-| `TOFU_STATE_SECRET_ACCESS_KEY` | 15.5                         | 90 dias  |
-| `TOFU_STATE_PASSPHRASE`        | 15.5                         | —        |
-| `INFRA_EMAIL_FORWARD_TO`       | 15.5                         | —        |
-| `DOCKER_SOCKET_GID`            | 15.7                         | —        |
-| `SENTRY_API_TOKEN`             | Sentry, token de leitura     | 12 meses |
-| `SENTRY_ORG`                   | Sentry, slug da organização  | —        |
-| `SENTRY_PROJECT`               | `backoffice`                 | —        |
-| `SLACK_WEBHOOK_URL`            | Slack, Incoming Webhook      | —        |
-| `SENTRY_API_URL`               | Vazio, ou `de.sentry.io`     | —        |
-| `HEARTBEAT_BASE_URL`           | Healthchecks.io, ping key    | —        |
-| `LLM_RECIPE_MODELS`            | Vazio, ou JSON (motor)       | —        |
+| Variável                        | Valor ou origem              | Rotação  |
+| ------------------------------- | ---------------------------- | -------- |
+| `POSTGRES_USER`                 | `orakel`                     | —        |
+| `POSTGRES_PASSWORD`             | 9.5, `openssl rand -hex 32`  | 12 meses |
+| `ACCESS_TEAM_DOMAIN`            | 5.1                          | —        |
+| `ACCESS_JWKS_URL`               | 5.1                          | —        |
+| `ACCESS_AUD`                    | 5.5                          | —        |
+| `EXPORT_BUILD_TOKEN`            | 9.5, `openssl rand -hex 32`  | 12 meses |
+| `EXPORT_PREVIEW_TOKEN`          | 9.5, `openssl rand -hex 32`  | 12 meses |
+| `GENERATOR_TOKEN`               | 9.5, `openssl rand -hex 32`  | 12 meses |
+| `GENERATOR_SERVICE_TOKEN`       | 16.1, `openssl rand -hex 32` | 12 meses |
+| `S3_ENDPOINT`                   | Seção 6                      | —        |
+| `S3_ACCESS_KEY_ID`              | Seção 6                      | 90 dias  |
+| `S3_SECRET_ACCESS_KEY`          | Seção 6                      | 90 dias  |
+| `PREVIEW_BASE_URL`              | `https://preview.<dominio>`  | —        |
+| `DEPLOY_TARGET`                 | `cloudflare`                 | —        |
+| `CONTROL_PLANE_DOMAIN`          | `<dominio>`                  | —        |
+| `CLOUDFLARED_TUNNEL_ID`         | Seção 4                      | —        |
+| `CLOUDFLARED_CREDENTIALS_FILE`  | Seção 4                      | —        |
+| `CLOUDFLARE_ACCOUNT_ID`         | 3.2                          | —        |
+| `CLOUDFLARE_ZONE_READ_TOKEN`    | 3.3                          | 90 dias  |
+| `LLM_API_KEY`                   | Seção 8                      | 12 meses |
+| `GENERATOR_LLM_API_KEY`         | 16.1                         | 12 meses |
+| `CLOUDFLARE_API_TOKEN`          | 15.4                         | 90 dias  |
+| `GITHUB_RELEASE_TOKEN`          | 15.6                         | 12 meses |
+| `CLOUDFLARE_INFRA_TOKEN`        | 15.5                         | 90 dias  |
+| `TOFU_STATE_ACCESS_KEY_ID`      | 15.5                         | 90 dias  |
+| `TOFU_STATE_SECRET_ACCESS_KEY`  | 15.5                         | 90 dias  |
+| `TOFU_STATE_PASSPHRASE`         | 15.5                         | —        |
+| `INFRA_EMAIL_FORWARD_TO`        | 15.5                         | —        |
+| `DOCKER_SOCKET_GID`             | 15.7                         | —        |
+| `SENTRY_API_TOKEN`              | Sentry, token de leitura     | 12 meses |
+| `SENTRY_ORG`                    | Sentry, slug da organização  | —        |
+| `SENTRY_PROJECT`                | `backoffice`                 | —        |
+| `SLACK_WEBHOOK_URL`             | Slack, Incoming Webhook      | —        |
+| `SENTRY_API_URL`                | Vazio, ou `de.sentry.io`     | —        |
+| `HEARTBEAT_BASE_URL`            | Healthchecks.io, ping key    | —        |
+| `LLM_RECIPE_MODELS`             | Vazio, ou JSON (motor)       | —        |
+| `PRODUCTION_STAGE_MAX_ATTEMPTS` | Vazio, ou inteiro (motor)    | —        |
 
 O que cada grupo exige:
 
@@ -848,6 +849,10 @@ O que cada grupo exige:
   `{"example":"anthropic:claude-haiku-5-5"}`. Receita inexistente ou modelo inválido barra o
   deploy no `check-env`, que cita só o nome da variável. Modelo fora de `fixture` exige a
   `GENERATOR_LLM_API_KEY`.
+- **`PRODUCTION_STAGE_MAX_ATTEMPTS` (motor):** vazia, cada etapa de uma produção de artigo é
+  tentada até 3 vezes, a primeira inclusa; esgotadas, a produção para com o motivo
+  `attempts_exhausted`. Aceita um inteiro de 1 a 25; outro valor barra o deploy no `check-env`,
+  que cita só o nome da variável. O padrão é provisório até a primeira rodada real.
 - **Sinais no vigia (`HEARTBEAT_BASE_URL`):** além do `backoffice-worker` (a cada 5 minutos), o
   worker confere a cada minuto a página inicial de cada site publicado e, se ela responde 2xx,
   envia o sinal `site-<id do site>` (ex.: `site-exemplo-a`); quem avisa no Slack é o vigia, pela
