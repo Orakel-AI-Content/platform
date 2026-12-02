@@ -22,6 +22,8 @@ export const ADMISSION_LOCK_KEY = 1_070_186;
 export type AdmitOptions = {
   /** Máximo de produções `running` ao mesmo tempo (GENERATOR_MAX_RUNNING_PRODUCTIONS). */
   maxRunning: number;
+  /** Tentativas do job de cada etapa enfileirada (PRODUCTION_STAGE_MAX_ATTEMPTS). */
+  maxAttempts: number;
   /** Só para os testes; em produção, o add_job da fila do motor. */
   enqueue?: EnqueueStage;
 };
@@ -32,7 +34,7 @@ export type AdmitOptions = {
  */
 export async function admitQueued(
   tx: Transaction,
-  { maxRunning, enqueue = enqueueStage }: AdmitOptions,
+  { maxRunning, maxAttempts, enqueue = enqueueStage }: AdmitOptions,
 ): Promise<number[]> {
   await tx.execute(sql`select pg_advisory_xact_lock(${ADMISSION_LOCK_KEY})`);
   const [running] = await tx
@@ -59,7 +61,7 @@ export async function admitQueued(
       .update(productions)
       .set({ state: 'running', progressedAt: sql`now()` })
       .where(and(eq(productions.id, candidate.id), eq(productions.state, 'queued')));
-    await enqueue(tx, { productionId: candidate.id, stage: first.id });
+    await enqueue(tx, { productionId: candidate.id, stage: first.id }, { maxAttempts });
     admitted.push(candidate.id);
   }
   return admitted;

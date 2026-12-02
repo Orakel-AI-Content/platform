@@ -13,6 +13,7 @@ import {
   runMigrations,
   type Runner,
   type TaskList,
+  type WorkerEvents,
 } from 'graphile-worker';
 import type pg from 'pg';
 import type { Logger } from 'pino';
@@ -44,6 +45,11 @@ export interface QueueRunnerOptions {
   taskList: TaskList;
   logger: Logger;
   retryMs?: number;
+  /**
+   * Recebe os eventos de cada runner que sobe (um novo a cada nova tentativa): a parada da
+   * produção que esgotou as tentativas escuta o `job:failed` aqui.
+   */
+  onEvents?: (events: WorkerEvents) => void;
   /** Roda a cada vez que a fila conecta: a admissão das produções em espera (platform#1070). */
   onStart?: () => Promise<void>;
   /** Só para os testes; em produção, o run() do Graphile. */
@@ -51,7 +57,15 @@ export interface QueueRunnerOptions {
 }
 
 export function startQueueRunner(options: QueueRunnerOptions): QueueRunner {
-  const { pool, taskList, logger, retryMs = RETRY_MS, run: start = run, onStart } = options;
+  const {
+    pool,
+    taskList,
+    logger,
+    retryMs = RETRY_MS,
+    onEvents,
+    run: start = run,
+    onStart,
+  } = options;
   let stopped = false;
   let runner: Runner | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -78,6 +92,7 @@ export function startQueueRunner(options: QueueRunnerOptions): QueueRunner {
           await runner.stop();
           return;
         }
+        onEvents?.(runner.events);
         logger.info({ schema: QUEUE_SCHEMA }, 'fila do motor no ar');
         if (onStart !== undefined) {
           try {

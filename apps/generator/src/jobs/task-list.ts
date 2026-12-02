@@ -13,6 +13,8 @@ export interface GeneratorTaskDeps {
   db: Db;
   models: ModelSet;
   log: ExecutionLog;
+  /** Tentativas de cada etapa de produção (PRODUCTION_STAGE_MAX_ATTEMPTS). */
+  maxAttempts: number;
   readPublished: ReadPublished;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
   costCeilingUsd: number;

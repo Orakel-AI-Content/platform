@@ -44,6 +44,7 @@ describe('fila do motor', () => {
       db: createDb(db.pool),
       models: singleModel(resolveModel('fixture')),
       log: memoryExecutionLog(),
+      maxAttempts: 3,
       readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
       costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
       maxRunning: 2,

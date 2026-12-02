@@ -27,20 +27,21 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 
 ## Variáveis
 
-| Variável                            | Padrão                       | Uso                                                        |
-| ----------------------------------- | ---------------------------- | ---------------------------------------------------------- |
-| `GENERATOR_SERVICE_TOKEN`           | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)    |
-| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna, para ler o publicado           |
-| `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)    |
-| `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice               |
-| `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                          |
-| `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem) |
-| `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`               |
-| `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão   |
-| `LLM_API_KEY`                       | —                            | Chave do provedor; obrigatória fora de `fixture`           |
-| `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)      |
-| `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)   |
-| `LOG_LEVEL`                         | `info`                       | Nível do pino                                              |
+| Variável                            | Padrão                       | Uso                                                                       |
+| ----------------------------------- | ---------------------------- | ------------------------------------------------------------------------- |
+| `GENERATOR_SERVICE_TOKEN`           | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)                   |
+| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna, para ler o publicado                          |
+| `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)                   |
+| `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice                              |
+| `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                                         |
+| `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem)                |
+| `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                              |
+| `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                  |
+| `LLM_API_KEY`                       | —                            | Chave do provedor; obrigatória fora de `fixture`                          |
+| `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                     |
+| `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
+| `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
+| `LOG_LEVEL`                         | `info`                       | Nível do pino                                                             |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
 problema, nunca o valor.
@@ -296,6 +297,13 @@ receita de exemplo) e `assemble` junta `brief` e `intro`.
 - **Chamada paga:** a etapa chama a receita pelo `callRecipe` do contexto, que usa o mesmo
   `generateLogged` da rota (`src/recipes/generate.ts`): abre a execução em `generator.executions`
   com `step_id` da etapa antes de chamar o LLM, não chama se não abrir e fecha em todo caminho.
+- **Limite de tentativas** (`src/productions/stop.ts`): todo job de etapa vai para a fila com
+  `max_attempts` igual a `PRODUCTION_STAGE_MAX_ATTEMPTS`, e o Graphile repete a etapa que falha
+  com o backoff dele (exp(n) segundos). Esgotadas as tentativas, o `job:failed` do runner para a
+  produção ainda `running` como `stopped` / `attempts_exhausted`; a etapa em que ela parou é a
+  linha aberta de `production_steps`, e nada mais é enfileirado. Na mesma transação, a vaga
+  liberada admite a produção em espera mais antiga. Cada tentativa paga fica na sua execução,
+  fechada como falha com o motivo.
 - **Leitura do publicado** (`src/backoffice/published.ts`): a etapa lê o snapshot do site do
   pedido pelo `readPublished` do contexto, que usa o `readSnapshot` do
   `@orakel/content-client/v1` — um `GET` em `/api/export/v1/sites/<site>/snapshot` do
@@ -303,8 +311,7 @@ receita de exemplo) e `assemble` junta `brief` e `intro`.
   o publicado. Backoffice fora do ar, token recusado ou snapshot inválido viram `StageError`
   com o site e os códigos, nunca o token: a etapa falha e o job tenta de novo.
 
-Rotas de pedido e de andamento, limites de tentativa e de custo e a
-recuperação depois de queda ficam nas Tasks seguintes da workspace#186.
+A recuperação depois de queda fica numa Task seguinte da workspace#186.
 
 ## Encerramento
 

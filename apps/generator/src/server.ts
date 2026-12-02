@@ -47,7 +47,10 @@ import { TEST_CALL_PATH, testCall } from './routes/test-call.ts';
 
 export type ServerEnv = Pick<
   Env,
-  'GENERATOR_VERSION' | 'GENERATOR_SERVICE_TOKEN' | 'GENERATOR_MAX_RUNNING_PRODUCTIONS'
+  | 'GENERATOR_VERSION'
+  | 'GENERATOR_SERVICE_TOKEN'
+  | 'GENERATOR_MAX_RUNNING_PRODUCTIONS'
+  | 'PRODUCTION_STAGE_MAX_ATTEMPTS'
 >;
 
 const STATUS: Record<ErrorCode, number> = {
@@ -200,6 +203,7 @@ async function route(
       if (body === NO_BODY) return;
       result = await produceArticle(db, body, {
         maxRunning: env.GENERATOR_MAX_RUNNING_PRODUCTIONS,
+        maxAttempts: env.PRODUCTION_STAGE_MAX_ATTEMPTS,
       });
     } else {
       result = await getProductionProgress(db, production.id);

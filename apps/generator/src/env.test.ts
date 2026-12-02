@@ -24,8 +24,30 @@ describe('parseEnv', () => {
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
+      PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
       PRODUCTION_COST_CEILING_USD: 1,
       GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+    });
+  });
+
+  describe('PRODUCTION_STAGE_MAX_ATTEMPTS', () => {
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, usa o padrão de 3', (_, value) => {
+      const env = parseEnv({ ...FIXTURE, PRODUCTION_STAGE_MAX_ATTEMPTS: value });
+      expect(env.PRODUCTION_STAGE_MAX_ATTEMPTS).toBe(3);
+    });
+
+    it('converte o valor recebido como texto', () => {
+      const env = parseEnv({ ...FIXTURE, PRODUCTION_STAGE_MAX_ATTEMPTS: '5' });
+      expect(env.PRODUCTION_STAGE_MAX_ATTEMPTS).toBe(5);
+    });
+
+    it.each(['0', '-1', '2.5', 'tres', '26'])('%s, barra citando o nome', (value) => {
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_STAGE_MAX_ATTEMPTS: value })).toThrow(
+        /PRODUCTION_STAGE_MAX_ATTEMPTS/,
+      );
     });
   });
 

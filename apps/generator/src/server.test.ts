@@ -51,6 +51,7 @@ beforeAll(async () => {
       GENERATOR_VERSION: '1.2.3',
       GENERATOR_SERVICE_TOKEN: TOKEN,
       GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+      PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
     },
     singleModel(resolveModel('fixture')),
     db,
@@ -451,6 +452,7 @@ describe('POST /v1/run-recipe e o registro da execução', () => {
         GENERATOR_VERSION: '1.2.3',
         GENERATOR_SERVICE_TOKEN: TOKEN,
         GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
       },
       singleModel(model),
       db,
@@ -549,6 +551,7 @@ describe('modelo por receita', () => {
         GENERATOR_VERSION: '1.2.3',
         GENERATOR_SERVICE_TOKEN: TOKEN,
         GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
       },
       {
         default: fixture,
@@ -607,6 +610,7 @@ describe('POST /v1/test-call com o provedor sem responder', () => {
         GENERATOR_VERSION: '1.2.3',
         GENERATOR_SERVICE_TOKEN: TOKEN,
         GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
       },
       singleModel({
         id: 'anthropic:claude-haiku-5-5',
