@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { ContentSchema } from '@orakel/content-model/v1';
 import { EXAMPLE_RECIPE_ID, ProduceArticleRequestSchema } from '@orakel/generator-contract';
 import { asc, eq } from 'drizzle-orm';
 import pino from 'pino';
@@ -9,6 +10,7 @@ import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createContentDeliverer } from '../../src/backoffice/contents.ts';
 import { createPublishedReader, type ReadPublished } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
@@ -26,9 +28,10 @@ import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
 import { RUN_STAGE_TASK } from '../../src/productions/queue.ts';
-import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
+import { deliveryKeyOf, runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
 import { stopProductionsOnExhaustion } from '../../src/productions/stop.ts';
+import { fakeContents, type FakeContents } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 // Produção em etapas (platform#1067) no Postgres de verdade, com a fila do motor
@@ -36,8 +39,9 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 // concluída que não roda de novo, a conclusão e o enfileiramento na mesma transação, a chamada
 // paga sempre registrada e ligada à etapa e a leitura do publicado (platform#1073), com o
 // Backoffice simulado por um fetch falso. O limite de tentativas por etapa (platform#1069): a
-// falha repetida pela fila até o `max_attempts` e a parada com `attempts_exhausted`. E o teto de
-// custo por artigo (platform#1071).
+// falha repetida pela fila até o `max_attempts` e a parada com `attempts_exhausted`. O teto de
+// custo por artigo (platform#1071) e a entrega do artigo "em revisão" pela rota interna de
+// conteúdos, com a chave da produção (platform#1074).
 
 const logger = pino({ level: 'silent' });
 const MAX_ATTEMPTS = 3;
@@ -62,8 +66,11 @@ let queue: QueueRunner | undefined;
 /** URLs que o Backoffice falso recebeu. */
 let reads: string[];
 let readPublished: ReadPublished;
+/** Rota interna de conteúdos falsa: cria na primeira entrega da chave, devolve na repetição. */
+let contents: FakeContents;
 beforeEach(async () => {
   reads = [];
+  contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
   readPublished = createPublishedReader({
     baseUrl: BACKOFFICE_URL,
     token: GENERATOR_TOKEN,
@@ -102,6 +109,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     logger,
     maxAttempts: MAX_ATTEMPTS,
     readPublished,
+    deliverContent: contents.deliverContent,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
     ...overrides,
@@ -210,6 +218,7 @@ describe('produção em etapas', () => {
         stallMinutes: 60,
         maxAttempts: MAX_ATTEMPTS,
         readPublished,
+        deliverContent: contents.deliverContent,
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
         maxRunning: 2,
       }),
@@ -227,6 +236,7 @@ describe('produção em etapas', () => {
       ['published', 1, true],
       ['intro', 1, true],
       ['assemble', 1, true],
+      ['deliver', 1, true],
     ]);
     // Cada etapa recebeu o pedido e os resultados das anteriores: assemble junta brief e intro.
     expect(done.map((step) => step.result)).toEqual([
@@ -234,8 +244,23 @@ describe('produção em etapas', () => {
       { site: 'exemplo-a', counts: publishedCounts },
       { text: introText },
       { brief: request.brief, intro: introText },
+      { contentId: 101 },
     ]);
     expect((await production(id)).finishedAt).not.toBeNull();
+
+    // O artigo foi entregue uma vez, com a chave da produção, e a produção guarda o id dele.
+    expect(await production(id)).toMatchObject({ state: 'completed', contentId: 101 });
+    expect(contents.calls).toHaveLength(1);
+    const [delivered] = contents.calls;
+    expect(delivered).toMatchObject({
+      method: 'POST',
+      url: `${BACKOFFICE_URL}/api/internal/v1/contents`,
+      authorization: `Bearer ${GENERATOR_TOKEN}`,
+      body: { siteId: 'jardim', deliveryKey: deliveryKeyOf(id) },
+    });
+    expect(
+      ContentSchema.safeParse({ ...delivered?.body.content, id: 1 }).error?.issues,
+    ).toBeUndefined();
 
     // A única chamada paga, a da intro, ficou registrada e ligada à etapa.
     const paid = await db.select().from(executions);
@@ -249,8 +274,12 @@ describe('produção em etapas', () => {
     expect(model.doGenerateCalls).toHaveLength(1);
     await expect.poll(jobs).toEqual([]);
 
-    // A leitura foi do site do pedido, uma vez; o token não ficou em linha nenhuma do banco.
+    // Ao Backoffice, só a leitura do site do pedido (GET) e a criação "em revisão": nenhuma rota de
+    // aprovação ou publicação. O token não ficou em linha nenhuma do banco.
     expect(reads).toEqual([`${BACKOFFICE_URL}/api/export/v1/sites/jardim/snapshot`]);
+    expect(contents.calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      `POST ${BACKOFFICE_URL}/api/internal/v1/contents`,
+    ]);
     const rows = JSON.stringify([await production(id), done, paid]);
     expect(rows).not.toContain(GENERATOR_TOKEN);
   });
@@ -345,18 +374,125 @@ describe('produção em etapas', () => {
 
   it('a última etapa fecha a produção; job de produção encerrada não roda nada', async () => {
     const id = await start();
-    for (const stage of ['brief', 'intro']) {
+    for (const stage of ['brief', 'intro', 'assemble']) {
       await runStage(deps(), { productionId: id, stage });
     }
-    expect(await runStage(deps(), { productionId: id, stage: 'assemble' })).toBe(
+    expect(await runStage(deps(), { productionId: id, stage: 'deliver' })).toBe(
       'completed_production',
     );
-    expect(await production(id)).toMatchObject({ state: 'completed' });
+    expect(await production(id)).toMatchObject({ state: 'completed', contentId: 101 });
 
-    expect(await runStage(deps(), { productionId: id, stage: 'assemble' })).toBe(
+    expect(await runStage(deps(), { productionId: id, stage: 'deliver' })).toBe(
       'skipped_inactive_production',
     );
-    expect(await steps(id)).toHaveLength(3);
+    expect(await steps(id)).toHaveLength(4);
+    expect(contents.calls).toHaveLength(1);
+  });
+});
+
+/** Roda as etapas anteriores à entrega. */
+async function untilDeliver(id: number) {
+  for (const stage of ['brief', 'published', 'intro', 'assemble']) {
+    expect(await runStage(deps(), { productionId: id, stage })).toBe('completed_stage');
+  }
+}
+
+describe('entrega do artigo em revisão', () => {
+  it('queda entre o 201 e a gravação da etapa: a repetição manda a mesma chave e não cria outro conteúdo', async () => {
+    const id = await start();
+    await untilDeliver(id);
+    // O Backoffice cria o conteúdo (201) e o motor cai antes de gravar a etapa.
+    const crashing: RunStageDeps['deliverContent'] = async (delivery) => {
+      await contents.deliverContent(delivery);
+      throw new Error('motor caiu depois do 201');
+    };
+
+    await expect(
+      runStage(deps({ deliverContent: crashing }), { productionId: id, stage: 'deliver' }),
+    ).rejects.toThrow('motor caiu');
+    expect(await production(id)).toMatchObject({ state: 'running', contentId: null });
+    expect((await steps(id))[4]).toMatchObject({ step: 'deliver', attempts: 1, finishedAt: null });
+
+    // A nova tentativa recebe 200 com o mesmo conteúdo e conclui a produção com o id dele.
+    expect(await runStage(deps(), { productionId: id, stage: 'deliver' })).toBe(
+      'completed_production',
+    );
+    expect(contents.calls.map((call) => call.body.deliveryKey)).toEqual([
+      deliveryKeyOf(id),
+      deliveryKeyOf(id),
+    ]);
+    expect(contents.created.size).toBe(1);
+    expect(await production(id)).toMatchObject({ state: 'completed', contentId: 101 });
+    expect((await steps(id))[4]).toMatchObject({
+      step: 'deliver',
+      attempts: 2,
+      result: { contentId: 101 },
+    });
+  });
+
+  it('duas produções do mesmo site entregam dois conteúdos, com chaves diferentes', async () => {
+    const first = await start();
+    const second = await start();
+    for (const id of [first, second]) {
+      await untilDeliver(id);
+      await runStage(deps(), { productionId: id, stage: 'deliver' });
+    }
+    expect((await production(first)).contentId).toBe(101);
+    expect((await production(second)).contentId).toBe(102);
+    expect(contents.calls.map((call) => call.body.content.slug)).toEqual([
+      `exemplo-producao-${String(first)}`,
+      `exemplo-producao-${String(second)}`,
+    ]);
+  });
+
+  it.each([
+    ['conteúdo inválido', 422, 'Conteúdo inválido'],
+    ['site inexistente', 404, 'Site não encontrado'],
+  ])(
+    '%s: a etapa falha com o motivo, sem token nem artigo, e a produção não conclui',
+    async (_, status, title) => {
+      const refusing = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN, () =>
+        Response.json(
+          { title, issues: [{ code: 'schema.too_small', message: introText, path: [] }] },
+          { status },
+        ),
+      );
+      const id = await start();
+      await untilDeliver(id);
+
+      const failed = runStage(deps({ deliverContent: refusing.deliverContent }), {
+        productionId: id,
+        stage: 'deliver',
+      });
+      await expect(failed).rejects.toThrow(new RegExp(`\\(${String(status)}\\): ${title}`));
+      const message = await failed.catch((error: unknown) => (error as Error).message);
+      expect(message).not.toContain(GENERATOR_TOKEN);
+      expect(message).not.toContain(introText);
+      expect(await production(id)).toMatchObject({ state: 'running', contentId: null });
+      expect((await steps(id))[4]).toMatchObject({
+        step: 'deliver',
+        result: null,
+        finishedAt: null,
+      });
+    },
+  );
+
+  it('Backoffice fora do ar na entrega falha a etapa, sem o token', async () => {
+    const id = await start();
+    await untilDeliver(id);
+    const offline = createContentDeliverer({
+      baseUrl: BACKOFFICE_URL,
+      token: GENERATOR_TOKEN,
+      fetch: () => Promise.reject(new TypeError(`fetch failed ${GENERATOR_TOKEN}`)),
+    });
+
+    const failed = runStage(deps({ deliverContent: offline }), {
+      productionId: id,
+      stage: 'deliver',
+    });
+    await expect(failed).rejects.toThrow(/inacessível \(rede\)/);
+    await expect(failed).rejects.not.toThrow(GENERATOR_TOKEN);
+    expect(await production(id)).toMatchObject({ state: 'running', contentId: null });
   });
 });
 
@@ -397,6 +533,7 @@ function startQueue(languageModel: MockLanguageModelV4, maxAttempts: number): vo
       maxRunning: 2,
       costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
       readPublished,
+      deliverContent: contents.deliverContent,
       stallMinutes: 60,
     }),
     logger,
@@ -456,6 +593,7 @@ describe('limite de tentativas por etapa', () => {
       ['published', 1],
       ['intro', 2],
       ['assemble', 1],
+      ['deliver', 1],
     ]);
     const paid = await db.select().from(executions).orderBy(asc(executions.id));
     expect(paid.map((execution) => [execution.outcome, execution.failureReason])).toEqual([
@@ -519,7 +657,7 @@ describe('limite de tentativas por etapa', () => {
 
     it('não sobrescreve a produção já concluída', async () => {
       const id = await start();
-      for (const stage of ['brief', 'intro', 'assemble']) {
+      for (const stage of ['brief', 'published', 'intro', 'assemble', 'deliver']) {
         await runStage(deps(), { productionId: id, stage });
       }
       failed(id);
@@ -613,7 +751,8 @@ describe('teto de custo por artigo', () => {
     await paid(brief, null, 'succeeded');
 
     expect(await runStage(deps(), { productionId: id, stage: 'intro' })).toBe('completed_stage');
-    expect(await runStage(deps(), { productionId: id, stage: 'assemble' })).toBe(
+    expect(await runStage(deps(), { productionId: id, stage: 'assemble' })).toBe('completed_stage');
+    expect(await runStage(deps(), { productionId: id, stage: 'deliver' })).toBe(
       'completed_production',
     );
     expect(await production(id)).toMatchObject({ state: 'completed', stopReason: null });

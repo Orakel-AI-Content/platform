@@ -23,7 +23,9 @@ gerais no `CLAUDE.md` da raiz.
   Backoffice); nenhum dos dois aparece em log, erro, resposta ou linha do banco.
 - Acesso ao Backoffice só em `src/backoffice/`, com `BACKOFFICE_URL` e `GENERATOR_TOKEN`; a
   leitura do publicado é pelo `@orakel/content-client/v1`, nunca cliente próprio. A etapa o usa
-  pelo `readPublished` do contexto, já preso ao site do pedido.
+  pelo `readPublished` do contexto, já preso ao site do pedido. A única escrita é a entrega do
+  artigo "em revisão" (`POST /api/internal/v1/contents`, pelo `deliver` do contexto); o motor
+  nunca chama rota de aprovação ou publicação.
 - `process` só no `src/bin/`; o servidor recebe o ambiente já validado e o modelo já resolvido.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.

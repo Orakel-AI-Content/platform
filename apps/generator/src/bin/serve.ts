@@ -21,6 +21,7 @@
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
 import pino, { type Logger } from 'pino';
+import { createContentDeliverer } from '../backoffice/contents.ts';
 import { createPublishedReader } from '../backoffice/published.ts';
 import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
@@ -125,6 +126,10 @@ export async function serve(
     stallMinutes: parsed.PRODUCTION_STALL_MINUTES,
     ...admission,
     readPublished: createPublishedReader({
+      baseUrl: parsed.BACKOFFICE_URL,
+      token: parsed.GENERATOR_TOKEN,
+    }),
+    deliverContent: createContentDeliverer({
       baseUrl: parsed.BACKOFFICE_URL,
       token: parsed.GENERATOR_TOKEN,
     }),

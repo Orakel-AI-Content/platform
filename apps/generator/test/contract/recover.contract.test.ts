@@ -30,6 +30,7 @@ import {
 } from '../../src/productions/recover.ts';
 import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
+import { fakeContents } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 // Recuperação depois de queda (platform#1068) no Postgres de verdade: o processo anterior morreu
@@ -48,9 +49,11 @@ const published = await readFile(
   new URL(import.meta.resolve('@orakel/content-model/fixtures/v1/exemplo-a.ndjson')),
   'utf8',
 );
+const BACKOFFICE_URL = 'http://backoffice-web:3000';
+const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
 const readPublished = createPublishedReader({
-  baseUrl: 'http://backoffice-web:3000',
-  token: 'token-do-motor-para-o-backoffice-0001',
+  baseUrl: BACKOFFICE_URL,
+  token: GENERATOR_TOKEN,
   fetch: () => Promise.resolve(new Response(published)),
 });
 
@@ -93,6 +96,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     maxRunning: MAX_RUNNING,
     maxAttempts: MAX_ATTEMPTS,
     readPublished,
+    deliverContent: fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN).deliverContent,
     ...overrides,
   };
 }
@@ -199,6 +203,7 @@ describe('recuperação na partida', () => {
       ['published', 1, true],
       ['intro', 2, true],
       ['assemble', 1, true],
+      ['deliver', 1, true],
     ]);
     expect(done[0]).toEqual(briefBefore);
 
@@ -274,7 +279,7 @@ describe('varredura das produções sem progresso', () => {
     const stalled = await start();
     const recent = await start();
     const finished = await start();
-    for (const stage of ['brief', 'published', 'intro', 'assemble']) {
+    for (const stage of ['brief', 'published', 'intro', 'assemble', 'deliver']) {
       await runStage(deps(), { productionId: finished, stage });
     }
     await stalledFor(stalled, 61);

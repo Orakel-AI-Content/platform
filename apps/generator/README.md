@@ -30,7 +30,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | Variável                            | Padrão                       | Uso                                                                       |
 | ----------------------------------- | ---------------------------- | ------------------------------------------------------------------------- |
 | `GENERATOR_SERVICE_TOKEN`           | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)                   |
-| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna, para ler o publicado                          |
+| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna: ler o publicado e entregar                    |
 | `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)                   |
 | `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice                              |
 | `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                                         |
@@ -273,9 +273,10 @@ a etapa de produção (`run-stage`, abaixo).
 
 Um artigo é produzido por um pipeline: a lista ordenada de etapas em `src/pipelines/`, com o
 registro em `src/pipelines/registry.ts` (pipeline novo: módulo ao lado, acrescentado a
-`PIPELINES`). Por ora só o pipeline de exemplo (`example`), com quatro etapas de teste: `brief`
+`PIPELINES`). Por ora só o pipeline de exemplo (`example`), com cinco etapas de teste: `brief`
 lê a pauta, `published` lê o publicado do site e grava só as contagens, `intro` é paga (a
-receita de exemplo) e `assemble` junta `brief` e `intro`.
+receita de exemplo), `assemble` junta `brief` e `intro` e `deliver` entrega com eles um artigo
+de exemplo ao Backoffice, "em revisão".
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
   senão, grava a produção como `queued` e a admite, na mesma transação.
@@ -291,7 +292,8 @@ receita de exemplo) e `assemble` junta `brief` e `intro`.
   `production:<id>:<etapa>`. O job abre a linha da etapa em `generator.production_steps` (ou
   conta mais uma tentativa) e roda a etapa com o pedido da produção e os resultados das
   anteriores. Numa transação só, grava o resultado e o fim da etapa, marca o progresso e
-  enfileira a seguinte; na última, fecha a produção como `completed`. Falhou o enfileiramento,
+  enfileira a seguinte; na última, fecha a produção como `completed`, com o `contentId` que o
+  resultado dela traz (`{ contentId }`, o conteúdo entregue; nulo sem entrega). Falhou o enfileiramento,
   a etapa não conclui, e o job tenta de novo.
 - **Sem refazer:** etapa que já tem resultado não roda de novo nem abre execução paga, mesmo
   com o job executado outra vez; produção concluída ou parada não roda mais nada.
@@ -311,6 +313,16 @@ receita de exemplo) e `assemble` junta `brief` e `intro`.
   `BACKOFFICE_URL`, com o `GENERATOR_TOKEN`. Somente leitura: o motor não tem chamada que altere
   o publicado. Backoffice fora do ar, token recusado ou snapshot inválido viram `StageError`
   com o site e os códigos, nunca o token: a etapa falha e o job tenta de novo.
+- **Entrega em revisão** (`src/backoffice/contents.ts`): a etapa entrega o artigo pelo
+  `deliver` do contexto — um `POST` em `/api/internal/v1/contents` do `BACKOFFICE_URL`, com o
+  `GENERATOR_TOKEN`, o site do pedido e a chave de entrega `production:<id>`, a mesma em toda
+  tentativa. O Backoffice cria o conteúdo `em_revisao`, em nome do ator do gerador; o motor nunca
+  aprova nem publica. A chave torna a entrega idempotente: se o motor cai entre o 201 e a
+  gravação da etapa, a nova tentativa recebe 200 com o mesmo conteúdo, sem duplicar. Recusa da
+  rota (401, 404, 422), resposta sem id, rede ou prazo (30 s) viram `StageError` com o site, o
+  status, o título do problema e os códigos das issues, nunca o token nem o artigo: a etapa falha
+  e o job tenta de novo. O artigo de exemplo vai sem autor nem taxonomia, com o slug
+  `exemplo-producao-<id>`; quem valida o formato é a rota.
 
 ## Recuperação depois de queda
 
