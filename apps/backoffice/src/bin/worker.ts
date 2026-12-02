@@ -39,8 +39,12 @@ await runProcess('backoffice-worker', async (logger) => {
       },
       api: { url: env.GENERATOR_API_URL, token: env.GENERATOR_TOKEN },
       zones: zoneCheckerFrom(getZoneCheckEnv()),
+      // Um cliente do Sentry por projeto da lista, mesma organização e token (platform#1089).
       alerts: alertConfig && {
-        sentry: sentryApi(alertConfig),
+        projects: alertConfig.projects.map((project) => ({
+          slug: project,
+          sentry: sentryApi({ ...alertConfig, project }),
+        })),
         slack: slackWebhook({ webhookUrl: alertConfig.webhookUrl }),
       },
     }),

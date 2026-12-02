@@ -8,12 +8,21 @@ import type { SlackWebhook } from '../../lib/slack.ts';
 import { createNotifyNewIssuesTask, NOTIFY_MARGIN_MS, noticeText } from './notify-new-issues.ts';
 
 // A marca fica em memória; a tabela de verdade está no contrato (alert-mark.contract.test.ts).
-const store = vi.hoisted(() => ({ mark: undefined as Date | undefined, writes: [] as Date[] }));
+// Marca por projeto (platform#1089); `adopters` guarda quem pediu para herdar a de antes da lista.
+const store = vi.hoisted(() => {
+  const marks: Record<string, Date | undefined> = {};
+  const writes: [string, Date][] = [];
+  const adopters: string[] = [];
+  return { marks, writes, adopters };
+});
 vi.mock('../../domain/alerts/mark.ts', () => ({
-  readAlertMark: () => Promise.resolve(store.mark),
-  writeAlertMark: (_db: unknown, at: Date) => {
-    store.mark = at;
-    store.writes.push(at);
+  readAlertMark: (_db: unknown, slug: string, options?: { adoptLegacy?: boolean }) => {
+    if (options?.adoptLegacy === true) store.adopters.push(slug);
+    return Promise.resolve(store.marks[slug]);
+  },
+  writeAlertMark: (_db: unknown, slug: string, at: Date) => {
+    store.marks[slug] = at;
+    store.writes.push([slug, at]);
     return Promise.resolve();
   },
 }));
@@ -25,8 +34,9 @@ const ok = <T>(value: T): SentryResult<T> => ({ kind: 'ok', value });
 const fail: ProviderFailure = { kind: 'falha', message: 'Sentry respondeu 502', transient: true };
 
 beforeEach(() => {
-  store.mark = at(0);
+  store.marks = { backoffice: at(0) };
   store.writes = [];
+  store.adopters = [];
 });
 
 function issue(id: string, extra: Partial<SentryIssue> = {}): SentryIssue {
@@ -63,7 +73,7 @@ function fakes(world: World) {
   };
   const slack: SlackWebhook = {
     post(text) {
-      if (world.slackFails?.some((id) => text.includes(`BACKOFFICE-${id}:`))) {
+      if (world.slackFails?.some((id) => text.includes(`-${id}:`))) {
         return Promise.resolve({ kind: 'falha', message: 'Slack respondeu 500', transient: true });
       }
       posted.push(text);
@@ -74,12 +84,15 @@ function fakes(world: World) {
 }
 
 /** Roda a task às `minutes` depois de T0 (a janela termina 1 min antes). */
-async function run(world: World, minutes = 6, alerts = true) {
+async function run(world: World, minutes = 6, alerts = true, generator?: World) {
   const { sentry, slack, posted } = fakes(world);
+  const projects = [{ slug: 'backoffice', sentry }];
+  if (generator !== undefined)
+    projects.push({ slug: 'generator', sentry: fakes(generator).sentry });
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const task = createNotifyNewIssuesTask({
     db,
-    alerts: alerts ? { sentry, slack } : undefined,
+    alerts: alerts ? { projects, slack } : undefined,
     now: () => at(minutes),
   });
   await task({}, { logger } as unknown as JobHelpers);
@@ -92,7 +105,7 @@ describe('notify-new-issues', () => {
   it('avisa o problema novo uma vez e leva a marca ao fim da janela', async () => {
     const { posted } = await run({ issues: [issue('1')] });
     expect(ids(posted)).toEqual(['1']);
-    expect(store.mark).toEqual(new Date(at(6).getTime() - NOTIFY_MARGIN_MS));
+    expect(store.marks.backoffice).toEqual(new Date(at(6).getTime() - NOTIFY_MARGIN_MS));
 
     // O mesmo erro repetindo (lastSeen andando) não gera outro aviso.
     const again = await run({ issues: [issue('1', { lastSeen: at(9) })] }, 11);
@@ -150,7 +163,7 @@ describe('notify-new-issues', () => {
     const issues = [issue('3', { firstSeen: at(3) }), issue('1'), issue('2', { firstSeen: at(2) })];
     const broken = await run({ issues, slackFails: ['2'] });
     expect(ids(broken.posted)).toEqual(['1']);
-    expect(store.mark).toEqual(at(1));
+    expect(store.marks.backoffice).toEqual(at(1));
     expect(broken.logger.warn).toHaveBeenCalledWith(expect.stringContaining('BACKOFFICE-2'));
 
     const retry = await run({ issues }, 11);
@@ -165,12 +178,70 @@ describe('notify-new-issues', () => {
   });
 
   it('primeira execução cria a marca sem avisar o passado', async () => {
-    store.mark = undefined;
+    store.marks.backoffice = undefined;
     const { posted } = await run({ issues: [issue('1', { firstSeen: at(-60) })] });
     expect(posted).toEqual([]);
-    expect(store.mark).toEqual(new Date(at(6).getTime() - NOTIFY_MARGIN_MS));
+    expect(store.marks.backoffice).toEqual(new Date(at(6).getTime() - NOTIFY_MARGIN_MS));
   });
 
+  it('só o primeiro projeto herda a marca de antes da lista', async () => {
+    store.marks.generator = at(0);
+    await run({ issues: [] }, 6, true, { issues: [] });
+    expect(store.adopters).toEqual(['backoffice']);
+  });
+});
+
+describe('notify-new-issues com dois projetos (platform#1089)', () => {
+  const gen = (id: string, extra: Partial<SentryIssue> = {}) =>
+    issue(id, { shortId: `GENERATOR-${id}`, ...extra });
+  const shortIds = (posted: string[]) => posted.map((text) => /([A-Z]+-\d+):/.exec(text)?.[1]);
+
+  beforeEach(() => {
+    store.marks.generator = at(0);
+  });
+
+  it('um problema novo em cada projeto gera um aviso cada, com a parte de origem', async () => {
+    const { posted } = await run({ issues: [issue('1')] }, 6, true, {
+      issues: [gen('7', { firstSeen: at(2) })],
+      parts: { '7': 'generator' },
+    });
+    expect(shortIds(posted)).toEqual(['BACKOFFICE-1', 'GENERATOR-7']);
+    expect(posted[1]).toContain('generator');
+    expect(store.marks).toEqual({ backoffice: at(5), generator: at(5) });
+  });
+
+  it('falha do Sentry num projeto não mexe na marca dele nem impede o outro', async () => {
+    const { posted } = await run({ issues: fail }, 6, true, { issues: [gen('7')] });
+    expect(shortIds(posted)).toEqual(['GENERATOR-7']);
+    expect(store.marks.backoffice).toEqual(at(0));
+    expect(store.marks.generator).toEqual(at(5));
+
+    const retry = await run({ issues: [issue('1')] }, 11, true, { issues: [gen('7')] });
+    expect(shortIds(retry.posted)).toEqual(['BACKOFFICE-1']);
+  });
+
+  it('falha do Slack para a execução: o projeto seguinte não avança a marca', async () => {
+    const broken = await run({ issues: [issue('1')], slackFails: ['1'] }, 6, true, {
+      issues: [gen('7')],
+    });
+    expect(broken.posted).toEqual([]);
+    expect(store.marks).toEqual({ backoffice: at(0), generator: at(0) });
+
+    const retry = await run({ issues: [issue('1')] }, 11, true, { issues: [gen('7')] });
+    expect(shortIds(retry.posted)).toEqual(['BACKOFFICE-1', 'GENERATOR-7']);
+  });
+
+  it('projeto novo na lista começa no fim da janela, sem avisar o passado', async () => {
+    delete store.marks.generator;
+    const { posted } = await run({ issues: [] }, 6, true, {
+      issues: [gen('7', { firstSeen: at(-60) })],
+    });
+    expect(posted).toEqual([]);
+    expect(store.marks.generator).toEqual(at(5));
+  });
+});
+
+describe('notify-new-issues desligado', () => {
   it('desligado (falta variável), não consulta nada', async () => {
     const { posted } = await run({ issues: [issue('1')] }, 6, false);
     expect(posted).toEqual([]);
