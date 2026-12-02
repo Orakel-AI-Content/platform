@@ -164,13 +164,13 @@ describe('GET /v1/productions/:id', () => {
         result: {},
         finishedAt: new Date('2026-12-01T10:00:00Z'),
       },
-      { productionId: id, step: 'intro', attempts: 2 },
+      { productionId: id, step: 'published', attempts: 2 },
     ]);
     const res = await progress(String(id));
     expect(ProductionProgressSchema.parse(res.body)).toMatchObject({
       status: 'running',
       completedStages: ['brief'],
-      currentStage: 'intro',
+      currentStage: 'published',
     });
   });
 
@@ -202,7 +202,7 @@ describe('GET /v1/productions/:id', () => {
     const id = Number(await producedId());
     await db.insert(productionSteps).values([
       { productionId: id, step: 'brief', attempts: 1, result: {}, finishedAt: sql`now()` },
-      { productionId: id, step: 'intro', attempts: 3 },
+      { productionId: id, step: 'published', attempts: 3 },
     ]);
     await db
       .update(productions)
@@ -214,7 +214,7 @@ describe('GET /v1/productions/:id', () => {
       completedStages: ['brief'],
       currentStage: null,
       stopReason: 'attempts_exhausted',
-      stoppedAtStage: 'intro',
+      stoppedAtStage: 'published',
     });
   });
 
