@@ -127,6 +127,14 @@ const EnvObjectSchema = z.object({
       .min(1, 'Use 1 ou mais')
       .default(DEFAULT_MAX_RUNNING_PRODUCTIONS),
   ),
+  /**
+   * Endereço do projeto no Healthchecks.io, sem o nome do sinal (platform#1092): a fila do motor
+   * envia o sinal `generator` a cada 5 minutos. Vazia desliga o envio. Contém a ping key: nunca
+   * vai para log nem para a mensagem de erro.
+   */
+  HEARTBEAT_BASE_URL: blankAsUndefined(
+    z.url('Use uma URL, como https://hc-ping.com/<ping key>').optional(),
+  ),
 });
 
 /**
