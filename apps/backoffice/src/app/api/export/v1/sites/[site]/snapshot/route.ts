@@ -7,14 +7,21 @@ import { problem } from '@/lib/problem.ts';
 export const dynamic = 'force-dynamic';
 
 /**
- * Snapshot do site para o build (render do site-builder), em NDJSON: header, entidades,
- * end. Só na rede interna (o hostname público bloqueia /api/export), com o token do build.
+ * Snapshot do site publicado, em NDJSON: header, entidades, end. Só na rede interna (o
+ * hostname público bloqueia /api/export), com o token de um dos dois consumidores: o build
+ * (render do site-builder, `EXPORT_BUILD_TOKEN`) e o motor de geração, que lê o publicado
+ * (`GENERATOR_TOKEN`, ADR 0034 da raiz).
  */
 export async function GET(
   request: Request,
   context: { params: Promise<{ site: string }> },
 ): Promise<Response> {
-  if (!hasBearer(request.headers.get('authorization'), getEnv().EXPORT_BUILD_TOKEN)) {
+  const env = getEnv();
+  const authorization = request.headers.get('authorization');
+  if (
+    !hasBearer(authorization, env.EXPORT_BUILD_TOKEN) &&
+    !hasBearer(authorization, env.GENERATOR_TOKEN)
+  ) {
     return problem(401, 'Token de exportação inválido');
   }
   const { site } = await context.params;
