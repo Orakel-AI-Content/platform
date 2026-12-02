@@ -70,6 +70,13 @@ const EnvObjectSchema = z.object({
   LLM_RECIPE_MODELS: blankAsUndefined(llmRecipeModels.default({})),
   /** Chave do provedor; obrigatória fora de `fixture`. */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
+  /**
+   * Prazo, em minutos, sem etapa concluída até a produção em curso parar como `stalled`
+   * (platform#1068). Padrão provisório; o definitivo vem da rodada real (workspace#186).
+   */
+  PRODUCTION_STALL_MINUTES: blankAsUndefined(
+    z.coerce.number().int().min(1, 'Use um número inteiro de minutos, a partir de 1').default(60),
+  ),
 });
 
 /**

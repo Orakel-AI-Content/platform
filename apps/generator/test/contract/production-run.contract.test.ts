@@ -149,7 +149,7 @@ describe('produção em etapas', () => {
   it('roda o pipeline de exemplo pela fila, da primeira à última etapa, e conclui', async () => {
     queue = startQueueRunner({
       pool: temp.pool,
-      taskList: generatorTasks({ logger, db, models: deps().models, log }),
+      taskList: generatorTasks({ logger, db, models: deps().models, log, stallMinutes: 60 }),
       logger,
     });
     const id = await start();

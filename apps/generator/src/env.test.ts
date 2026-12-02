@@ -14,6 +14,30 @@ describe('parseEnv', () => {
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
+      PRODUCTION_STALL_MINUTES: 60,
+    });
+  });
+
+  describe('PRODUCTION_STALL_MINUTES', () => {
+    it.each([
+      ['ausente', undefined],
+      ['vazio', ''],
+    ])('%s, usa 60 minutos', (_, value) => {
+      expect(
+        parseEnv({ ...FIXTURE, PRODUCTION_STALL_MINUTES: value }).PRODUCTION_STALL_MINUTES,
+      ).toBe(60);
+    });
+
+    it('converte o prazo recebido como texto', () => {
+      expect(
+        parseEnv({ ...FIXTURE, PRODUCTION_STALL_MINUTES: '90' }).PRODUCTION_STALL_MINUTES,
+      ).toBe(90);
+    });
+
+    it.each(['0', '-5', '1.5', 'uma-hora'])('recusa %s citando o nome', (value) => {
+      expect(() => parseEnv({ ...FIXTURE, PRODUCTION_STALL_MINUTES: value })).toThrow(
+        /PRODUCTION_STALL_MINUTES/,
+      );
     });
   });
 

@@ -9,6 +9,10 @@
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
 // os mesmos modelos e o mesmo registro de execuções do HTTP.
+// Recuperação (src/productions/recover.ts): antes de a fila pegar o primeiro job, as execuções
+// abertas antes desta partida fecham como interrompidas e as travas do processo anterior soltam;
+// é tentada de novo com a fila enquanto o Postgres estiver fora. O cron da fila para as produções
+// sem progresso além de PRODUCTION_STALL_MINUTES.
 // Encerramento: o runner para de pegar jobs e espera os em curso; server.close() para de aceitar
 // conexões e espera as respostas em andamento; depois o pool fecha.
 import type { Server } from 'node:http';
@@ -18,7 +22,9 @@ import { EnvError, parseEnv } from '../env.ts';
 import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
 import { generatorTasks } from '../jobs/task-list.ts';
+import { GENERATOR_CRONTAB } from '../jobs/tasks/sweep-stalled.ts';
 import { resolveModels } from '../llm/model.ts';
+import { recoverInterruptedProductions } from '../productions/recover.ts';
 import { createGeneratorServer } from '../server.ts';
 
 interface SignalSource {
@@ -69,6 +75,8 @@ export async function serve(
   env: NodeJS.ProcessEnv = process.env,
   logger: Logger = createLogger(),
 ): Promise<number> {
+  // Toda execução aberta antes deste instante é do processo anterior.
+  const bootAt = new Date();
   let parsed;
   try {
     parsed = parseEnv(env);
@@ -97,8 +105,25 @@ export async function serve(
     },
     'motor no ar',
   );
-  const taskList = generatorTasks({ logger, db, models, log: createExecutionLog(db) });
-  const queue = startQueueRunner({ pool, taskList, logger });
+  const taskList = generatorTasks({
+    logger,
+    db,
+    models,
+    log: createExecutionLog(db),
+    stallMinutes: parsed.PRODUCTION_STALL_MINUTES,
+  });
+  const queue = startQueueRunner({
+    pool,
+    taskList,
+    logger,
+    crontab: GENERATOR_CRONTAB,
+    beforeFirstRun: async () => {
+      const recovered = await recoverInterruptedProductions(db, bootAt);
+      if (recovered.executions.length > 0 || recovered.workers.length > 0) {
+        logger.warn(recovered, 'execuções interrompidas fechadas e travas da fila soltas');
+      }
+    },
+  });
   stopQueue = () => queue.stop();
   await closed;
   await pool.end();
