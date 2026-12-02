@@ -23,6 +23,26 @@ coluna "Último build" mostra o resultado; falha permanente pausa o site com o m
 publicadas) aceita o `EXPORT_BUILD_TOKEN` do build e o `GENERATOR_TOKEN` do motor de geração, que
 lê o publicado (ADR 0034 da raiz); o `preview-snapshot` aceita só o `EXPORT_PREVIEW_TOKEN`.
 
+**Produzir um artigo (workspace#186):** o Backoffice pede ao motor a produção e acompanha as
+etapas; o motor entrega o artigo pronto "em revisão", nunca aprova nem publica. Sem tela ainda: o
+comando abaixo pede o artigo de exemplo (pipeline `example`, pauta e perfil fixos) num site,
+imprime o id da produção e uma linha a cada mudança de andamento, até concluir ou parar.
+
+```sh
+infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-article.ts <site>
+```
+
+```text
+produção 9 pedida (pipeline example, site exemplo-a)
+andamento: na fila, esperando vaga; concluídas: nenhuma
+andamento: em produção; etapa atual: published; concluídas: brief
+andamento: concluída; concluídas: brief, published, intro, assemble, deliver; conteúdo 12 entregue "em revisão"
+```
+
+Sai com 1, sem imprimir o token, se o motor não respondeu, recusou a credencial ou respondeu fora
+do contrato, se a produção parou (a linha mostra a etapa e o motivo: tentativas esgotadas, teto de
+custo ou sem progresso) ou se não terminou em 10 min.
+
 ## Comandos (nesta pasta)
 
 | Comando                            | O que faz                                           |

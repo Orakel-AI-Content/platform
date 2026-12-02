@@ -4,12 +4,17 @@ import type { AddressInfo } from 'node:net';
 import {
   ContentRunsSchema,
   ErrorResponseSchema,
+  ProduceArticleRequestSchema,
+  ProduceArticleResponseSchema,
+  ProductionProgressSchema,
   RunSchema,
   SiteCostSchema,
   TestCallRequestSchema,
   TestCallResponseSchema,
   type ContentRuns,
   type ErrorResponse,
+  type ProduceArticleRequest,
+  type ProductionProgress,
   type Run,
   type SiteCost,
   type TestCallResponse,
@@ -17,10 +22,13 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  PRODUCTIONS_PATH,
   TEST_CALL_PATH,
   getContentRuns,
+  getProductionProgress,
   getRun,
   getSiteCost,
+  produceArticle,
   testCall,
 } from '../../src/domain/generator/client.ts';
 
@@ -61,7 +69,19 @@ const run: Run = {
   outcome: { status: 'succeeded' },
 };
 
-/** As consultas do motor (routes/runs.ts), com as respostas validadas pelo contrato. */
+const stopped: ProductionProgress = {
+  status: 'stopped',
+  productionId: '9',
+  siteId: 'jardim',
+  pipelineId: 'example',
+  completedStages: ['brief', 'published'],
+  currentStage: null,
+  contentId: null,
+  stopReason: 'cost_ceiling',
+  stoppedAtStage: 'intro',
+};
+
+/** As consultas do motor (routes/runs.ts e routes/productions.ts), validadas pelo contrato. */
 function handleQuery(url: URL, res: ServerResponse): boolean {
   const { pathname, searchParams } = url;
   if (pathname === '/v1/runs/42') {
@@ -88,6 +108,10 @@ function handleQuery(url: URL, res: ServerResponse): boolean {
       unknownCostRunCount: 1,
     };
     send(res, 200, SiteCostSchema.parse(body));
+  } else if (pathname === `${PRODUCTIONS_PATH}/9`) {
+    send(res, 200, ProductionProgressSchema.parse(stopped));
+  } else if (pathname.startsWith(`${PRODUCTIONS_PATH}/`)) {
+    sendError(res, 404, { code: 'not_found', message: 'Produção inexistente' });
   } else {
     return false;
   }
@@ -106,6 +130,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return;
     }
     if (handleQuery(new URL(req.url ?? '/', 'http://generator'), res)) return;
+  }
+  if (req.method === 'POST' && req.url === PRODUCTIONS_PATH) {
+    await handleProduce(req, res);
+    return;
   }
   if (req.method !== 'POST' || req.url !== TEST_CALL_PATH) {
     sendError(res, 404, { code: 'not_found', message: 'rota desconhecida' });
@@ -131,6 +159,29 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     usage: { inputTokens: 4, outputTokens: 2 },
   };
   send(res, 200, TestCallResponseSchema.parse(response));
+}
+
+/** Produzir artigo (routes/productions.ts): valida o pedido e responde só o id da produção. */
+async function handleProduce(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.headers.authorization !== `Bearer ${TOKEN}`) {
+    sendError(res, 401, { code: 'unauthorized', message: 'credencial inválida' });
+    return;
+  }
+  const request = ProduceArticleRequestSchema.safeParse(await readBody(req));
+  if (!request.success) {
+    sendError(res, 400, { code: 'bad_request', message: 'Pedido fora do contrato' });
+    return;
+  }
+  if (mode === 'slow') return;
+  if (mode === 'off-contract') {
+    send(res, 200, { id: '9' });
+    return;
+  }
+  if (request.data.pipelineId !== 'example') {
+    sendError(res, 400, { code: 'bad_request', message: 'Pipeline desconhecido' });
+    return;
+  }
+  send(res, 200, ProduceArticleResponseSchema.parse({ productionId: '9' }));
 }
 
 let server: Server;
@@ -261,6 +312,85 @@ describe('cliente do motor contra servidor no contrato', () => {
       const period = { from: '2026-11-01', to: '2026-11-30' };
       const options = { baseUrl, token: TOKEN, timeoutMs: 300 };
       expect(await getSiteCost(options, 'jardim', period)).toMatchObject({
+        ok: false,
+        error: { kind: 'unreachable' },
+      });
+    });
+  });
+
+  describe('produzir artigo e andamento', () => {
+    const request: ProduceArticleRequest = {
+      siteId: 'jardim',
+      pipelineId: 'example',
+      brief: 'Como podar roseiras.',
+      profile: { theme_audience: 'Jardinagem.', editorial_style: 'Direto.' },
+    };
+
+    it('o pedido no contrato devolve o id da produção', async () => {
+      mode = 'ok';
+      expect(await produceArticle({ baseUrl, token: TOKEN }, request)).toEqual({
+        ok: true,
+        value: { productionId: '9' },
+      });
+    });
+
+    it('pipeline desconhecido: falha do motor com bad_request', async () => {
+      mode = 'ok';
+      const result = await produceArticle(
+        { baseUrl, token: TOKEN },
+        { ...request, pipelineId: 'outro' },
+      );
+      expect(result).toMatchObject({
+        ok: false,
+        error: { kind: 'generator', message: expect.stringContaining('bad_request') as string },
+      });
+    });
+
+    it('o andamento traz o motivo e a etapa da parada', async () => {
+      mode = 'ok';
+      expect(await getProductionProgress({ baseUrl, token: TOKEN }, '9')).toEqual({
+        ok: true,
+        value: stopped,
+      });
+    });
+
+    it('produção inexistente: falha do motor com not_found', async () => {
+      mode = 'ok';
+      expect(await getProductionProgress({ baseUrl, token: TOKEN }, '99')).toMatchObject({
+        ok: false,
+        error: { kind: 'generator', message: expect.stringContaining('not_found') as string },
+      });
+    });
+
+    it('credencial errada vira unauthorized nas duas chamadas, sem o valor', async () => {
+      mode = 'ok';
+      const wrong = 'x'.repeat(32);
+      const results = [
+        await produceArticle({ baseUrl, token: wrong }, request),
+        await getProductionProgress({ baseUrl, token: wrong }, '9'),
+      ];
+      for (const result of results) {
+        expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+        expect(JSON.stringify(result)).not.toContain(wrong);
+      }
+    });
+
+    it('resposta fora do contrato vira contract nas duas chamadas', async () => {
+      mode = 'off-contract';
+      expect(await produceArticle({ baseUrl, token: TOKEN }, request)).toMatchObject({
+        ok: false,
+        error: { kind: 'contract' },
+      });
+      expect(await getProductionProgress({ baseUrl, token: TOKEN }, '9')).toMatchObject({
+        ok: false,
+        error: { kind: 'contract' },
+      });
+    });
+
+    it('motor que não responde vira unreachable dentro do prazo', async () => {
+      mode = 'slow';
+      const options = { baseUrl, token: TOKEN, timeoutMs: 300 };
+      expect(await produceArticle(options, request)).toMatchObject({
         ok: false,
         error: { kind: 'unreachable' },
       });

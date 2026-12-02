@@ -2,6 +2,10 @@ import {
   ContentRunsSchema,
   ErrorResponseSchema,
   MissingSectionsErrorSchema,
+  ProduceArticleRequestSchema,
+  ProduceArticleResponseSchema,
+  ProductionIdSchema,
+  ProductionProgressSchema,
   RunIdSchema,
   RunRecipeRequestSchema,
   RunRecipeResponseSchema,
@@ -11,6 +15,9 @@ import {
   TestCallRequestSchema,
   TestCallResponseSchema,
   type ContentRuns,
+  type ProduceArticleRequest,
+  type ProduceArticleResponse,
+  type ProductionProgress,
   type ProfileSectionId,
   type Run,
   type RunRecipeRequest,
@@ -46,6 +53,9 @@ export const GENERATOR_RUN_TIMEOUT_MS = 90_000;
 /** Prefixos das consultas de execuções e de custo no motor (#1036 serve as mesmas). */
 export const RUNS_PATH = '/v1/runs';
 export const SITES_PATH = '/v1/sites';
+
+/** Rota de "produzir artigo" e prefixo do andamento no motor (#1072 serve as mesmas). */
+export const PRODUCTIONS_PATH = '/v1/productions';
 
 export type GeneratorClientOptions = {
   baseUrl: string;
@@ -254,5 +264,34 @@ export async function getSiteCost(
     path: `${SITES_PATH}/${site}/cost?${query.toString()}`,
     defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
     success: SiteCostSchema,
+  });
+}
+
+// Produzir artigo e consultar o andamento (workspace#186, R1 e R6). O motor responde ao pedido
+// sem esperar etapa nenhuma, então as duas chamadas usam o prazo curto. Produção inexistente
+// volta como `generator` (not_found), como a execução inexistente.
+
+/** Pede ao motor a produção de um artigo e devolve o id da produção. */
+export async function produceArticle(
+  options: GeneratorClientOptions,
+  request: ProduceArticleRequest,
+): Promise<GeneratorResult<ProduceArticleResponse>> {
+  return send(options, {
+    path: PRODUCTIONS_PATH,
+    body: ProduceArticleRequestSchema.parse(request),
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: ProduceArticleResponseSchema,
+  });
+}
+
+/** O andamento de uma produção: status, etapa atual, etapas concluídas e, na parada, o motivo. */
+export async function getProductionProgress(
+  options: GeneratorClientOptions,
+  productionId: string,
+): Promise<GeneratorResult<ProductionProgress>> {
+  return send(options, {
+    path: `${PRODUCTIONS_PATH}/${segment(ProductionIdSchema.parse(productionId))}`,
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: ProductionProgressSchema,
   });
 }
