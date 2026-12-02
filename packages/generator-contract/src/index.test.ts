@@ -23,6 +23,9 @@ import {
   ProfileSchema,
   ProfileSectionIdSchema,
   RunRecipeErrorResponseSchema,
+  REFERENCE_MAX_LENGTH,
+  REFERENCES_MAX_COUNT,
+  RunInputsSchema,
   RunRecipeRequestSchema,
   RunRecipeResponseSchema,
   RunSchema,
@@ -197,6 +200,48 @@ describe('pedido de executar receita', () => {
     expect(
       RunRecipeRequestSchema.safeParse({ mode: 'generate', recipeId: '', profile }).success,
     ).toBe(false);
+  });
+});
+
+describe('material de consulta em executar receita', () => {
+  const base = { mode: 'generate', recipeId: EXAMPLE_RECIPE_ID, profile };
+
+  it('aceita o pedido sem material, e com material dentro dos tetos', () => {
+    expect(RunRecipeRequestSchema.safeParse(base).success).toBe(true);
+    const parsed = RunRecipeRequestSchema.parse({ ...base, references: ['  Página lida.  '] });
+    expect(parsed.references).toEqual(['Página lida.']);
+    const full = Array.from({ length: REFERENCES_MAX_COUNT }, () =>
+      'a'.repeat(REFERENCE_MAX_LENGTH),
+    );
+    expect(RunRecipeRequestSchema.safeParse({ ...base, references: full }).success).toBe(true);
+  });
+
+  it('recusa material acima dos tetos ou item vazio', () => {
+    const tooMany = Array.from({ length: REFERENCES_MAX_COUNT + 1 }, () => 'Página.');
+    expect(RunRecipeRequestSchema.safeParse({ ...base, references: tooMany }).success).toBe(false);
+    expect(
+      RunRecipeRequestSchema.safeParse({
+        ...base,
+        references: ['a'.repeat(REFERENCE_MAX_LENGTH + 1)],
+      }).success,
+    ).toBe(false);
+    expect(RunRecipeRequestSchema.safeParse({ ...base, references: ['   '] }).success).toBe(false);
+  });
+
+  it('as entradas da execução guardam o material, na geração e no ajuste', () => {
+    expect(RunInputsSchema.parse({ ...base, references: ['Página.'] })).toMatchObject({
+      references: ['Página.'],
+    });
+    expect(
+      RunInputsSchema.parse({
+        mode: 'adjust',
+        profile,
+        references: ['Página.'],
+        currentOutput: { text: 'Olá.' },
+        comment: 'Mais curto.',
+        summary: '',
+      }),
+    ).toMatchObject({ references: ['Página.'] });
   });
 });
 

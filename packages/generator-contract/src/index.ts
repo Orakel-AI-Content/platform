@@ -67,6 +67,9 @@ export const PROFILE_SECTION_MAX_LENGTH = 20_000;
 export const EXTRA_INSTRUCTIONS_MAX_LENGTH = 4000;
 export const COMMENT_MAX_LENGTH = 2000;
 export const SUMMARY_MAX_LENGTH = 2000;
+/** Material de consulta (texto lido da web ou de um anexo): teto de cada item e da lista. */
+export const REFERENCE_MAX_LENGTH = 20_000;
+export const REFERENCES_MAX_COUNT = 10;
 
 /**
  * Perfil como mapa seção → texto. Seção ausente ou vazia não é erro de contrato: quem decide
@@ -103,9 +106,22 @@ const inputFields = {
   extraInstructions: z.string().trim().max(EXTRA_INSTRUCTIONS_MAX_LENGTH).optional(),
 };
 
+/**
+ * Material de consulta (workspace#187, R6; platform#1094): conteúdo não confiável, como o lido
+ * da web ou de um anexo. O motor o leva ao modelo num bloco próprio, como consulta e nunca como
+ * instrução. Opcional para o contrato seguir aditivo na versão 1.
+ */
+const referenceFields = {
+  references: z
+    .array(z.string().trim().min(1).max(REFERENCE_MAX_LENGTH))
+    .max(REFERENCES_MAX_COUNT)
+    .optional(),
+};
+
 const runRecipeBase = {
   recipeId: z.string().min(1).max(100),
   ...inputFields,
+  ...referenceFields,
 };
 
 const adjustFields = {
@@ -150,6 +166,17 @@ export const ExampleRecipeOutputSchema = z.object({
   text: z.string().trim().min(1),
 });
 export type ExampleRecipeOutput = z.infer<typeof ExampleRecipeOutputSchema>;
+
+/**
+ * Receita de teste do material de consulta (platform#1094): a apresentação do site da receita de
+ * exemplo, com material de consulta, para a avaliação provar que instruções embutidas nele não
+ * são seguidas. Não é receita de produção.
+ */
+export const REFERENCE_TEST_RECIPE_ID = 'reference-test';
+export const ReferenceTestRecipeOutputSchema = z.object({
+  text: z.string().trim().min(1),
+});
+export type ReferenceTestRecipeOutput = z.infer<typeof ReferenceTestRecipeOutputSchema>;
 
 /** Códigos estáveis: o Backoffice decide pelo código, nunca pelo texto da mensagem. */
 export const ERROR_CODES = [
@@ -198,8 +225,8 @@ export const CostUsdSchema = z.number().nonnegative().nullable();
 
 /** O que a execução recebeu, como veio no pedido (sem receita e sem origem, que têm campo próprio). */
 export const RunInputsSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('generate'), ...inputFields }),
-  z.object({ mode: z.literal('adjust'), ...inputFields, ...adjustFields }),
+  z.object({ mode: z.literal('generate'), ...inputFields, ...referenceFields }),
+  z.object({ mode: z.literal('adjust'), ...inputFields, ...referenceFields, ...adjustFields }),
 ]);
 export type RunInputs = z.infer<typeof RunInputsSchema>;
 
