@@ -3,9 +3,11 @@
 // generator.production_steps; a seguinte recebe o pedido da produção e os resultados das
 // anteriores. A etapa não fala com o banco nem com o LLM direto: a chamada paga passa pelo
 // `callRecipe` do contexto, já registrada em generator.executions e ligada à etapa; a leitura do
-// publicado, pelo `readPublished`, já presa ao site do pedido.
+// publicado, pelo `readPublished`, já presa ao site do pedido; a entrega do artigo, pelo `deliver`,
+// presa ao site e à chave de entrega da produção.
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ProduceArticleRequest } from '@orakel/generator-contract';
+import type { DeliveredContent } from '../backoffice/contents.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 
@@ -13,6 +15,8 @@ import type { Recipe } from '../recipes/recipe.ts';
 export type StageResult = Readonly<Record<string, unknown>>;
 
 export type StageContext = {
+  /** Id da produção: estável entre as tentativas (ex.: para derivar o slug do artigo). */
+  readonly productionId: number;
   /** O pedido da produção, como o Backoffice o mandou (já validado pelo contrato). */
   readonly request: ProduceArticleRequest;
   /** Resultados das etapas anteriores, pelo id da etapa. */
@@ -28,6 +32,14 @@ export type StageContext = {
    * etapa não escolhe o site nem vê a credencial; Backoffice fora do ar vira StageError.
    */
   readonly readPublished: () => Promise<ReadSnapshot>;
+  /**
+   * Entrega o artigo ao Backoffice, que o cria "em revisão" (rota interna de conteúdos), e devolve
+   * o id do conteúdo no site. A etapa não escolhe o site nem a chave de entrega (a da produção,
+   * a mesma em toda tentativa) e não vê a credencial; recusa ou Backoffice fora do ar viram
+   * StageError. A etapa que entrega devolve `{ contentId }`: na última etapa, ele vira o
+   * `contentId` da produção concluída.
+   */
+  readonly deliver: (content: DeliveredContent) => Promise<{ id: number }>;
 };
 
 export type Stage = {

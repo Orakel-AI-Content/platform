@@ -17,6 +17,7 @@ import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
 import { admitQueued } from '../../src/productions/admission.ts';
 import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
+import { fakeContents } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 // Teto de produções simultâneas (platform#1070) no Postgres de verdade: a produção nasce em
@@ -64,6 +65,10 @@ function deps(maxRunning = LIMIT): RunStageDeps {
     log: createExecutionLog(db),
     logger,
     readPublished,
+    deliverContent: fakeContents(
+      'http://backoffice-web:3000',
+      'token-do-motor-para-o-backoffice-0001',
+    ).deliverContent,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning,
   };
@@ -97,7 +102,7 @@ async function jobKeys() {
 
 /** Roda as etapas do pipeline de exemplo até concluir a produção. */
 async function complete(id: number) {
-  for (const stage of ['brief', 'published', 'intro', 'assemble']) {
+  for (const stage of ['brief', 'published', 'intro', 'assemble', 'deliver']) {
     await runStage(deps(), { productionId: id, stage });
   }
 }

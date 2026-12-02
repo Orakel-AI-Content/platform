@@ -18,6 +18,7 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
     models: singleModel(resolveModel('fixture')),
     log: memoryExecutionLog(),
     readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
+    deliverContent: () => Promise.reject(new Error('entrega inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
   };
