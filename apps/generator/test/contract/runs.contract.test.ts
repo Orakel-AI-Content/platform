@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  ArticleCostSchema,
   ContentRunsSchema,
   ErrorResponseSchema,
   EXAMPLE_RECIPE_ID,
@@ -14,7 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
-import { executions, productionSteps, productions } from '../../src/db/schema.ts';
+import { executions, productions, productionSteps } from '../../src/db/schema.ts';
 import { resolveModel, singleModel } from '../../src/llm/model.ts';
 import { createGeneratorServer } from '../../src/server.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
@@ -232,6 +233,195 @@ describe('GET /v1/sites/:siteId/cost', () => {
     const { status, body } = await get('/v1/sites/site-a/cost?from=2026-12-31&to=2026-12-01');
     expect(status).toBe(400);
     expect(ErrorResponseSchema.parse(body).error.code).toBe('bad_request');
+  });
+});
+
+describe('GET /v1/sites/:siteId/contents/:contentId/cost', () => {
+  async function produce(
+    values: Partial<typeof productions.$inferInsert> = {},
+  ): Promise<{ id: number; step: (name: string, attempts?: number) => Promise<number> }> {
+    const [row] = await db
+      .insert(productions)
+      .values({
+        siteId: 'site-a',
+        pipeline: 'example',
+        request: { siteId: 'site-a', pipelineId: 'example', brief: 'Pauta.', profile: {} },
+        state: 'completed',
+        contentId: 7,
+        finishedAt: new Date('2026-12-10T11:00:00Z'),
+        createdAt: new Date('2026-12-10T09:00:00Z'),
+        ...values,
+      })
+      .returning({ id: productions.id });
+    if (!row) throw new Error('produção não criada');
+    let order = 0;
+    return {
+      id: row.id,
+      step: async (name, attempts = 1) => {
+        order += 1;
+        const [step] = await db
+          .insert(productionSteps)
+          .values({
+            productionId: row.id,
+            step: name,
+            attempts,
+            startedAt: new Date(`2026-12-10T10:0${String(order)}:00Z`),
+          })
+          .returning({ id: productionSteps.id });
+        if (!step) throw new Error('etapa não criada');
+        return step.id;
+      },
+    };
+  }
+  const stepRun = { siteId: null, contentId: null } as const;
+
+  async function articleCost(path = '/v1/sites/site-a/contents/7/cost') {
+    const { status, body } = await get(path);
+    expect(status).toBe(200);
+    return ArticleCostSchema.parse(body);
+  }
+
+  it('devolve as três etapas da produção, cada uma com a soma das suas execuções, e o total', async () => {
+    const production = await produce();
+    const outline = await production.step('outline');
+    const draft = await production.step('draft');
+    const review = await production.step('review');
+    await insert(
+      { ...stepRun, stepId: outline, costUsd: 0.1 },
+      { ...stepRun, stepId: draft, costUsd: 0.25 },
+      { ...stepRun, stepId: review, costUsd: 0.05 },
+      // Execução de outro conteúdo, fora de produção: não entra.
+      { costUsd: 9 },
+    );
+
+    const cost = await articleCost();
+    expect(cost.productions).toHaveLength(1);
+    expect(cost.productions[0]).toMatchObject({
+      productionId: String(production.id),
+      status: 'completed',
+      requestedAt: '2026-12-10T09:00:00.000Z',
+      stages: [
+        { stageId: 'outline', attempts: 1, knownCostUsd: 0.1, runCount: 1, unknownCostRunCount: 0 },
+        { stageId: 'draft', attempts: 1, knownCostUsd: 0.25, runCount: 1, unknownCostRunCount: 0 },
+        { stageId: 'review', attempts: 1, knownCostUsd: 0.05, runCount: 1, unknownCostRunCount: 0 },
+      ],
+      runCount: 3,
+      unknownCostRunCount: 0,
+    });
+    expect(cost.productions[0]?.knownCostUsd).toBeCloseTo(0.4, 9);
+    expect(cost.knownCostUsd).toBeCloseTo(0.4, 9);
+    expect(cost).toMatchObject({ siteId: 'site-a', contentId: 7, runCount: 3 });
+  });
+
+  it('etapa com duas tentativas soma as duas execuções, inclusive a que falhou', async () => {
+    const production = await produce();
+    const draft = await production.step('draft', 2);
+    await insert(
+      {
+        ...stepRun,
+        stepId: draft,
+        costUsd: 0.2,
+        outcome: 'failed',
+        failureReason: 'invalid_output',
+      },
+      { ...stepRun, stepId: draft, costUsd: 0.3 },
+    );
+
+    const [stage] = (await articleCost()).productions[0]?.stages ?? [];
+    expect(stage).toMatchObject({ stageId: 'draft', attempts: 2, runCount: 2 });
+    expect(stage?.knownCostUsd).toBeCloseTo(0.5, 9);
+  });
+
+  it('execução de custo nulo conta como desconhecida e não soma zero', async () => {
+    const production = await produce();
+    const draft = await production.step('draft', 2);
+    await insert(
+      { ...stepRun, stepId: draft, costUsd: 0.2 },
+      { ...stepRun, stepId: draft, costUsd: null },
+    );
+
+    const cost = await articleCost();
+    expect(cost.productions[0]?.stages[0]).toMatchObject({
+      knownCostUsd: 0.2,
+      runCount: 2,
+      unknownCostRunCount: 1,
+    });
+    expect(cost).toMatchObject({ knownCostUsd: 0.2, runCount: 2, unknownCostRunCount: 1 });
+  });
+
+  it('traz a instrução extra do pedido, e a omite quando não havia', async () => {
+    const withExtra = await produce({
+      request: {
+        siteId: 'site-a',
+        pipelineId: 'example',
+        brief: 'Pauta.',
+        profile: {},
+        extraInstructions: 'Cite uma fonte.',
+      },
+    });
+    const without = await produce({ createdAt: new Date('2026-12-11T09:00:00Z') });
+
+    const cost = await articleCost();
+    expect(cost.productions.map((p) => p.productionId)).toEqual([
+      String(withExtra.id),
+      String(without.id),
+    ]);
+    expect(cost.productions[0]?.extraInstructions).toBe('Cite uma fonte.');
+    expect(cost.productions[1]).not.toHaveProperty('extraInstructions');
+    expect(JSON.stringify(cost)).not.toContain('Pauta.');
+  });
+
+  it('só as produções que entregaram aquele conteúdo naquele site', async () => {
+    await produce({ contentId: 8 });
+    await produce({ siteId: 'site-b' });
+    await produce({ state: 'stopped', stopReason: 'stalled', contentId: null });
+
+    expect(await articleCost()).toEqual({
+      siteId: 'site-a',
+      contentId: 7,
+      productions: [],
+      knownCostUsd: 0,
+      runCount: 0,
+      unknownCostRunCount: 0,
+    });
+  });
+
+  it('execução aberta (running) não entra na soma da etapa', async () => {
+    const production = await produce({ state: 'running', finishedAt: null });
+    const draft = await production.step('draft', 2);
+    await insert(
+      { ...stepRun, stepId: draft, costUsd: 0.1 },
+      {
+        ...stepRun,
+        stepId: draft,
+        costUsd: 3,
+        outcome: 'running',
+        durationMs: null,
+        finishedAt: null,
+      },
+    );
+
+    const cost = await articleCost();
+    expect(cost.productions[0]).toMatchObject({
+      status: 'running',
+      knownCostUsd: 0.1,
+      runCount: 1,
+    });
+  });
+
+  it.each([`/v1/sites/${'x'.repeat(101)}/contents/7/cost`, '/v1/sites/site-a/contents/abc/cost'])(
+    '%s responde 400 bad_request',
+    async (path) => {
+      const { status, body } = await get(path);
+      expect(status).toBe(400);
+      expect(ErrorResponseSchema.parse(body).error.code).toBe('bad_request');
+    },
+  );
+
+  it('sem Bearer responde 401 unauthorized', async () => {
+    const res = await fetch(`${base}/v1/sites/site-a/contents/7/cost`);
+    expect(res.status).toBe(401);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('unauthorized');
   });
 });
 

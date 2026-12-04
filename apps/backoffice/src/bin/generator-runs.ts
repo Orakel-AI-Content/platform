@@ -1,16 +1,23 @@
 import {
   RunIdSchema,
   RunSourceSchema,
+  type ArticleCost,
+  type ArticleProductionCost,
   type ContentRuns,
+  type ProductionStatus,
   type Run,
   type SiteCost,
+  type SiteGeneration,
+  type SiteGenerations,
 } from '@orakel/generator-contract';
 import { z } from 'zod';
 
 import {
+  getArticleCost,
   getContentRuns,
   getRun,
   getSiteCost,
+  getSiteGenerations,
   type GeneratorFailure,
   type GeneratorResult,
 } from '../domain/generator/client.ts';
@@ -19,26 +26,38 @@ import { runProcess } from './run-process.ts';
 
 export type GeneratorRunsEnv = Pick<Env, 'GENERATOR_SERVICE_URL' | 'GENERATOR_SERVICE_TOKEN'>;
 
-/** As três consultas, injetáveis para o teste; o padrão é o cliente do motor. */
+/** As consultas, injetáveis para o teste; o padrão é o cliente do motor. */
 export type GeneratorQueries = {
   getRun: typeof getRun;
   getContentRuns: typeof getContentRuns;
   getSiteCost: typeof getSiteCost;
+  getArticleCost: typeof getArticleCost;
+  getSiteGenerations: typeof getSiteGenerations;
 };
 
-const defaultQueries: GeneratorQueries = { getRun, getContentRuns, getSiteCost };
+const defaultQueries: GeneratorQueries = {
+  getRun,
+  getContentRuns,
+  getSiteCost,
+  getArticleCost,
+  getSiteGenerations,
+};
 
 export const USAGE = [
   'uso: node src/bin/generator-runs.ts <consulta>',
   '  run <id>                          uma execução',
   '  content <siteId> <contentId>      as execuções de um conteúdo',
   '  cost <siteId> <AAAA-MM-DD> <AAAA-MM-DD>   o total de um site no período (datas inclusivas, UTC)',
+  '  article-cost <siteId> <contentId> o custo de um artigo por produção e por etapa',
+  '  generations <siteId> <AAAA-MM-DD> <AAAA-MM-DD>   as gerações de um site no período, com os totais',
 ].join('\n');
 
 export type Query =
   | { kind: 'run'; runId: string }
   | { kind: 'content'; siteId: string; contentId: number }
-  | { kind: 'cost'; siteId: string; from: string; to: string };
+  | { kind: 'cost'; siteId: string; from: string; to: string }
+  | { kind: 'article-cost'; siteId: string; contentId: number }
+  | { kind: 'generations'; siteId: string; from: string; to: string };
 
 const SiteIdSchema = RunSourceSchema.shape.siteId;
 const ContentIdSchema = z
@@ -55,13 +74,13 @@ export function parseQuery(args: readonly string[]): Query | null {
     const runId = RunIdSchema.safeParse(rest[0]);
     return runId.success ? { kind, runId: runId.data } : null;
   }
-  if (kind === 'content' && rest.length === 2) {
+  if ((kind === 'content' || kind === 'article-cost') && rest.length === 2) {
     const siteId = SiteIdSchema.safeParse(rest[0]);
     const contentId = ContentIdSchema.safeParse(rest[1]);
     if (!siteId.success || !contentId.success) return null;
     return { kind, siteId: siteId.data, contentId: contentId.data };
   }
-  if (kind === 'cost' && rest.length === 3) {
+  if ((kind === 'cost' || kind === 'generations') && rest.length === 3) {
     const siteId = SiteIdSchema.safeParse(rest[0]);
     const from = DateSchema.safeParse(rest[1]);
     const to = DateSchema.safeParse(rest[2]);
@@ -133,6 +152,75 @@ export function formatSiteCost(value: SiteCost): string[] {
   return [`site ${value.siteId}, de ${value.from} a ${value.to}`, ...formatTotals(value)];
 }
 
+const PRODUCTION_STATUS_LABELS: Record<ProductionStatus, string> = {
+  queued: 'na fila',
+  running: 'em andamento',
+  completed: 'concluída',
+  stopped: 'interrompida',
+};
+
+/** Totais numa linha só, para etapa, grupo e linha da lista. */
+function formatTotalsInline(totals: {
+  knownCostUsd: number;
+  runCount: number;
+  unknownCostRunCount: number;
+}): string {
+  return `total conhecido ${formatCost(totals.knownCostUsd)}, ${String(totals.runCount)} execuções, ${String(totals.unknownCostRunCount)} com custo desconhecido`;
+}
+
+function formatProduction(production: ArticleProductionCost): string[] {
+  const extra = production.extraInstructions;
+  return [
+    `produção ${production.productionId} (${PRODUCTION_STATUS_LABELS[production.status]}), pedida em ${production.requestedAt}`,
+    `  instruções extras: ${extra === undefined ? 'não' : `${String(extra.length)} caracteres`}`,
+    ...formatTotals(production),
+    ...production.stages.map(
+      (stage) =>
+        `  etapa ${stage.stageId}: ${String(stage.attempts)} tentativas; ${formatTotalsInline(stage)}`,
+    ),
+  ];
+}
+
+export function formatArticleCost(value: ArticleCost): string[] {
+  return [
+    `custo do conteúdo ${String(value.contentId)} do site ${value.siteId}`,
+    ...formatTotals(value),
+    ...(value.productions.length === 0
+      ? ['  nenhuma produção registrada no motor para este conteúdo']
+      : value.productions.flatMap(formatProduction)),
+  ];
+}
+
+function formatGeneration(line: SiteGeneration): string {
+  if (line.kind === 'recipe_run') {
+    const outcome =
+      line.outcome.status === 'succeeded' ? 'sucesso' : `falha: ${line.outcome.reason}`;
+    return `  geração assistida ${line.runId}, receita ${line.recipe.id} v${String(line.recipe.version)}, início ${line.startedAt}, ${outcome}; custo: ${formatCost(line.costUsd)}`;
+  }
+  const status =
+    line.status === 'stopped'
+      ? `${PRODUCTION_STATUS_LABELS.stopped}: ${line.stopReason}`
+      : PRODUCTION_STATUS_LABELS[line.status];
+  const content = line.contentId === null ? 'sem conteúdo' : `conteúdo ${String(line.contentId)}`;
+  return `  produção ${line.productionId}, pipeline ${line.pipelineId}, início ${line.startedAt}, ${status}, ${content}; ${formatTotalsInline(line)}`;
+}
+
+export function formatSiteGenerations(value: SiteGenerations): string[] {
+  return [
+    `gerações do site ${value.siteId}, de ${value.from} a ${value.to}`,
+    ...formatTotals(value),
+    'por grupo:',
+    ...value.groups.map(
+      ({ group, ...totals }) =>
+        `  ${group.kind === 'recipe' ? `receita ${group.recipeId}` : 'produção de artigo'}: ${formatTotalsInline(totals)}`,
+    ),
+    'gerações:',
+    ...(value.generations.length === 0
+      ? ['  nenhuma no período']
+      : value.generations.map(formatGeneration)),
+  ];
+}
+
 export type GeneratorRunsOutcome = { ok: true; lines: string[] } | { ok: false; message: string };
 
 /** Motor fora do ar é aviso próprio; as outras falhas repassam a mensagem tipada do cliente. */
@@ -176,6 +264,18 @@ export async function runGeneratorRuns(
       const { siteId, from, to } = query;
       return toOutcome(await queries.getSiteCost(options, siteId, { from, to }), formatSiteCost);
     }
+    case 'article-cost':
+      return toOutcome(
+        await queries.getArticleCost(options, query.siteId, query.contentId),
+        formatArticleCost,
+      );
+    case 'generations': {
+      const { siteId, from, to } = query;
+      return toOutcome(
+        await queries.getSiteGenerations(options, siteId, { from, to }),
+        formatSiteGenerations,
+      );
+    }
   }
 }
 
@@ -189,13 +289,16 @@ function toOutcome<T>(
 }
 
 // Comando de diagnóstico (workspace#185), rodado no container do Backoffice: pede ao motor uma
-// execução, as execuções de um conteúdo ou o total de um site num período, e imprime os valores.
+// execução, as execuções de um conteúdo, o total de um site num período, o custo de um artigo por
+// etapa ou as gerações de um site num período, e imprime os valores.
 // Sai com 1, sem imprimir valor nenhum, se a consulta é inválida, o motor não respondeu, recusou
 // a credencial ou respondeu fora do contrato.
 //
 //   node src/bin/generator-runs.ts run 42
 //   node src/bin/generator-runs.ts content <siteId> 7
 //   node src/bin/generator-runs.ts cost <siteId> 2026-11-01 2026-11-30
+//   node src/bin/generator-runs.ts article-cost <siteId> 7
+//   node src/bin/generator-runs.ts generations <siteId> 2026-11-01 2026-11-30
 if (import.meta.main) {
   await runProcess('backoffice-generator-runs', async () => {
     const outcome = await runGeneratorRuns(process.argv.slice(2), getEnv());

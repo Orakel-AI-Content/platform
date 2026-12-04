@@ -95,6 +95,11 @@ describe('matchQueryRoute', () => {
       siteId: 'meu site',
       contentId: '3',
     });
+    expect(matchQueryRoute('/v1/sites/meu%20site/contents/3/cost')).toEqual({
+      kind: 'article-cost',
+      siteId: 'meu site',
+      contentId: '3',
+    });
     expect(matchQueryRoute('/v1/sites/exemplo/cost')).toEqual({
       kind: 'site-cost',
       siteId: 'exemplo',
@@ -109,6 +114,8 @@ describe('matchQueryRoute', () => {
     expect(matchQueryRoute('/v1/run-recipe')).toBeNull();
     expect(matchQueryRoute('/v1/runs/')).toEqual({ kind: 'run', id: '' });
     expect(matchQueryRoute('/v2/runs/1')).toBeNull();
+    expect(matchQueryRoute('/v1/sites/exemplo/contents/3/costs')).toBeNull();
+    expect(matchQueryRoute('/v1/sites/exemplo/contents/3/cost/1')).toBeNull();
     expect(matchQueryRoute('/v1/sites/exemplo/generations/1')).toBeNull();
     expect(matchQueryRoute('/v1/sites/%E0%A4%A/cost')).toBe('bad_request');
   });

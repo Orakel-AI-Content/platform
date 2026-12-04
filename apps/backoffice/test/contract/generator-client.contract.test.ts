@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 import {
+  ArticleCostSchema,
   ContentRunsSchema,
   ErrorResponseSchema,
   ProduceArticleRequestSchema,
@@ -9,25 +10,33 @@ import {
   ProductionProgressSchema,
   RunSchema,
   SiteCostSchema,
+  SiteGenerationsSchema,
   TestCallRequestSchema,
   TestCallResponseSchema,
+  type ArticleCost,
   type ContentRuns,
   type ErrorResponse,
   type ProduceArticleRequest,
   type ProductionProgress,
   type Run,
   type SiteCost,
+  type SiteGenerations,
   type TestCallResponse,
 } from '@orakel/generator-contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  ARTICLE_COST_SEGMENT,
   PRODUCTIONS_PATH,
+  SITES_PATH,
+  SITE_GENERATIONS_SEGMENT,
   TEST_CALL_PATH,
+  getArticleCost,
   getContentRuns,
   getProductionProgress,
   getRun,
   getSiteCost,
+  getSiteGenerations,
   produceArticle,
   testCall,
 } from '../../src/domain/generator/client.ts';
@@ -81,6 +90,78 @@ const stopped: ProductionProgress = {
   stoppedAtStage: 'intro',
 };
 
+/** Artigo produzido em duas etapas, a segunda com uma execução de custo desconhecido. */
+const articleCost: ArticleCost = {
+  siteId: 'jardim',
+  contentId: 7,
+  productions: [
+    {
+      productionId: '9',
+      status: 'completed',
+      requestedAt: '2026-11-30T12:00:00.000Z',
+      extraInstructions: 'Tom acolhedor.',
+      stages: [
+        { stageId: 'brief', attempts: 1, knownCostUsd: 0.004, runCount: 1, unknownCostRunCount: 0 },
+        { stageId: 'intro', attempts: 2, knownCostUsd: 0.006, runCount: 2, unknownCostRunCount: 1 },
+      ],
+      knownCostUsd: 0.01,
+      runCount: 3,
+      unknownCostRunCount: 1,
+    },
+  ],
+  knownCostUsd: 0.01,
+  runCount: 3,
+  unknownCostRunCount: 1,
+};
+
+/** Uma produção interrompida pelo teto e uma geração assistida, com os totais por grupo. */
+function siteGenerations(from: string, to: string): SiteGenerations {
+  return {
+    siteId: 'jardim',
+    from,
+    to,
+    generations: [
+      {
+        kind: 'article_production',
+        status: 'stopped',
+        stopReason: 'cost_ceiling',
+        productionId: '9',
+        pipelineId: 'example',
+        contentId: null,
+        startedAt: '2026-11-30T12:00:00.000Z',
+        knownCostUsd: 0.01,
+        runCount: 3,
+        unknownCostRunCount: 1,
+      },
+      {
+        kind: 'recipe_run',
+        runId: '43',
+        recipe: { id: 'example', version: 1 },
+        outcome: { status: 'succeeded' },
+        costUsd: 0.002,
+        startedAt: '2026-11-30T13:00:00.000Z',
+      },
+    ],
+    groups: [
+      {
+        group: { kind: 'article_production' },
+        knownCostUsd: 0.01,
+        runCount: 3,
+        unknownCostRunCount: 1,
+      },
+      {
+        group: { kind: 'recipe', recipeId: 'example' },
+        knownCostUsd: 0.002,
+        runCount: 1,
+        unknownCostRunCount: 0,
+      },
+    ],
+    knownCostUsd: 0.012,
+    runCount: 4,
+    unknownCostRunCount: 1,
+  };
+}
+
 /** As consultas do motor (routes/runs.ts e routes/productions.ts), validadas pelo contrato. */
 function handleQuery(url: URL, res: ServerResponse): boolean {
   const { pathname, searchParams } = url;
@@ -108,6 +189,11 @@ function handleQuery(url: URL, res: ServerResponse): boolean {
       unknownCostRunCount: 1,
     };
     send(res, 200, SiteCostSchema.parse(body));
+  } else if (pathname === `${SITES_PATH}/jardim/contents/7/${ARTICLE_COST_SEGMENT}`) {
+    send(res, 200, ArticleCostSchema.parse(articleCost));
+  } else if (pathname === `${SITES_PATH}/jardim/${SITE_GENERATIONS_SEGMENT}`) {
+    const body = siteGenerations(searchParams.get('from') ?? '', searchParams.get('to') ?? '');
+    send(res, 200, SiteGenerationsSchema.parse(body));
   } else if (pathname === `${PRODUCTIONS_PATH}/9`) {
     send(res, 200, ProductionProgressSchema.parse(stopped));
   } else if (pathname.startsWith(`${PRODUCTIONS_PATH}/`)) {
@@ -315,6 +401,59 @@ describe('cliente do motor contra servidor no contrato', () => {
         ok: false,
         error: { kind: 'unreachable' },
       });
+    });
+  });
+
+  describe('custo do artigo e gerações do site', () => {
+    const period = { from: '2026-11-01', to: '2026-11-30' };
+
+    it('custo de um artigo por produção e por etapa, com as tentativas', async () => {
+      mode = 'ok';
+      expect(await getArticleCost({ baseUrl, token: TOKEN }, 'jardim', 7)).toEqual({
+        ok: true,
+        value: articleCost,
+      });
+    });
+
+    it('gerações de um site no período, com os totais por grupo', async () => {
+      mode = 'ok';
+      expect(await getSiteGenerations({ baseUrl, token: TOKEN }, 'jardim', period)).toEqual({
+        ok: true,
+        value: siteGenerations(period.from, period.to),
+      });
+    });
+
+    it('credencial errada vira unauthorized nas duas consultas, sem o valor', async () => {
+      mode = 'ok';
+      const wrong = 'x'.repeat(32);
+      for (const result of [
+        await getArticleCost({ baseUrl, token: wrong }, 'jardim', 7),
+        await getSiteGenerations({ baseUrl, token: wrong }, 'jardim', period),
+      ]) {
+        expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+        expect(JSON.stringify(result)).not.toContain(wrong);
+      }
+    });
+
+    it('resposta fora do contrato vira contract nas duas consultas', async () => {
+      mode = 'off-contract';
+      for (const result of [
+        await getArticleCost({ baseUrl, token: TOKEN }, 'jardim', 7),
+        await getSiteGenerations({ baseUrl, token: TOKEN }, 'jardim', period),
+      ]) {
+        expect(result).toMatchObject({ ok: false, error: { kind: 'contract' } });
+      }
+    });
+
+    it('motor que não responde vira unreachable dentro do prazo', async () => {
+      mode = 'slow';
+      const options = { baseUrl, token: TOKEN, timeoutMs: 300 };
+      for (const result of [
+        await getArticleCost(options, 'jardim', 7),
+        await getSiteGenerations(options, 'jardim', period),
+      ]) {
+        expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+      }
     });
   });
 
