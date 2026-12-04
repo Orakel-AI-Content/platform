@@ -89,6 +89,18 @@ describe('perfil do site', () => {
     expect(ProfileSchema.safeParse(profile).success).toBe(true);
   });
 
+  it('campo ausente (o formulário manda o vazio assim) grava texto vazio', async () => {
+    await save('exemplo-a', { editorialStyle: 'Tom leve.', seo: 'Palavras.' });
+
+    const partial = { seo: 'Outras.' } as unknown as SiteProfileInput;
+    expect(
+      await db.transaction((tx) => saveSiteProfile(tx, editor, 'exemplo-a', partial)),
+    ).toMatchObject({ ok: true });
+
+    const read = await getSiteProfile(db, editor, 'exemplo-a');
+    expect(read).toMatchObject({ ok: true, value: { editorialStyle: '', seo: 'Outras.' } });
+  });
+
   it('cada site tem o seu perfil; site sem perfil lê undefined e vai ao motor vazio', async () => {
     await save('exemplo-a', { seo: 'A' });
     expect(await getSiteProfile(db, editor, 'exemplo-b')).toEqual({ ok: true, value: undefined });

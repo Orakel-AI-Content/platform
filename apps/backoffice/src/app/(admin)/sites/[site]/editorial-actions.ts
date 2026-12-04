@@ -12,10 +12,12 @@ import { createAuthor, updateAuthor } from '@/domain/content/authors.ts';
 import { createMenu, updateMenu } from '@/domain/content/menus.ts';
 import { createTaxonomy, updateTaxonomy } from '@/domain/content/taxonomies.ts';
 import { createEditorialContext } from '@/domain/generation/editorial-contexts.ts';
+import { saveSiteProfile, type SiteProfileInput } from '@/domain/generation/site-profile.ts';
 import { updateInstitutionalTexts, type InstitutionalTexts } from '@/domain/sites/sites.ts';
 
-// Ações das telas de autores, taxonomias, menus, textos institucionais e contextos editoriais: validação,
-// permissão (content.write) e unicidade ficam no domínio; aqui só a tradução do Result.
+// Ações das telas de autores, taxonomias, menus, textos institucionais, contextos editoriais e
+// perfil do site: validação, permissão (content.write) e unicidade ficam no domínio; aqui só a
+// tradução do Result.
 // O valor chega do formulário sem tipo garantido; o domínio valida pelo schema.
 
 type Path = (string | number)[];
@@ -104,6 +106,15 @@ export async function updateInstitutionalTextsAction(siteId: string, value: unkn
     listPath(siteId, 'institucionais'),
     'Textos salvos.',
     ['institutionalTexts'],
+  );
+}
+
+/** Grava o perfil inteiro do site; os tetos de tamanho e a permissão ficam no domínio. */
+export async function saveSiteProfileAction(siteId: string, value: unknown) {
+  return run(
+    (tx, actor) => saveSiteProfile(tx, actor, siteId, (value ?? {}) as SiteProfileInput),
+    listPath(siteId, 'perfil'),
+    'Perfil salvo.',
   );
 }
 
