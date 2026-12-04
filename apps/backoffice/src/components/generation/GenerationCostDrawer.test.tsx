@@ -57,7 +57,7 @@ const run: Run = {
   recipe: { id: 'site-profile', version: 3 },
   inputs: {
     mode: 'generate',
-    profile: { audience: 'segredo do perfil' },
+    profile: { theme_audience: 'segredo do perfil' },
     extraInstructions: 'Tom leve.',
   },
   model: 'claude-sonnet-5-5',
