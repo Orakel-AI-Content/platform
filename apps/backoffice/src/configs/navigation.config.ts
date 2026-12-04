@@ -109,6 +109,8 @@ const navigationConfig: NavigationTree[] = [
     ]),
   ]),
   siteGroup('site.group.generation', 'Geração', [
+    // Perfil do site que a geração usa (workspace#165): só para quem edita, a tela é um formulário.
+    siteArea('site.profile', 'perfil', 'Perfil do site', 'siteProfile', ['content.write']),
     // Versões do contexto editorial da geração (RN-GEN-05): ler é site.read; criar, content.write.
     siteArea(
       'site.editorialContexts',
