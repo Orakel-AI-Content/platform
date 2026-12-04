@@ -12,11 +12,15 @@ import { createAuthor, updateAuthor } from '@/domain/content/authors.ts';
 import { createMenu, updateMenu } from '@/domain/content/menus.ts';
 import { createTaxonomy, updateTaxonomy } from '@/domain/content/taxonomies.ts';
 import { createEditorialContext } from '@/domain/generation/editorial-contexts.ts';
+import {
+  saveExtraInstructions,
+  type ExtraInstructionKind,
+} from '@/domain/generation/extra-instructions.ts';
 import { saveSiteProfile, type SiteProfileInput } from '@/domain/generation/site-profile.ts';
 import { updateInstitutionalTexts, type InstitutionalTexts } from '@/domain/sites/sites.ts';
 
-// Ações das telas de autores, taxonomias, menus, textos institucionais, contextos editoriais e
-// perfil do site: validação, permissão (content.write) e unicidade ficam no domínio; aqui só a
+// Ações das telas de autores, taxonomias, menus, textos institucionais, contextos editoriais,
+// perfil do site e instruções extras: validação, permissão (content.write) e unicidade ficam no domínio; aqui só a
 // tradução do Result.
 // O valor chega do formulário sem tipo garantido; o domínio valida pelo schema.
 
@@ -115,6 +119,21 @@ export async function saveSiteProfileAction(siteId: string, value: unknown) {
     (tx, actor) => saveSiteProfile(tx, actor, siteId, (value ?? {}) as SiteProfileInput),
     listPath(siteId, 'perfil'),
     'Perfil salvo.',
+  );
+}
+
+/** Grava as instruções extras dos cinco tipos, tudo ou nada; teto e permissão no domínio. */
+export async function saveExtraInstructionsAction(siteId: string, value: unknown) {
+  return run(
+    (tx, actor) =>
+      saveExtraInstructions(
+        tx,
+        actor,
+        siteId,
+        (value ?? {}) as Partial<Record<ExtraInstructionKind, unknown>>,
+      ),
+    listPath(siteId, 'instrucoes'),
+    'Instruções salvas.',
   );
 }
 

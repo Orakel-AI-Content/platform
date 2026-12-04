@@ -5,6 +5,7 @@ import {
   createEditorialContextAction,
   createMenuAction,
   createTaxonomyAction,
+  saveExtraInstructionsAction,
   saveSiteProfileAction,
   updateAuthorAction,
   updateInstitutionalTextsAction,
@@ -40,6 +41,9 @@ vi.mock('@/domain/generation/editorial-contexts.ts', () => ({
   createEditorialContext: mocks.write,
 }));
 vi.mock('@/domain/generation/site-profile.ts', () => ({ saveSiteProfile: mocks.write }));
+vi.mock('@/domain/generation/extra-instructions.ts', () => ({
+  saveExtraInstructions: mocks.write,
+}));
 
 const editor = { email: 'editor@orakel.local', roles: ['editor'] };
 
@@ -65,6 +69,11 @@ const actions = [
     '/sites/exemplo-a/contextos',
   ],
   ['perfil do site', () => saveSiteProfileAction('exemplo-a', {}), '/sites/exemplo-a/perfil'],
+  [
+    'instruções extras',
+    () => saveExtraInstructionsAction('exemplo-a', {}),
+    '/sites/exemplo-a/instrucoes',
+  ],
 ] as const;
 
 beforeEach(() => {
@@ -131,6 +140,19 @@ describe('ações das entidades editoriais', () => {
     await saveSiteProfileAction('exemplo-a', { seo: 'palavras' });
 
     expect(mocks.write.mock.calls[0]?.[3]).toEqual({ seo: 'palavras' });
+  });
+
+  it('instruções extras: os cinco vão ao domínio; o teto volta no campo do tipo', async () => {
+    mocks.write.mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'extra_instruction.too_long', message: 'Use até 4000', path: ['seo'] }],
+    });
+
+    const value = { article: 'Frases curtas.', seo: 'x' };
+    expect(await saveExtraInstructionsAction('exemplo-a', value)).toMatchObject({
+      issues: [{ path: ['seo'], message: 'Use até 4000' }],
+    });
+    expect(mocks.write.mock.calls[0]?.[3]).toEqual(value);
   });
 
   it('slug repetido volta no campo slug', async () => {

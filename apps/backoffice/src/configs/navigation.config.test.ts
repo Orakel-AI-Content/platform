@@ -26,7 +26,10 @@ const groups = ({ configure = false, write = false } = {}) => [
   ['Site', ['Visão geral', ...(configure ? ['Configuração do site'] : []), 'Mudanças pendentes']],
   ['Conteúdo', ['Conteúdos', 'Revisão', 'Mídia']],
   ['Estrutura', ['Autores', 'Taxonomias', 'Menus', ...(write ? ['Textos institucionais'] : [])]],
-  ['Geração', [...(write ? ['Perfil do site'] : []), 'Contextos editoriais', 'Geração']],
+  [
+    'Geração',
+    [...(write ? ['Perfil do site', 'Instruções extras'] : []), 'Contextos editoriais', 'Geração'],
+  ],
   ['Análise', ['Audiência']],
 ];
 
@@ -112,6 +115,7 @@ describe('navigationPath', () => {
       '/sites/exemplo-a/menus',
       '/sites/exemplo-a/institucionais',
       '/sites/exemplo-a/perfil',
+      '/sites/exemplo-a/instrucoes',
       '/sites/exemplo-a/contextos',
       '/sites/exemplo-a/geracao',
       '/sites/exemplo-a/audiencia',
@@ -130,6 +134,7 @@ describe('activeNavigationKey', () => {
     ['/sites/x/autores/3', 'site.authors'],
     ['/sites/x/conteudos/12/editar', 'site.contents'],
     ['/sites/x/perfil', 'site.profile'],
+    ['/sites/x/instrucoes', 'site.extraInstructions'],
     ['/sites/x/contextos', 'site.editorialContexts'],
     ['/sites/x/contextos/nova', 'site.editorialContexts'],
     ['/sites/x/geracao', 'site.generation'],
