@@ -821,7 +821,9 @@ domínio e não mudam com os rótulos.
   formato da receita, e `onAccept`. Dentro: "Gerar proposta", a espera numa região
   `role="status"`, a proposta com a receita e a versão, o comentário com "Pedir ajuste" e, no
   rodapé, "Descartar" e "Aceitar". Seção do perfil ausente vira aviso com o nome de cada seção
-  (`PROFILE_SECTION_LABEL`); qualquer outra falha vai para o `ActionAlert`, com "Tentar de
+  (`PROFILE_SECTION_LABEL`); com `profileHref` (o endereço `/sites/<site>/perfil`, passado pela
+  tela de um site), cada nome é um link sublinhado para a âncora `#secao-<id>` da seção no
+  perfil, e sem ele (tela que não pertence a site) fica só o nome; qualquer outra falha vai para o `ActionAlert`, com "Tentar de
   novo". O painel não grava: proposta e resumo dos ajustes vivem só enquanto ele está aberto, o
   resumo de cada resposta volta no ajuste seguinte, e a tela salva o texto aceito pelo próprio
   formulário.
