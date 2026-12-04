@@ -7,6 +7,7 @@ import { formatDateTime } from '@/components/shared/siteLabels.ts';
 import { useListTable } from '@/components/shared/useListTable';
 import type { ListConfig } from '@/components/shared/useListState.ts';
 import { StateTag } from '@/components/sites/SiteStatus';
+import type { GenerationCost } from '@/domain/generation/generation-kinds.ts';
 
 import { UNKNOWN_COST, formatUsd, generationState, lineCost } from './generationCost.ts';
 
@@ -14,7 +15,7 @@ import { UNKNOWN_COST, formatUsd, generationState, lineCost } from './generation
 const LIST: ListConfig = { filters: [], sortable: [], pageSizes: [10, 25, 50, 100] };
 
 /** Linha da tabela: a geração do motor e o tipo de conteúdo já traduzido pelo Backoffice. */
-export type GenerationCostRow = { generation: SiteGeneration; kind: string };
+export type GenerationCostRow = GenerationCost['rows'][number];
 
 function CostCell({ generation }: { generation: SiteGeneration }) {
   const { knownUsd, unknownRuns } = lineCost(generation);

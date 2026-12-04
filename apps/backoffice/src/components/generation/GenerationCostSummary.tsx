@@ -2,11 +2,9 @@
 // `AnalyticDashboard` do Ecme já portados em `AudienceMetrics` (#548): o valor é um `<p>` com
 // a classe `.h3`, não título. Sem estado: serve ao Server Component da página.
 import Card from '@/components/ui/Card';
-import type { KindTotal } from '@/domain/generation/generation-kinds.ts';
+import type { GenerationCost } from '@/domain/generation/generation-kinds.ts';
 
 import { formatUsd, unknownRunsText } from './generationCost.ts';
-
-export type CostTotals = { knownCostUsd: number; runCount: number; unknownCostRunCount: number };
 
 function UnknownNote({ count }: { count: number }) {
   if (count === 0) return null;
@@ -18,8 +16,8 @@ export function GenerationCostSummary({
   kinds,
   month,
 }: {
-  total: CostTotals;
-  kinds: KindTotal[];
+  total: GenerationCost['total'];
+  kinds: GenerationCost['kinds'];
   /** Mês por extenso ("dezembro de 2026"). */
   month: string;
 }) {

@@ -7,7 +7,11 @@ import {
   type SiteGeneration,
 } from '@orakel/generator-contract';
 
-import type { CostPeriod } from '../generator/client.ts';
+import {
+  getSiteGenerations,
+  type CostPeriod,
+  type GeneratorClientOptions,
+} from '../generator/client.ts';
 
 // Tipo de conteúdo das gerações do site e mês da tela "Custo da geração" (workspace#167, R3).
 // O motor só conhece a receita de cada execução e se ela é produção de artigo; o tipo é do
@@ -110,4 +114,33 @@ export function recentCostMonths(now: Date, selected: CostMonth, count = 12): Co
   }
   if (!months.includes(selected)) months.push(selected);
   return months.sort().reverse();
+}
+
+/** O que a tela mostra do mês: total, totais por tipo e as linhas com o tipo de cada uma. */
+export type GenerationCost = {
+  total: { knownCostUsd: number; runCount: number; unknownCostRunCount: number };
+  kinds: KindTotal[];
+  rows: { generation: SiteGeneration; kind: string }[];
+};
+
+/**
+ * Gerações do site no mês, lidas do motor e traduzidas em tipos. Sem motor configurado
+ * (`options` nulo) ou com qualquer falha dele, `null`: a tela avisa que o custo está
+ * indisponível, sem derrubar o resto. Total, totais e linhas saem da mesma resposta, que o
+ * contrato já confere (o total bate com as linhas).
+ */
+export async function readGenerationCost(
+  options: GeneratorClientOptions | null,
+  siteId: string,
+  month: CostMonth,
+): Promise<GenerationCost | null> {
+  if (options === null) return null;
+  const result = await getSiteGenerations(options, siteId, monthPeriod(month));
+  if (!result.ok) return null;
+  const { knownCostUsd, runCount, unknownCostRunCount, groups, generations } = result.value;
+  return {
+    total: { knownCostUsd, runCount, unknownCostRunCount },
+    kinds: totalsByKind(groups),
+    rows: generations.map((generation) => ({ generation, kind: generationKind(generation) })),
+  };
 }
