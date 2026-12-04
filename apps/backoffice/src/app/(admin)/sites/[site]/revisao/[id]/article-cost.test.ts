@@ -5,7 +5,12 @@ import { readArticleCost } from './article-cost.ts';
 // Leitura do custo do artigo (#1125): motor não configurado ou com falha é `unavailable`, sem
 // produção é `none`, e o custo vem como o motor o devolve.
 
-const mocks = vi.hoisted(() => ({ env: {}, getArticleCost: vi.fn() }));
+type GeneratorEnv = { GENERATOR_SERVICE_URL?: string; GENERATOR_SERVICE_TOKEN?: string };
+
+const mocks = vi.hoisted(() => {
+  const env: GeneratorEnv = {};
+  return { env, getArticleCost: vi.fn() };
+});
 
 vi.mock('@/env.ts', () => ({ getEnv: () => mocks.env }));
 vi.mock('@/domain/generator/client.ts', () => ({ getArticleCost: mocks.getArticleCost }));
