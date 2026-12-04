@@ -13,6 +13,7 @@ import {
   REFERENCES_RULE,
   REFERENCE_CLOSE,
   REFERENCE_OPEN,
+  REQUEST_LABEL,
   STRUCTURAL_RULES,
   SUMMARY_LABEL,
   buildAdjustPrompt,
@@ -186,6 +187,64 @@ describe('material de consulta', () => {
     expect(system).not.toContain(page);
     expect(materialItems(prompt)).toContain(page);
     expect(prompt.indexOf(COMMENT_LABEL)).toBeGreaterThan(prompt.lastIndexOf(REFERENCE_CLOSE));
+  });
+});
+
+describe('pedido livre', () => {
+  const asked = 'PEDIDO-DA-PESSOA';
+
+  it('entra só no prompt, num bloco rotulado próprio', () => {
+    const { system, prompt } = buildRecipePrompt(
+      recipe,
+      profile,
+      undefined,
+      undefined,
+      `  ${asked}  `,
+    );
+    expect(prompt).toContain(`# ${REQUEST_LABEL}\n${asked}`);
+    expect(system).not.toContain(asked);
+    expect(system).not.toContain(REQUEST_LABEL);
+  });
+
+  it('fica depois do perfil e antes do material de consulta e da instrução extra', () => {
+    const { prompt } = buildRecipePrompt(recipe, profile, 'EXTRA', ['PAGINA'], asked);
+    expect(prompt.indexOf(REQUEST_LABEL)).toBeGreaterThan(prompt.indexOf('TEXTO-FATOS'));
+    expect(prompt.indexOf(REFERENCES_LABEL)).toBeGreaterThan(prompt.indexOf(asked));
+    expect(prompt.indexOf(EXTRA_INSTRUCTIONS_LABEL)).toBeGreaterThan(prompt.indexOf(asked));
+  });
+
+  it('sem pedido, ou só com espaços, o pedido ao LLM é o mesmo de antes', () => {
+    const before = [
+      '# Perfil do site',
+      `## ${SECTION_LABELS.theme_audience}\nTEXTO-TEMA`,
+      `## ${SECTION_LABELS.fact_sheet}\nTEXTO-FATOS`,
+      `# ${EXTRA_INSTRUCTIONS_LABEL}\n${PRECEDENCE_NOTE}\n\nEXTRA`,
+    ].join('\n\n');
+    for (const request of [undefined, '', '   ']) {
+      const result = buildRecipePrompt(recipe, profile, 'EXTRA', undefined, request);
+      expect(result.prompt).toBe(before);
+      expect(result).toEqual(buildRecipePrompt(recipe, profile, 'EXTRA'));
+      expect(result.prompt).not.toContain(REQUEST_LABEL);
+    }
+  });
+
+  it('receita sem seção exigida: o perfil não vai ao modelo, nem o cabeçalho dele', () => {
+    const noSections: Recipe = { ...recipe, requiredSections: [] };
+    const { prompt } = buildRecipePrompt(noSections, profile, undefined, undefined, asked);
+    expect(prompt).toBe(`# ${REQUEST_LABEL}\n${asked}`);
+  });
+
+  it('vale também no ajuste, antes da proposta atual', () => {
+    const { system, prompt } = buildAdjustPrompt(recipe, {
+      profile,
+      request: asked,
+      currentOutput: { text: 'PROPOSTA' },
+      comment: 'Mais curto.',
+      summary: '',
+    });
+    expect(system).not.toContain(asked);
+    expect(prompt).toContain(`# ${REQUEST_LABEL}\n${asked}`);
+    expect(prompt.indexOf(CURRENT_OUTPUT_LABEL)).toBeGreaterThan(prompt.indexOf(asked));
   });
 });
 
