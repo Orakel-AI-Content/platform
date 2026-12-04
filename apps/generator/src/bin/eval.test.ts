@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { EXAMPLE_RECIPE_ID } from '@orakel/generator-contract';
+import { EXAMPLE_RECIPE_ID, REQUEST_MAX_LENGTH } from '@orakel/generator-contract';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -203,6 +203,34 @@ describe('runCases', () => {
     expect(prompts[0]).toContain(references[0]);
   });
 
+  it('leva o pedido livre do caso ao pedido e à entrada gravada, também no ajuste', async () => {
+    const { model, prompts } = scriptedModel([
+      JSON.stringify({ text: 'Um site de receitas.' }),
+      JSON.stringify({ output: { text: 'Um site de receitas, curto.' }, summary: 'Encurtado.' }),
+    ]);
+    const request = 'PEDIDO-DA-PESSOA';
+    const result = await runCases(
+      model,
+      exampleRecipe,
+      EvalCasesSchema.parse({
+        cases: [
+          {
+            name: 'pedido',
+            check: 'Usa o pedido.',
+            profile: PROFILE,
+            request,
+            adjustments: ['Encurte.'],
+          },
+        ],
+      }),
+    );
+
+    expect(result.cases[0]?.input).toEqual({ profile: PROFILE, request });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain(request);
+    expect(prompts[1]).toContain(request);
+  });
+
   it('encadeia a proposta e o resumo do passo anterior em cada ajuste', async () => {
     const { model, prompts } = scriptedModel(ANSWERS);
     await runCases(model, exampleRecipe, CASES);
@@ -284,6 +312,16 @@ describe('EvalCasesSchema', () => {
       expect(EvalCasesSchema.safeParse(JSON.parse(text)).success).toBe(true);
     },
   );
+
+  it('recusa pedido livre vazio ou acima do teto', () => {
+    const base = { name: 'a', check: 'x', profile: PROFILE };
+    expect(EvalCasesSchema.safeParse({ cases: [{ ...base, request: '  ' }] }).success).toBe(false);
+    expect(
+      EvalCasesSchema.safeParse({
+        cases: [{ ...base, request: 'x'.repeat(REQUEST_MAX_LENGTH + 1) }],
+      }).success,
+    ).toBe(false);
+  });
 
   it('recusa material de consulta vazio ou com item vazio', () => {
     const base = { name: 'a', check: 'x', profile: PROFILE };
