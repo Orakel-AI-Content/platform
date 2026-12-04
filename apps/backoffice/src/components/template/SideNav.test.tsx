@@ -127,6 +127,7 @@ describe('SideNav', () => {
       'Menus',
       'Textos institucionais',
       'Perfil do site',
+      'Instruções extras',
       'Contextos editoriais',
       'Geração',
       'Audiência',
