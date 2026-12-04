@@ -1,9 +1,10 @@
-// Consultas de execuções e de custo (workspace#185, R3): o Backoffice nunca lê as tabelas do
-// motor, pede a ele. Três rotas GET, atrás do Bearer como as demais:
+// Consultas de execuções e de custo (workspace#185, R3; workspace#167): o Backoffice nunca lê
+// as tabelas do motor, pede a ele. Rotas GET, atrás do Bearer como as demais:
 //
 //   GET /v1/runs/:id                                 RunSchema; id desconhecido: not_found
 //   GET /v1/sites/:siteId/contents/:contentId/runs   ContentRunsSchema, por ordem de início
 //   GET /v1/sites/:siteId/cost?from=&to=             SiteCostSchema; datas inclusivas, em UTC
+//   GET /v1/sites/:siteId/generations?from=&to=      SiteGenerationsSchema; mesmo período
 //
 // Caminho e período são validados antes de qualquer consulta. Os totais saem do SQL (o
 // `numeric` soma exato), nunca de uma soma em JS: custo nulo é desconhecido, fica fora da soma
@@ -16,10 +17,12 @@ import {
   RunSchema,
   RunSourceSchema,
   SiteCostSchema,
+  SiteGenerationsSchema,
   type ContentRuns,
   type ErrorCode,
   type Run,
   type SiteCost,
+  type SiteGenerations,
 } from '@orakel/generator-contract';
 import { and, asc, eq, gte, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -36,7 +39,8 @@ export type QueryResult<T> =
 export type QueryRoute =
   | { kind: 'run'; id: string }
   | { kind: 'content-runs'; siteId: string; contentId: string }
-  | { kind: 'site-cost'; siteId: string };
+  | { kind: 'site-cost'; siteId: string }
+  | { kind: 'site-generations'; siteId: string };
 
 /**
  * Reconhece o caminho de uma consulta, com os segmentos já decodificados; `null` quando não é
@@ -56,6 +60,9 @@ export function matchQueryRoute(pathname: string): QueryRoute | null | 'bad_requ
   if (resource === 'runs' && rest.length === 0) return { kind: 'run', id: first };
   if (resource !== 'sites') return null;
   if (rest.length === 1 && rest[0] === 'cost') return { kind: 'site-cost', siteId: first };
+  if (rest.length === 1 && rest[0] === 'generations') {
+    return { kind: 'site-generations', siteId: first };
+  }
   if (rest.length === 3 && rest[0] === 'contents' && rest[2] === 'runs') {
     return { kind: 'content-runs', siteId: first, contentId: rest[1] ?? '' };
   }
@@ -223,12 +230,183 @@ export async function getSiteCost(
   };
 }
 
+/** Uma linha da consulta de gerações, já com os totais do período e do grupo dela. */
+type GenerationRow = {
+  kind: 'article_production' | 'recipe_run';
+  id: string;
+  started_at: Date | string;
+  pipeline_id: string | null;
+  content_id: number | null;
+  status: string | null;
+  stop_reason: string | null;
+  recipe_id: string | null;
+  recipe_version: number | null;
+  outcome: string | null;
+  failure_reason: string | null;
+  cost_usd: string | null;
+  known_cost_usd: string;
+  run_count: number;
+  unknown_cost_run_count: number;
+  group_key: string;
+  group_known_cost_usd: string;
+  group_run_count: number;
+  group_unknown_cost_run_count: number;
+  total_known_cost_usd: string;
+  total_run_count: number;
+  total_unknown_cost_run_count: number;
+};
+
+// As linhas e os grupos saem como vêm do SQL e só o SiteGenerationsSchema os valida, como o
+// toRun faz com o RunSchema: estado, motivo e desfecho fora do contrato viram erro, não cast.
+function toGeneration(row: GenerationRow): unknown {
+  const startedAt = new Date(row.started_at).toISOString();
+  if (row.kind === 'article_production') {
+    return {
+      kind: row.kind,
+      status: row.status,
+      ...(row.status === 'stopped' ? { stopReason: row.stop_reason } : {}),
+      productionId: row.id,
+      pipelineId: row.pipeline_id,
+      contentId: row.content_id,
+      startedAt,
+      knownCostUsd: Number(row.known_cost_usd),
+      runCount: row.run_count,
+      unknownCostRunCount: row.unknown_cost_run_count,
+    };
+  }
+  return {
+    kind: row.kind,
+    runId: row.id,
+    recipe: { id: row.recipe_id, version: row.recipe_version },
+    outcome:
+      row.outcome === 'failed'
+        ? { status: 'failed', reason: row.failure_reason }
+        : { status: 'succeeded' },
+    costUsd: row.cost_usd === null ? null : Number(row.cost_usd),
+    startedAt,
+  };
+}
+
+function toGroupTotal(row: GenerationRow): unknown {
+  return {
+    group:
+      row.kind === 'article_production'
+        ? { kind: 'article_production' }
+        : { kind: 'recipe', recipeId: row.recipe_id },
+    knownCostUsd: Number(row.group_known_cost_usd),
+    runCount: row.group_run_count,
+    unknownCostRunCount: row.group_unknown_cost_run_count,
+  };
+}
+
+/**
+ * Gerações de um site num período: uma linha por produção de artigo (pela data do pedido), com
+ * a soma das execuções das etapas dela, e uma por execução sem etapa (geração assistida). Uma
+ * consulta só: a lista, os totais por grupo e o do período saem juntos (janelas), para nunca
+ * divergirem com uma execução gravada entre duas consultas. A produção conta todas as execuções
+ * das etapas, mesmo as que rodaram depois do período: o custo dela é um só.
+ */
+export async function getSiteGenerations(
+  db: Db,
+  rawSiteId: string,
+  params: URLSearchParams,
+): Promise<QueryResult<SiteGenerations>> {
+  const siteId = SiteIdSchema.safeParse(rawSiteId);
+  if (!siteId.success) return { ok: false, code: 'bad_request', message: 'Site fora do formato' };
+  const period = parsePeriod(params);
+  if (period === null) {
+    return {
+      ok: false,
+      code: 'bad_request',
+      message: 'Período inválido: use from e to em AAAA-MM-DD, com from até to',
+    };
+  }
+  const { start, end } = periodBounds(period);
+  const { rows } = await db.execute<GenerationRow>(sql`
+    with lines as (
+      select
+        'article_production' as kind,
+        p.id,
+        p.created_at as started_at,
+        p.pipeline as pipeline_id,
+        p.content_id,
+        p.state as status,
+        p.stop_reason,
+        null::text as recipe_id,
+        null::integer as recipe_version,
+        null::text as outcome,
+        null::text as failure_reason,
+        null::numeric as cost_usd,
+        coalesce(sum(e.cost_usd), 0) as known_cost_usd,
+        count(e.id)::integer as run_count,
+        (count(e.id) filter (where e.cost_usd is null))::integer as unknown_cost_run_count,
+        'article_production' as group_key
+      from generator.productions p
+      left join generator.production_steps s on s.production_id = p.id
+      left join generator.executions e on e.step_id = s.id and e.outcome <> 'running'
+      where p.site_id = ${siteId.data} and p.created_at >= ${start} and p.created_at < ${end}
+      group by p.id
+      union all
+      select
+        'recipe_run',
+        e.id,
+        e.started_at,
+        null,
+        null,
+        null,
+        null,
+        e.recipe_id,
+        e.recipe_version,
+        e.outcome,
+        e.failure_reason,
+        e.cost_usd,
+        coalesce(e.cost_usd, 0),
+        1,
+        (e.cost_usd is null)::integer,
+        'recipe:' || e.recipe_id
+      from generator.executions e
+      where e.site_id = ${siteId.data} and e.step_id is null and e.outcome <> 'running'
+        and e.started_at >= ${start} and e.started_at < ${end}
+    )
+    select
+      kind, id::text as id, started_at, pipeline_id, content_id, status, stop_reason, recipe_id,
+      recipe_version, outcome, failure_reason, cost_usd::text as cost_usd,
+      known_cost_usd::text as known_cost_usd, run_count, unknown_cost_run_count, group_key,
+      (sum(known_cost_usd) over (partition by group_key))::text as group_known_cost_usd,
+      (sum(run_count) over (partition by group_key))::integer as group_run_count,
+      (sum(unknown_cost_run_count) over (partition by group_key))::integer
+        as group_unknown_cost_run_count,
+      (sum(known_cost_usd) over ())::text as total_known_cost_usd,
+      (sum(run_count) over ())::integer as total_run_count,
+      (sum(unknown_cost_run_count) over ())::integer as total_unknown_cost_run_count
+    from lines
+    order by started_at desc, kind desc, id desc
+  `);
+  const groups = new Map<string, unknown>();
+  for (const row of rows) {
+    if (!groups.has(row.group_key)) groups.set(row.group_key, toGroupTotal(row));
+  }
+  const totals = rows[0];
+  return {
+    ok: true,
+    value: SiteGenerationsSchema.parse({
+      siteId: siteId.data,
+      ...period,
+      generations: rows.map(toGeneration),
+      groups: [...groups.values()],
+      knownCostUsd: Number(totals?.total_known_cost_usd ?? 0),
+      runCount: totals?.total_run_count ?? 0,
+      unknownCostRunCount: totals?.total_unknown_cost_run_count ?? 0,
+    }),
+  };
+}
+
 /** Responde a consulta já reconhecida por matchQueryRoute. */
 export function runQuery(
   db: Db,
   route: QueryRoute,
   params: URLSearchParams,
-): Promise<QueryResult<Run | ContentRuns | SiteCost>> {
+): Promise<QueryResult<Run | ContentRuns | SiteCost | SiteGenerations>> {
   switch (route.kind) {
     case 'run':
       return getRun(db, route.id);
@@ -236,5 +414,7 @@ export function runQuery(
       return getContentRuns(db, route.siteId, route.contentId);
     case 'site-cost':
       return getSiteCost(db, route.siteId, params);
+    case 'site-generations':
+      return getSiteGenerations(db, route.siteId, params);
   }
 }

@@ -7,13 +7,14 @@ import {
   RunRecipeResponseSchema,
   RunSchema,
   SiteCostSchema,
+  SiteGenerationsSchema,
 } from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
-import { executions } from '../../src/db/schema.ts';
+import { executions, productionSteps, productions } from '../../src/db/schema.ts';
 import { resolveModel, singleModel } from '../../src/llm/model.ts';
 import { createGeneratorServer } from '../../src/server.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
@@ -50,6 +51,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.delete(executions);
+  await db.delete(productionSteps);
+  await db.delete(productions);
 });
 
 const bodies: string[] = [];
@@ -227,6 +230,228 @@ describe('GET /v1/sites/:siteId/cost', () => {
 
   it('fim antes do início responde 400 bad_request', async () => {
     const { status, body } = await get('/v1/sites/site-a/cost?from=2026-12-31&to=2026-12-01');
+    expect(status).toBe(400);
+    expect(ErrorResponseSchema.parse(body).error.code).toBe('bad_request');
+  });
+});
+
+type ProductionInsert = typeof productions.$inferInsert;
+/** Produção do site-a, com uma etapa para cada lista de execuções de `stepRuns`. */
+async function insertProduction(
+  values: Partial<ProductionInsert>,
+  ...stepRuns: Partial<Insert>[][]
+): Promise<string> {
+  const [production] = await db
+    .insert(productions)
+    .values({
+      siteId: 'site-a',
+      pipeline: 'example',
+      request: { siteId: 'site-a', pipeline: 'example' },
+      state: 'running',
+      ...values,
+    })
+    .returning({ id: productions.id });
+  if (!production) throw new Error('produção não criada');
+  for (const [index, runs] of stepRuns.entries()) {
+    const [step] = await db
+      .insert(productionSteps)
+      .values({ productionId: production.id, step: `etapa-${String(index)}` })
+      .returning({ id: productionSteps.id });
+    if (!step) throw new Error('etapa não criada');
+    await insert(...runs.map((run) => ({ contentId: null, stepId: step.id, ...run })));
+  }
+  return String(production.id);
+}
+
+const DECEMBER = '/v1/sites/site-a/generations?from=2026-12-01&to=2026-12-31';
+async function generations() {
+  const { status, body } = await get(DECEMBER);
+  expect(status).toBe(200);
+  return SiteGenerationsSchema.parse(body);
+}
+
+describe('GET /v1/sites/:siteId/generations', () => {
+  it('lista produções e gerações assistidas, da mais recente à mais antiga, com o total', async () => {
+    const older = await insertProduction(
+      {
+        createdAt: new Date('2026-12-02T10:00:00Z'),
+        state: 'completed',
+        contentId: 7,
+        finishedAt: new Date('2026-12-02T11:00:00Z'),
+      },
+      [{ costUsd: 0.1 }, { costUsd: 0.2 }],
+      [{ costUsd: 0.3 }],
+    );
+    const newer = await insertProduction({ createdAt: new Date('2026-12-20T10:00:00Z') }, [
+      { costUsd: 0.4 },
+    ]);
+    const [first, second, third] = await insert(
+      { startedAt: new Date('2026-12-01T09:00:00Z'), costUsd: 0.01 },
+      { startedAt: new Date('2026-12-15T09:00:00Z'), costUsd: 0.02, recipeId: 'site-profile' },
+      { startedAt: new Date('2026-12-25T09:00:00Z'), costUsd: 0.03 },
+    );
+    const result = await generations();
+    expect(
+      result.generations.map((line) =>
+        line.kind === 'article_production' ? line.productionId : line.runId,
+      ),
+    ).toEqual([third, newer, second, older, first]);
+    expect(result).toMatchObject({
+      siteId: 'site-a',
+      from: '2026-12-01',
+      to: '2026-12-31',
+      runCount: 7,
+      unknownCostRunCount: 0,
+    });
+    expect(result.knownCostUsd).toBeCloseTo(1.06, 9);
+    expect(result.generations).toContainEqual({
+      kind: 'article_production',
+      productionId: older,
+      pipelineId: 'example',
+      contentId: 7,
+      status: 'completed',
+      startedAt: '2026-12-02T10:00:00.000Z',
+      knownCostUsd: 0.6,
+      runCount: 3,
+      unknownCostRunCount: 0,
+    });
+  });
+
+  it('agrupa os totais: um grupo para as produções e um por receita, somando o período', async () => {
+    await insertProduction({ createdAt: new Date('2026-12-02T10:00:00Z') }, [{ costUsd: 0.5 }]);
+    await insertProduction({ createdAt: new Date('2026-12-03T10:00:00Z') }, [{ costUsd: 0.25 }]);
+    await insert({ costUsd: 0.1 }, { costUsd: 0.2 }, { costUsd: null, recipeId: 'site-profile' });
+    const result = await generations();
+    expect(result.groups).toHaveLength(3);
+    expect(result.groups).toEqual(
+      expect.arrayContaining([
+        {
+          group: { kind: 'article_production' },
+          knownCostUsd: 0.75,
+          runCount: 2,
+          unknownCostRunCount: 0,
+        },
+        {
+          group: { kind: 'recipe', recipeId: 'example' },
+          knownCostUsd: 0.3,
+          runCount: 2,
+          unknownCostRunCount: 0,
+        },
+        {
+          group: { kind: 'recipe', recipeId: 'site-profile' },
+          knownCostUsd: 0,
+          runCount: 1,
+          unknownCostRunCount: 1,
+        },
+      ]),
+    );
+    expect(result).toMatchObject({ runCount: 5, unknownCostRunCount: 1 });
+  });
+
+  it('produção parada sai com estado, motivo e o custo gasto até a parada', async () => {
+    const stopped = await insertProduction(
+      {
+        createdAt: new Date('2026-12-05T10:00:00Z'),
+        state: 'stopped',
+        stopReason: 'cost_ceiling',
+        finishedAt: new Date('2026-12-05T11:00:00Z'),
+      },
+      [
+        { costUsd: 0.7 },
+        { costUsd: null, outcome: 'failed', failureReason: 'provider_unavailable' },
+      ],
+    );
+    const [line] = (await generations()).generations;
+    expect(line).toEqual({
+      kind: 'article_production',
+      productionId: stopped,
+      pipelineId: 'example',
+      contentId: null,
+      status: 'stopped',
+      stopReason: 'cost_ceiling',
+      startedAt: '2026-12-05T10:00:00.000Z',
+      knownCostUsd: 0.7,
+      runCount: 2,
+      unknownCostRunCount: 1,
+    });
+  });
+
+  it('a produção entra pela data do pedido e conta as execuções que rodaram depois do período', async () => {
+    await insertProduction({ createdAt: new Date('2026-12-31T23:00:00Z') }, [
+      { costUsd: 0.4, startedAt: new Date('2027-01-01T01:00:00Z') },
+    ]);
+    await insertProduction({ createdAt: new Date('2026-11-30T23:00:00Z') }, [
+      { costUsd: 9, startedAt: new Date('2026-12-01T01:00:00Z') },
+    ]);
+    const result = await generations();
+    expect(result.generations).toHaveLength(1);
+    expect(result).toMatchObject({ knownCostUsd: 0.4, runCount: 1 });
+  });
+
+  it('geração de outro site, fora do período ou ainda aberta não entra', async () => {
+    const open = { outcome: 'running', durationMs: null, finishedAt: null, costUsd: 3 } as const;
+    const [kept] = await insert(
+      { costUsd: 0.1 },
+      open,
+      { siteId: 'site-b', costUsd: 5 },
+      { siteId: null, contentId: null, costUsd: 6 },
+      { startedAt: new Date('2026-11-30T23:59:59.999Z'), costUsd: 7 },
+      { startedAt: new Date('2027-01-01T00:00:00Z'), costUsd: 8 },
+    );
+    const production = await insertProduction({ createdAt: new Date('2026-12-04T10:00:00Z') }, [
+      { costUsd: 0.2 },
+      open,
+    ]);
+    await insertProduction({ siteId: 'site-b', createdAt: new Date('2026-12-04T10:00:00Z') }, [
+      { siteId: 'site-b', costUsd: 10 },
+    ]);
+    const result = await generations();
+    expect(
+      result.generations.map((line) =>
+        line.kind === 'article_production' ? line.productionId : line.runId,
+      ),
+    ).toEqual([kept, production]);
+    expect(result).toMatchObject({ runCount: 2, unknownCostRunCount: 0 });
+    expect(result.knownCostUsd).toBeCloseTo(0.3, 9);
+  });
+
+  it('custo desconhecido sai nulo na linha e contado à parte, nunca como zero', async () => {
+    await insert(
+      { costUsd: null },
+      { costUsd: null, outcome: 'failed', failureReason: 'provider_unavailable' },
+    );
+    const result = await generations();
+    expect(result.generations.map((line) => line.kind === 'recipe_run' && line.costUsd)).toEqual([
+      null,
+      null,
+    ]);
+    // Mesmo início: o desempate é pelo id, a mais recente primeiro.
+    expect(result.generations[0]).toMatchObject({
+      outcome: { status: 'failed', reason: 'provider_unavailable' },
+    });
+    expect(result).toMatchObject({ knownCostUsd: 0, runCount: 2, unknownCostRunCount: 2 });
+  });
+
+  it('site sem gerações no período responde lista vazia e totais zerados', async () => {
+    expect(await generations()).toEqual({
+      siteId: 'site-a',
+      from: '2026-12-01',
+      to: '2026-12-31',
+      generations: [],
+      groups: [],
+      knownCostUsd: 0,
+      runCount: 0,
+      unknownCostRunCount: 0,
+    });
+  });
+
+  it.each([
+    '/v1/sites/site-a/generations',
+    '/v1/sites/site-a/generations?from=2026-12-31&to=2026-12-01',
+    '/v1/sites/site-a/generations?from=2026-12&to=2026-12-31',
+    `/v1/sites/${'x'.repeat(200)}/generations?from=2026-12-01&to=2026-12-31`,
+  ])('%s responde 400 bad_request', async (path) => {
+    const { status, body } = await get(path);
     expect(status).toBe(400);
     expect(ErrorResponseSchema.parse(body).error.code).toBe('bad_request');
   });

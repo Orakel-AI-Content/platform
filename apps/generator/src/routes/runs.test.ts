@@ -88,7 +88,7 @@ describe('parsePeriod e periodBounds', () => {
 });
 
 describe('matchQueryRoute', () => {
-  it('reconhece as três consultas, com os segmentos decodificados', () => {
+  it('reconhece as consultas, com os segmentos decodificados', () => {
     expect(matchQueryRoute('/v1/runs/5')).toEqual({ kind: 'run', id: '5' });
     expect(matchQueryRoute('/v1/sites/meu%20site/contents/3/runs')).toEqual({
       kind: 'content-runs',
@@ -99,12 +99,17 @@ describe('matchQueryRoute', () => {
       kind: 'site-cost',
       siteId: 'exemplo',
     });
+    expect(matchQueryRoute('/v1/sites/meu%20site/generations')).toEqual({
+      kind: 'site-generations',
+      siteId: 'meu site',
+    });
   });
 
   it('devolve null para o que não é consulta e bad_request para codificação inválida', () => {
     expect(matchQueryRoute('/v1/run-recipe')).toBeNull();
     expect(matchQueryRoute('/v1/runs/')).toEqual({ kind: 'run', id: '' });
     expect(matchQueryRoute('/v2/runs/1')).toBeNull();
+    expect(matchQueryRoute('/v1/sites/exemplo/generations/1')).toBeNull();
     expect(matchQueryRoute('/v1/sites/%E0%A4%A/cost')).toBe('bad_request');
   });
 });
