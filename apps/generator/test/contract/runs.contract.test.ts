@@ -3,9 +3,12 @@ import type { AddressInfo } from 'node:net';
 import {
   ContentRunsSchema,
   ErrorResponseSchema,
+  EXAMPLE_RECIPE_ID,
+  RunRecipeResponseSchema,
   RunSchema,
   SiteCostSchema,
 } from '@orakel/generator-contract';
+import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { migrateGenerator } from '../../src/bin/migrate.ts';
@@ -251,6 +254,61 @@ describe('execução aberta (running)', () => {
       (await get('/v1/sites/site-a/cost?from=2026-12-10&to=2026-12-10')).body,
     );
     expect(cost).toMatchObject({ knownCostUsd: 0.1, runCount: 1, unknownCostRunCount: 0 });
+  });
+});
+
+describe('execução com instrução extra', () => {
+  it('a consulta devolve em inputs a instrução extra com que o pedido foi feito', async () => {
+    const languageModel = new MockLanguageModelV4({
+      modelId: 'claude-haiku-5-5',
+      doGenerate: {
+        content: [{ type: 'text', text: JSON.stringify({ text: 'Apresentação.' }) }],
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: {
+          inputTokens: { total: 30, noCache: 30, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 12, text: 12, reasoning: undefined },
+        },
+        response: { modelId: 'claude-haiku-5-5' },
+        warnings: [],
+      },
+    });
+    const mocked = createGeneratorServer(
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+      },
+      singleModel({ id: 'anthropic:claude-haiku-5-5', provider: 'anthropic', languageModel }),
+      db,
+    );
+    await new Promise<void>((resolve) => mocked.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(mocked.address() as AddressInfo).port}/v1/run-recipe`;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify({
+          mode: 'generate',
+          recipeId: EXAMPLE_RECIPE_ID,
+          profile: { theme_audience: 'Receitas veganas.', editorial_style: 'Direto.' },
+          extraInstructions: 'Termine com uma pergunta.',
+          source: { siteId: 'site-a' },
+        }),
+      });
+      expect(res.status).toBe(200);
+      const { runId } = RunRecipeResponseSchema.parse(await res.json());
+
+      const { status, body } = await get(`/v1/runs/${runId}`);
+      expect(status).toBe(200);
+      expect(RunSchema.parse(body).inputs).toMatchObject({
+        mode: 'generate',
+        profile: { theme_audience: 'Receitas veganas.', editorial_style: 'Direto.' },
+        extraInstructions: 'Termine com uma pergunta.',
+      });
+    } finally {
+      await new Promise((resolve) => mocked.close(resolve));
+    }
   });
 });
 
