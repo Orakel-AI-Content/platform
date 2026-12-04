@@ -28,7 +28,12 @@ const groups = ({ configure = false, write = false } = {}) => [
   ['Estrutura', ['Autores', 'Taxonomias', 'Menus', ...(write ? ['Textos institucionais'] : [])]],
   [
     'Geração',
-    [...(write ? ['Perfil do site', 'Instruções extras'] : []), 'Contextos editoriais', 'Geração'],
+    [
+      ...(write ? ['Perfil do site', 'Instruções extras'] : []),
+      'Contextos editoriais',
+      'Geração',
+      'Custo da geração',
+    ],
   ],
   ['Análise', ['Audiência']],
 ];
@@ -118,6 +123,7 @@ describe('navigationPath', () => {
       '/sites/exemplo-a/instrucoes',
       '/sites/exemplo-a/contextos',
       '/sites/exemplo-a/geracao',
+      '/sites/exemplo-a/custos',
       '/sites/exemplo-a/audiencia',
     ]);
   });
@@ -138,6 +144,7 @@ describe('activeNavigationKey', () => {
     ['/sites/x/contextos', 'site.editorialContexts'],
     ['/sites/x/contextos/nova', 'site.editorialContexts'],
     ['/sites/x/geracao', 'site.generation'],
+    ['/sites/x/custos', 'site.generationCost'],
     ['/sites/x/audiencia', 'site.audience'],
     ['/sites/x', 'site.overview'],
     ['/sites/x/configuracao', 'site.config'],

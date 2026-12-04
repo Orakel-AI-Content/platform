@@ -37,6 +37,7 @@ const AREAS = [
   'Menus',
   'Contextos editoriais',
   'Geração',
+  'Custo da geração',
   'Audiência',
 ];
 
@@ -89,6 +90,7 @@ describe('SideNav', () => {
       '/sites/exemplo-a/menus',
       '/sites/exemplo-a/contextos',
       '/sites/exemplo-a/geracao',
+      '/sites/exemplo-a/custos',
       '/sites/exemplo-a/audiencia',
     ]);
     expect(screen.getByRole('button', { name: 'Exemplo A, trocar de site' })).toBeTruthy();
@@ -130,6 +132,7 @@ describe('SideNav', () => {
       'Instruções extras',
       'Contextos editoriais',
       'Geração',
+      'Custo da geração',
       'Audiência',
     ]);
     expect(groupTitles(areas()!)).toEqual(GROUPS);

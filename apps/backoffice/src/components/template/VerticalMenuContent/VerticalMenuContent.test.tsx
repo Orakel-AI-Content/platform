@@ -85,6 +85,7 @@ describe('VerticalMenuContent', () => {
       '/sites/exemplo%20b/instrucoes',
       '/sites/exemplo%20b/contextos',
       '/sites/exemplo%20b/geracao',
+      '/sites/exemplo%20b/custos',
       '/sites/exemplo%20b/audiencia',
     ]);
   });
