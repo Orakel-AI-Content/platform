@@ -1,4 +1,10 @@
-import type { ContentRuns, Run, SiteCost } from '@orakel/generator-contract';
+import type {
+  ArticleCost,
+  ContentRuns,
+  Run,
+  SiteCost,
+  SiteGenerations,
+} from '@orakel/generator-contract';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { GeneratorFailure, GeneratorResult } from '../domain/generator/client.ts';
@@ -56,6 +62,73 @@ const siteCost: SiteCost = {
   unknownCostRunCount: 3,
 };
 
+const articleCost: ArticleCost = {
+  siteId: 'jardim',
+  contentId: 7,
+  productions: [
+    {
+      productionId: '9',
+      status: 'stopped',
+      requestedAt: '2026-11-30T12:00:00.000Z',
+      extraInstructions: 'Tom leve.',
+      stages: [
+        { stageId: 'brief', attempts: 1, knownCostUsd: 0.004, runCount: 1, unknownCostRunCount: 0 },
+        { stageId: 'intro', attempts: 2, knownCostUsd: 0, runCount: 2, unknownCostRunCount: 2 },
+      ],
+      knownCostUsd: 0.004,
+      runCount: 3,
+      unknownCostRunCount: 2,
+    },
+  ],
+  knownCostUsd: 0.004,
+  runCount: 3,
+  unknownCostRunCount: 2,
+};
+const siteGenerations: SiteGenerations = {
+  siteId: 'jardim',
+  from: '2026-11-01',
+  to: '2026-11-30',
+  generations: [
+    {
+      kind: 'article_production',
+      status: 'stopped',
+      stopReason: 'cost_ceiling',
+      productionId: '9',
+      pipelineId: 'example',
+      contentId: null,
+      startedAt: '2026-11-30T12:00:00.000Z',
+      knownCostUsd: 0.004,
+      runCount: 3,
+      unknownCostRunCount: 2,
+    },
+    {
+      kind: 'recipe_run',
+      runId: '43',
+      recipe: { id: 'example', version: 3 },
+      outcome: { status: 'succeeded' },
+      costUsd: null,
+      startedAt: '2026-11-30T13:00:00.000Z',
+    },
+  ],
+  groups: [
+    {
+      group: { kind: 'article_production' },
+      knownCostUsd: 0.004,
+      runCount: 3,
+      unknownCostRunCount: 2,
+    },
+    {
+      group: { kind: 'recipe', recipeId: 'example' },
+      knownCostUsd: 0,
+      runCount: 1,
+      unknownCostRunCount: 1,
+    },
+  ],
+  knownCostUsd: 0.004,
+  runCount: 4,
+  unknownCostRunCount: 3,
+};
+
 const ok = <T>(value: T): Promise<GeneratorResult<T>> => Promise.resolve({ ok: true, value });
 const failure = (error: GeneratorFailure): Promise<GeneratorResult<never>> =>
   Promise.resolve({ ok: false, error });
@@ -71,6 +144,25 @@ function queries(result?: GeneratorFailure) {
     getSiteCost: vi.fn<GeneratorQueries['getSiteCost']>(() =>
       result ? failure(result) : ok(siteCost),
     ),
+    getArticleCost: vi.fn<GeneratorQueries['getArticleCost']>((_, __, contentId) =>
+      result
+        ? failure(result)
+        : ok(
+            contentId === 8
+              ? {
+                  ...articleCost,
+                  contentId,
+                  productions: [],
+                  knownCostUsd: 0,
+                  runCount: 0,
+                  unknownCostRunCount: 0,
+                }
+              : articleCost,
+          ),
+    ),
+    getSiteGenerations: vi.fn<GeneratorQueries['getSiteGenerations']>(() =>
+      result ? failure(result) : ok(siteGenerations),
+    ),
   } satisfies GeneratorQueries;
 }
 
@@ -84,6 +176,11 @@ describe('parseQuery', () => {
     [
       ['cost', 'jardim', '2026-11-01', '2026-11-30'],
       { kind: 'cost', siteId: 'jardim', from: '2026-11-01', to: '2026-11-30' },
+    ],
+    [['article-cost', 'jardim', '7'], { kind: 'article-cost', siteId: 'jardim', contentId: 7 }],
+    [
+      ['generations', 'jardim', '2026-11-01', '2026-11-30'],
+      { kind: 'generations', siteId: 'jardim', from: '2026-11-01', to: '2026-11-30' },
     ],
   ])('%j', (args, query) => {
     expect(parseQuery(args)).toEqual(query);
@@ -99,6 +196,10 @@ describe('parseQuery', () => {
     [['cost', 'jardim', '01/11/2026', '2026-11-30']],
     [['cost', 'jardim', '2026-12-01', '2026-11-30']],
     [['cost', 'jardim', '2026-11-01']],
+    [['article-cost', 'jardim']],
+    [['article-cost', 'jardim', '0']],
+    [['generations', 'jardim', '2026-12-01', '2026-11-30']],
+    [['generations', 'jardim', '30/11/2026', '2026-11-30']],
   ])('%j é inválida', (args) => {
     expect(parseQuery(args)).toBeNull();
   });
@@ -167,10 +268,67 @@ describe('runGeneratorRuns', () => {
     expect(output).toContain('execução 43');
   });
 
+  it('o custo de um artigo por produção e por etapa, com as tentativas', async () => {
+    const q = queries();
+    const outcome = await runGeneratorRuns(['article-cost', 'jardim', '7'], env, q);
+    expect(q.getArticleCost).toHaveBeenCalledWith(options, 'jardim', 7);
+    expect(outcome).toEqual({
+      ok: true,
+      lines: [
+        'custo do conteúdo 7 do site jardim',
+        '  total conhecido: US$ 0.004',
+        '  execuções: 3',
+        '  com custo desconhecido (fora do total): 2',
+        'produção 9 (interrompida), pedida em 2026-11-30T12:00:00.000Z',
+        '  instruções extras: 9 caracteres',
+        '  total conhecido: US$ 0.004',
+        '  execuções: 3',
+        '  com custo desconhecido (fora do total): 2',
+        '  etapa brief: 1 tentativas; total conhecido US$ 0.004, 1 execuções, 0 com custo desconhecido',
+        '  etapa intro: 2 tentativas; total conhecido US$ 0, 2 execuções, 2 com custo desconhecido',
+      ],
+    });
+  });
+
+  it('artigo sem produção no motor diz que não há produção registrada', async () => {
+    const output = text(await runGeneratorRuns(['article-cost', 'jardim', '8'], env, queries()));
+    expect(output).toContain('nenhuma produção registrada no motor para este conteúdo');
+  });
+
+  it('as gerações de um site no período, com os totais por grupo e "desconhecido" no custo nulo', async () => {
+    const q = queries();
+    const outcome = await runGeneratorRuns(
+      ['generations', 'jardim', '2026-11-01', '2026-11-30'],
+      env,
+      q,
+    );
+    expect(q.getSiteGenerations).toHaveBeenCalledWith(options, 'jardim', {
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect(outcome).toEqual({
+      ok: true,
+      lines: [
+        'gerações do site jardim, de 2026-11-01 a 2026-11-30',
+        '  total conhecido: US$ 0.004',
+        '  execuções: 4',
+        '  com custo desconhecido (fora do total): 3',
+        'por grupo:',
+        '  produção de artigo: total conhecido US$ 0.004, 3 execuções, 2 com custo desconhecido',
+        '  receita example: total conhecido US$ 0, 1 execuções, 1 com custo desconhecido',
+        'gerações:',
+        '  produção 9, pipeline example, início 2026-11-30T12:00:00.000Z, interrompida: cost_ceiling, sem conteúdo; total conhecido US$ 0.004, 3 execuções, 2 com custo desconhecido',
+        '  geração assistida 43, receita example v3, início 2026-11-30T13:00:00.000Z, sucesso; custo: desconhecido',
+      ],
+    });
+  });
+
   it.each([
     ['run', '42'],
     ['content', 'jardim', '7'],
     ['cost', 'jardim', '2026-11-01', '2026-11-30'],
+    ['article-cost', 'jardim', '7'],
+    ['generations', 'jardim', '2026-11-01', '2026-11-30'],
   ])('motor fora do ar (%s): aviso, sem nenhum valor', async (...args) => {
     const message = 'o motor não respondeu em http://generator:8080: sem resposta em 4 s';
     const outcome = await runGeneratorRuns(args, env, queries({ kind: 'unreachable', message }));
@@ -178,21 +336,22 @@ describe('runGeneratorRuns', () => {
       ok: false,
       message: `aviso: o motor não respondeu, nenhum valor foi consultado (${message})`,
     });
-    expect(text(outcome)).not.toMatch(/US\$|custo:|total conhecido|execuções:/);
+    expect(text(outcome)).not.toMatch(/US\$|custo:|total conhecido|execuções:|etapa|gerações:/);
   });
 
-  it.each(['unauthorized', 'contract', 'generator'] as const)(
-    'falha %s repassa a mensagem do cliente, sem a credencial',
-    async (kind) => {
-      const outcome = await runGeneratorRuns(
+  it.each(
+    (['unauthorized', 'contract', 'generator'] as const).flatMap((kind) =>
+      [
         ['run', '42'],
-        env,
-        queries({ kind, message: 'falhou' }),
-      );
-      expect(outcome).toEqual({ ok: false, message: 'falhou' });
-      expect(JSON.stringify(outcome)).not.toContain(TOKEN);
-    },
-  );
+        ['article-cost', 'jardim', '7'],
+        ['generations', 'jardim', '2026-11-01', '2026-11-30'],
+      ].map((args) => [kind, args] as const),
+    ),
+  )('falha %s em %j repassa a mensagem do cliente, sem a credencial', async (kind, args) => {
+    const outcome = await runGeneratorRuns(args, env, queries({ kind, message: 'falhou' }));
+    expect(outcome).toEqual({ ok: false, message: 'falhou' });
+    expect(JSON.stringify(outcome)).not.toContain(TOKEN);
+  });
 
   it('consulta inválida não chama o motor e mostra o uso', async () => {
     const q = queries();
@@ -200,6 +359,16 @@ describe('runGeneratorRuns', () => {
     expect(outcome.ok).toBe(false);
     expect(text(outcome)).toContain('uso: node src/bin/generator-runs.ts');
     expect(q.getSiteCost).not.toHaveBeenCalled();
+  });
+
+  it('consulta nova inválida não chama o motor e mostra o uso com os subcomandos novos', async () => {
+    const q = queries();
+    const outcome = await runGeneratorRuns(['generations', 'jardim', 'ontem', 'hoje'], env, q);
+    expect(outcome.ok).toBe(false);
+    expect(text(outcome)).toContain('article-cost <siteId> <contentId>');
+    expect(text(outcome)).toContain('generations <siteId>');
+    expect(q.getSiteGenerations).not.toHaveBeenCalled();
+    expect(q.getArticleCost).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -218,6 +387,8 @@ describe('runGeneratorRuns', () => {
     for (const args of [
       ['run', '42'],
       ['content', 'jardim', '7'],
+      ['article-cost', 'jardim', '7'],
+      ['generations', 'jardim', '2026-11-01', '2026-11-30'],
     ]) {
       expect(text(await runGeneratorRuns(args, env, queries()))).not.toContain(TOKEN);
     }
