@@ -81,6 +81,7 @@ describe('VerticalMenuContent', () => {
       '/sites/exemplo%20b/taxonomias',
       '/sites/exemplo%20b/menus',
       '/sites/exemplo%20b/institucionais',
+      '/sites/exemplo%20b/perfil',
       '/sites/exemplo%20b/contextos',
       '/sites/exemplo%20b/geracao',
       '/sites/exemplo%20b/audiencia',
