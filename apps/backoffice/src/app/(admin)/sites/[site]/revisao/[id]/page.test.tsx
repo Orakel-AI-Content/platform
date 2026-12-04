@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ContentEditor } from '@/components/contents/ContentEditor';
+import { ReviewCost } from '@/components/review/ReviewCost';
 import { ReviewOpinion } from '@/components/review/ReviewOpinion';
 import { ReviewPanel } from '@/components/review/ReviewPanel';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
@@ -11,7 +12,8 @@ import type { Role } from '@/db/schema/index.ts';
 // editor no modo `amend`, ligado à versão vista e voltando à revisão em `?passo=ajustes`; a
 // versão não aparece embutida (#880). Sem a permissão, ou fora de revisão, nada de editor (nem as opções
 // dele são lidas), e o "Corrigir" da rota provisória (#751) não existe mais. O parecer automático
-// da versão vista (workspace#94) vai ao painel com os rótulos dos três pontos.
+// da versão vista (workspace#94) vai ao painel com os rótulos dos três pontos. O custo do artigo
+// (#1125) vai ao bloco próprio, e o motor fora do ar não tira o painel da tela.
 
 const state = vi.hoisted(() => ({
   roles: ['revisor'] as Role[],
@@ -25,6 +27,10 @@ const options = vi.hoisted(() => ({
 
 const opinion = vi.hoisted(() => ({
   read: vi.fn(() => Promise.resolve({ ok: true, value: { state: 'pendente' } })),
+}));
+
+const cost = vi.hoisted(() => ({
+  read: vi.fn(() => Promise.resolve<{ state: string }>({ state: 'unavailable' })),
 }));
 
 const data = { kind: 'article', slug: 'guia', title: 'Guia', blocks: [] };
@@ -72,6 +78,7 @@ vi.mock('@/components/review/reviewCheckItems.ts', () => ({
   reviewCheckItems: () => [],
   hasError: () => false,
 }));
+vi.mock('./article-cost.ts', () => ({ readArticleCost: cost.read }));
 vi.mock('../actions.ts', () => ({
   amendAction: vi.fn(),
   approveAction: vi.fn(),
@@ -166,5 +173,22 @@ describe('tela de revisão, parecer automático (workspace#94)', () => {
     ]);
     // Só informa: não entra no bloqueio das aprovações.
     expect(panel.props.blocked).toBe(false);
+  });
+});
+
+describe('tela de revisão, custo do artigo (#1125)', () => {
+  it('lê o custo do conteúdo e o passa ao bloco, com o fuso do site', async () => {
+    const value = { state: 'cost', cost: { productions: [] } };
+    cost.read.mockResolvedValueOnce(value);
+    const page = await render();
+    expect(cost.read).toHaveBeenCalledWith('exemplo-a', 7);
+    const block = findAll(page, ReviewCost)[0]!;
+    expect(block.props).toEqual({ cost: value, timeZone: 'America/Sao_Paulo' });
+  });
+
+  it('com o custo indisponível, o bloco avisa e o painel da revisão continua na tela', async () => {
+    const page = await render();
+    expect(findAll(page, ReviewCost)[0]!.props.cost).toEqual({ state: 'unavailable' });
+    expect(findAll(page, ReviewPanel)).toHaveLength(1);
   });
 });

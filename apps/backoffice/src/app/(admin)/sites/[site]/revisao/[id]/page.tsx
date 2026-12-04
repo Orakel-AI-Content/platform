@@ -6,6 +6,7 @@ import { noRead } from '@/components/shared/ForbiddenScreen';
 import type { VersionReferences } from '@/components/contents/ContentVersionView';
 import { ReviewChanges } from '@/components/review/ReviewChanges';
 import { ReviewChecks } from '@/components/review/ReviewChecks';
+import { ReviewCost } from '@/components/review/ReviewCost';
 import { ReviewOpinion } from '@/components/review/ReviewOpinion';
 import { ReviewPanel } from '@/components/review/ReviewPanel';
 import { hasError, reviewCheckItems } from '@/components/review/reviewCheckItems.ts';
@@ -38,6 +39,8 @@ import {
   confirmAllAction,
   returnAction,
 } from '../actions.ts';
+
+import { readArticleCost } from './article-cost.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,7 +75,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * (#766), com o atual em `?passo=`: a página o lê e o devolve ao painel, que assim volta ao mesmo
  * passo quando remonta numa versão nova. No passo Ajustes (#767), com `content.amend` e a versão
  * em revisão, o editor no modo `amend` (#751, ADR 0022 da unidade): salvar grava a N+1 em revisão
- * e volta para cá em `?passo=ajustes`, com a prévia nova.
+ * e volta para cá em `?passo=ajustes`, com a prévia nova. Entre o cabeçalho e o painel, fora do
+ * wizard, o custo do artigo por etapa (#1125), lido do motor: com ele fora do ar, só o bloco avisa.
  */
 export default async function ReviewPage({ params, searchParams }: Params & SearchParams) {
   const { site: siteId, id } = await params;
@@ -93,12 +97,14 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
   }
   const latest = versions.value.at(-1)!;
   const target = { siteId, contentId, version: latest.version };
-  const [checks, links, opinion, confirmations, changes] = await Promise.all([
+  // O custo (#1125) vem do motor, junto das demais leituras; a falha dele fica no bloco.
+  const [checks, links, opinion, confirmations, changes, cost] = await Promise.all([
     reviewChecks(db, actor, siteId, contentId),
     linkCheckFor(db, actor, target),
     opinionFor(db, actor, target),
     reviewConfirmations(db, actor, siteId, contentId, latest.version),
     reviewChanges(db, actor, siteId, contentId),
+    readArticleCost(siteId, contentId),
   ]);
   if (!checks.ok || !links.ok || !opinion.ok || !confirmations.ok || !changes.ok) return noRead;
   // "O que mudou" só com base (#768): na primeira revisão, nenhuma leitura a mais.
@@ -143,6 +149,7 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
           `/${latest.data.slug}`,
         ]}
       />
+      <ReviewCost cost={cost} timeZone={timeZone} />
       <ReviewPanel
         // Outra versão (depois de uma correção) começa do que está gravado nela.
         key={latest.version}
