@@ -12,6 +12,13 @@
 // confiável). Cada item fica entre delimitadores fixos, e o conteúdo que imita o delimitador ou
 // um rótulo de bloco é neutralizado antes de entrar, para não fechar o bloco nem abrir um falso.
 //
+// Pedido livre (workspace#165, R2; platform#1109): o texto que a pessoa escreveu para esta geração,
+// como a descrição curta do site na receita do perfil. É entrada confiável, mas não é regra: vai
+// só no `prompt`, num bloco rotulado próprio logo depois do perfil, antes do material de consulta
+// e da instrução extra (que segue com a última palavra). Sem pedido, o pedido ao LLM é o de antes.
+//
+// Receita sem seção exigida (a do perfil): o cabeçalho do perfil não vai vazio ao modelo.
+//
 // Ajuste por comentário (R4): o mesmo pedido da geração, com a mesma precedência, mais a
 // proposta aberta, o resumo dos ajustes anteriores (que o modelo deve preservar) e o comentário.
 import { SUMMARY_MAX_LENGTH, type Profile } from '@orakel/generator-contract';
@@ -31,6 +38,8 @@ export const EXTRA_INSTRUCTIONS_LABEL = 'Instruções extras do site';
 /** Frase que declara a precedência, sempre junto do bloco de instrução extra. */
 export const PRECEDENCE_NOTE =
   'Estas instruções prevalecem no tom, no estilo, na ênfase e no conteúdo. Não alteram o formato da saída, o uso dos fatos nem as regras de segurança, que seguem a receita.';
+
+export const REQUEST_LABEL = 'Pedido de quem opera o site';
 
 export const REFERENCES_LABEL = 'Material de consulta';
 export const REFERENCE_OPEN = '<material>';
@@ -66,6 +75,7 @@ export function buildRecipePrompt(
   profile: Profile,
   extraInstructions?: string,
   references?: readonly string[],
+  request?: string,
 ): RecipePrompt {
   const system = [
     recipe.instructions.trim(),
@@ -73,10 +83,17 @@ export function buildRecipePrompt(
     ...STRUCTURAL_RULES.map((rule) => `- ${rule}`),
   ].join('\n\n');
 
-  const blocks = [
-    '# Perfil do site',
-    ...recipe.requiredSections.map((id) => `## ${SECTION_LABELS[id]}\n${sectionText(profile, id)}`),
-  ];
+  const blocks: string[] = [];
+  if (recipe.requiredSections.length > 0) {
+    blocks.push(
+      '# Perfil do site',
+      ...recipe.requiredSections.map(
+        (id) => `## ${SECTION_LABELS[id]}\n${sectionText(profile, id)}`,
+      ),
+    );
+  }
+  const asked = request?.trim() ?? '';
+  if (asked !== '') blocks.push(`# ${REQUEST_LABEL}\n${asked}`);
   const material = referencesBlock(references);
   if (material !== undefined) blocks.push(material);
   const extra = extraInstructions?.trim() ?? '';
@@ -108,6 +125,7 @@ export type AdjustInputs = {
   profile: Profile;
   extraInstructions?: string | undefined;
   references?: readonly string[] | undefined;
+  request?: string | undefined;
   currentOutput: unknown;
   comment: string;
   summary: string;
@@ -119,6 +137,7 @@ export function buildAdjustPrompt(recipe: Recipe, inputs: AdjustInputs): RecipeP
     inputs.profile,
     inputs.extraInstructions,
     inputs.references,
+    inputs.request,
   );
   const summary = inputs.summary.trim();
   const blocks = [

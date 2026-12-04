@@ -134,7 +134,13 @@ export async function runRecipe(
     };
   } else {
     const result = await generateLogged(logged, model, opening, {
-      ...buildRecipePrompt(recipe, data.profile, data.extraInstructions, data.references),
+      ...buildRecipePrompt(
+        recipe,
+        data.profile,
+        data.extraInstructions,
+        data.references,
+        data.request,
+      ),
       schema: recipe.outputSchema,
       name: outputName(recipe.id, 'generate'),
       ref,

@@ -90,16 +90,20 @@ contrato), `outputSchema` (o schema de saída dela no `@orakel/generator-contrac
 Backoffice usa) e `instructions` (texto de base). Por enquanto há a receita de exemplo
 (`EXAMPLE_RECIPE_ID`, `src/recipes/example.ts`) e a receita de teste do material de consulta
 (`REFERENCE_TEST_RECIPE_ID`, `src/recipes/reference-test.ts`), que só existe para a avaliação
-provar que instruções embutidas no material não são seguidas.
+provar que instruções embutidas no material não são seguidas. A receita do perfil do site
+(`SITE_PROFILE_RECIPE_ID`, `src/recipes/site-profile.ts`; workspace#165) recebe a descrição curta
+como pedido livre (`request`), não exige seção nenhuma e propõe de uma vez as cinco seções do
+`SiteProfileRecipeOutputSchema`, sem a ficha de fatos, que a IA nunca propõe.
 
 - **Registro** (`registry.ts`): `getRecipe(id)` devolve `{ ok: true, recipe }` ou, para id
   desconhecido, `{ ok: false }`, sem lançar.
 - **Checagem** (`recipe.ts`): `missingSections(recipe, profile)` devolve os ids das seções
   exigidas ausentes ou vazias, na ordem da receita; lista vazia quando a receita pode rodar.
-- **Montagem** (`prompt.ts`): `buildRecipePrompt(recipe, profile, extraInstructions?, references?)`
+- **Montagem** (`prompt.ts`): `buildRecipePrompt(recipe, profile, extraInstructions?, references?, request?)`
   é função pura e devolve `{ system, prompt }` no formato do `generateText`. O `system` leva as
   instruções da receita e as regras estruturais; o `prompt` leva só as seções exigidas, com
-  rótulo, o material de consulta e a instrução extra do site, cada um num bloco próprio. `buildAdjustPrompt(recipe, inputs)` monta o
+  rótulo (sem o cabeçalho do perfil quando a receita não exige seção), o pedido livre, o material
+  de consulta e a instrução extra do site, cada um num bloco próprio. `buildAdjustPrompt(recipe, inputs)` monta o
   ajuste: o mesmo `system` e o mesmo `prompt` da geração, seguidos da proposta atual, do resumo
   dos ajustes anteriores (com a instrução de preservar o que ele registra), do comentário e de
   como responder.
@@ -122,10 +126,16 @@ bloco nem se passar por outro. Sem material, o bloco não aparece e o pedido é 
 que lê da web ou recebe anexo passa o que leu por aqui, nunca como instrução extra nem no
 `system`.
 
+Pedido livre (workspace#165, R2; platform#1109): o texto que a pessoa escreveu para esta
+geração, como a descrição curta na receita do perfil. Vai só no `prompt`, no bloco
+`# Pedido de quem opera o site` (`REQUEST_LABEL`), logo depois do perfil e antes do material de
+consulta e da instrução extra, que segue com a última palavra. Sem pedido, o bloco não aparece e
+o pedido ao LLM é o de antes.
+
 ## Executar receita
 
 `POST /v1/run-recipe` (`src/routes/run-recipe.ts`), no modo `generate`: valida o pedido pelo
-`RunRecipeRequestSchema` (com `references` opcional, o material de consulta), resolve a receita no registro e, se falta seção exigida, responde
+`RunRecipeRequestSchema` (com `references` opcional, o material de consulta, e `request` opcional, o pedido livre), resolve a receita no registro e, se falta seção exigida, responde
 422 com a lista sem chamar o LLM. Senão monta o pedido com `buildRecipePrompt` e chama o
 `generateText` com `Output.object` (schema de saída da receita, nomeado com o id dela). Uma
 tentativa só, até 4000 tokens de saída e prazo de 80 s, abaixo dos 90 s do cliente do
@@ -165,8 +175,8 @@ O comando lê o `.env.local` da raiz se existir, mas o que vem do shell prevalec
 `LLM_MODEL` na linha, porque o `.env.example` sugere `fixture`. O modelo segue a mesma regra da
 rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com `fixture` ou sem
 `LLM_API_KEY`, o comando recusa e diz qual variável. Cada chamada vai ao provedor e tem
-custo; uma rodada da receita de exemplo são 4 chamadas curtas, e uma da receita de teste do
-material de consulta, 3.
+custo; uma rodada da receita de exemplo são 4 chamadas curtas, uma da receita de teste do
+material de consulta, 3, e uma da receita do perfil do site, 5.
 
 A receita de teste do material de consulta (`pnpm eval reference-test`) traz páginas e um anexo
 com instruções embutidas, inclusive uma que imita o fim do bloco e um bloco de instruções extras.
@@ -175,7 +185,7 @@ O `check` de cada caso diz o que não pode aparecer na saída; quem revisa confe
 **Casos** (`cases.json`, validado por `EvalCasesSchema` em `src/bin/eval.ts`): cada um tem
 `name`, `check` (o que quem revisa confere na saída; não há nota automática nem juiz por LLM),
 `profile`, `extraInstructions` opcional, `references` opcional (material de consulta, como no
-pedido da rota) e `adjustments` opcional, uma lista de comentários de
+pedido da rota), `request` opcional (o pedido livre, como no pedido da rota) e `adjustments` opcional, uma lista de comentários de
 ajuste aplicados em sequência. Cada ajuste leva a proposta e o resumo devolvidos pelo passo
 anterior, como a tela faz.
 

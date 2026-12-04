@@ -3,8 +3,9 @@
 import { exampleRecipe } from './example.ts';
 import type { Recipe } from './recipe.ts';
 import { referenceTestRecipe } from './reference-test.ts';
+import { siteProfileRecipe } from './site-profile.ts';
 
-export const RECIPES: readonly Recipe[] = [exampleRecipe, referenceTestRecipe];
+export const RECIPES: readonly Recipe[] = [exampleRecipe, referenceTestRecipe, siteProfileRecipe];
 
 const byId = new Map<string, Recipe>(RECIPES.map((recipe) => [recipe.id, recipe]));
 

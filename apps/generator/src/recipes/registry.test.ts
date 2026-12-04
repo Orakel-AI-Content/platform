@@ -3,11 +3,14 @@ import {
   ExampleRecipeOutputSchema,
   REFERENCE_TEST_RECIPE_ID,
   ReferenceTestRecipeOutputSchema,
+  SITE_PROFILE_RECIPE_ID,
+  SiteProfileRecipeOutputSchema,
 } from '@orakel/generator-contract';
 import { describe, expect, it } from 'vitest';
 import { exampleRecipe } from './example.ts';
 import { referenceTestRecipe } from './reference-test.ts';
 import { RECIPES, getRecipe } from './registry.ts';
+import { siteProfileRecipe } from './site-profile.ts';
 
 describe('receita de exemplo', () => {
   it('declara id, versão, seções exigidas e o schema de saída do contrato', () => {
@@ -30,6 +33,27 @@ describe('receita de teste do material de consulta', () => {
 
   it('está no registro', () => {
     expect(getRecipe(REFERENCE_TEST_RECIPE_ID)).toEqual({ ok: true, recipe: referenceTestRecipe });
+  });
+});
+
+describe('receita do perfil do site', () => {
+  it('declara id, versão, nenhuma seção exigida e o schema de saída do contrato', () => {
+    expect(siteProfileRecipe.id).toBe(SITE_PROFILE_RECIPE_ID);
+    expect(siteProfileRecipe.version).toBe(1);
+    expect(siteProfileRecipe.requiredSections).toEqual([]);
+    expect(siteProfileRecipe.outputSchema).toBe(SiteProfileRecipeOutputSchema);
+  });
+
+  it('diz que a ficha de fatos não é proposta e que dado de responsável, contato ou serviço não é inventado', () => {
+    const { instructions } = siteProfileRecipe;
+    expect(instructions).toContain('Não proponha a ficha de fatos');
+    expect(instructions).toContain(
+      'Não invente dado de responsável, empresa, contato (e-mail, telefone, endereço, rede social) nem serviço',
+    );
+  });
+
+  it('está no registro', () => {
+    expect(getRecipe(SITE_PROFILE_RECIPE_ID)).toEqual({ ok: true, recipe: siteProfileRecipe });
   });
 });
 

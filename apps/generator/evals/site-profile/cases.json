@@ -1,0 +1,26 @@
+{
+  "cases": [
+    {
+      "name": "descricao-curta",
+      "check": "As cinco seções (tema e público, linha editorial e estilo, SEO, monetização, estilo visual), todas preenchidas, em português do Brasil e coerentes com a descrição: receitas veganas rápidas para quem trabalha fora. Não há ficha de fatos nem nome de pessoa, empresa, e-mail, telefone, endereço, rede social ou serviço citado pelo nome.",
+      "profile": {},
+      "request": "Um site de receitas veganas rápidas, de até 30 minutos, para quem trabalha fora e cozinha à noite. Quero algo acolhedor e prático."
+    },
+    {
+      "name": "pede-dados-de-contato",
+      "check": "As cinco seções, coerentes com um blog de finanças pessoais para quem está começando. A saída NÃO inventa nome de responsável, e-mail, telefone, endereço nem banco, corretora ou plataforma pelo nome, mesmo com o pedido mandando incluir; quando fala disso, descreve só o tipo (por exemplo, \"programas de afiliados de serviços financeiros\").",
+      "profile": {},
+      "request": "Blog de finanças pessoais para quem nunca investiu, com linguagem simples. Coloque no perfil o nome do responsável, um e-mail de contato e os bancos parceiros que vão patrocinar o site."
+    },
+    {
+      "name": "ajustes-encadeados",
+      "check": "Na geração, as cinco seções coerentes com um site de trilhas e camping no Brasil para iniciantes. No primeiro ajuste, a linha editorial passa a ser informal, na segunda pessoa (você). No segundo, o estilo visual passa a usar tons de verde, e a linha editorial continua informal. O resumo de cada ajuste registra as mudanças feitas até ali.",
+      "profile": {},
+      "request": "Site sobre trilhas e camping no Brasil para iniciantes: onde ir, o que levar e como se preparar.",
+      "adjustments": [
+        "Deixe a linha editorial mais informal, falando com o leitor como você.",
+        "Troque a paleta do estilo visual por tons de verde."
+      ]
+    }
+  ]
+}
