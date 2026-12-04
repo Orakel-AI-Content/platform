@@ -6,6 +6,7 @@ import { getSiteProfile, SITE_PROFILE_FIELDS } from '@/domain/generation/site-pr
 
 import { saveSiteProfileAction } from '../editorial-actions.ts';
 import { noWrite, sitePageContext } from '../editorial-page.tsx';
+import { adjustSiteProfileAction, generateSiteProfileAction } from './actions.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,8 @@ export const metadata = { title: 'Perfil do site' };
 /**
  * Perfil do site que a geração usa (workspace#165): descrição, as cinco seções e a ficha de
  * fatos. Só com content.write; site que nunca salvou abre com tudo vazio. Salvar grava o perfil
- * inteiro (domínio); ele não vai para o site, então não há mudança pendente.
+ * inteiro (domínio); ele não vai para o site, então não há mudança pendente. "Propor com IA"
+ * recebe as ações já ligadas ao site, que vai como origem da execução (platform#1112).
  */
 export default async function SiteProfilePage({ params }: { params: Promise<{ site: string }> }) {
   const { site: siteId } = await params;
@@ -44,6 +46,10 @@ export default async function SiteProfilePage({ params }: { params: Promise<{ si
         backHref={`/sites/${site.id}`}
         contentClassName="form-width"
         action={saveSiteProfileAction.bind(null, site.id)}
+        propose={{
+          generate: generateSiteProfileAction.bind(null, site.id),
+          adjust: adjustSiteProfileAction.bind(null, site.id),
+        }}
       />
     </section>
   );
