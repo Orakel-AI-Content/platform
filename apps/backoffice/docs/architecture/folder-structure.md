@@ -54,6 +54,12 @@ utilitário (`listQuery.ts`, `navigationTarget.ts`). O teste leva o nome do arqu
 Result`; ação nova em `PERMISSIONS` (`domain/access/rbac.ts`); se grava numa tabela que vai
 para um site, inclua a tabela em `EXPORTED_TABLES` e chame `recordPendingChange`.
 
+**Uma geração de site:** toda geração de site (Server Action de tela de texto ou "produzir
+artigo") monta as entradas do motor por `siteGenerationInputs(db, siteId, tipo)`
+(`domain/generation/site-generation-inputs.ts`): perfil salvo, instrução extra do tipo de
+texto e origem, lidos do banco a cada chamada. Espalhe o resultado no pedido de receita; no
+de artigo, `source.siteId` é o `siteId`. A ação não junta perfil e instrução por conta própria.
+
 **Uma tabela:** `src/db/schema/<área>.ts` → `pnpm db:generate --name <nome>` → revise o SQL
 (só aditivo) → `pnpm db:migrate`.
 
