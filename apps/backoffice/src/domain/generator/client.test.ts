@@ -8,10 +8,12 @@ import {
   PRODUCTIONS_PATH,
   RUN_RECIPE_PATH,
   TEST_CALL_PATH,
+  getArticleCost,
   getContentRuns,
   getProductionProgress,
   getRun,
   getSiteCost,
+  getSiteGenerations,
   produceArticle,
   runRecipe,
   testCall,
@@ -288,6 +290,58 @@ describe('consultas de execuções e de custo', () => {
     runCount: 3,
     unknownCostRunCount: 1,
   };
+  const articleCost = {
+    siteId: 'jardim',
+    contentId: 7,
+    productions: [
+      {
+        productionId: '9',
+        status: 'stopped',
+        requestedAt: '2026-11-30T12:00:00.000Z',
+        stages: [
+          {
+            stageId: 'brief',
+            attempts: 2,
+            knownCostUsd: 0.01,
+            runCount: 2,
+            unknownCostRunCount: 1,
+          },
+        ],
+        knownCostUsd: 0.01,
+        runCount: 2,
+        unknownCostRunCount: 1,
+      },
+    ],
+    knownCostUsd: 0.01,
+    runCount: 2,
+    unknownCostRunCount: 1,
+  };
+  const siteGenerations = {
+    siteId: 'jardim',
+    from: '2026-11-01',
+    to: '2026-11-30',
+    generations: [
+      {
+        kind: 'recipe_run',
+        runId: '42',
+        recipe: { id: 'example', version: 1 },
+        outcome: { status: 'succeeded' },
+        costUsd: null,
+        startedAt: '2026-11-30T12:00:00.000Z',
+      },
+    ],
+    groups: [
+      {
+        group: { kind: 'recipe', recipeId: 'example' },
+        knownCostUsd: 0,
+        runCount: 1,
+        unknownCostRunCount: 1,
+      },
+    ],
+    knownCostUsd: 0,
+    runCount: 1,
+    unknownCostRunCount: 1,
+  };
   const progress = {
     status: 'running',
     productionId: '9',
@@ -312,6 +366,18 @@ describe('consultas de execuções e de custo', () => {
       (o) => getSiteCost(o, 'jardim', { from: '2026-11-01', to: '2026-11-30' }),
       '/v1/sites/jardim/cost?from=2026-11-01&to=2026-11-30',
       siteCost,
+    ],
+    [
+      'getArticleCost',
+      (o) => getArticleCost(o, 'jardim', 7),
+      '/v1/sites/jardim/contents/7/cost',
+      articleCost,
+    ],
+    [
+      'getSiteGenerations',
+      (o) => getSiteGenerations(o, 'jardim', { from: '2026-11-01', to: '2026-11-30' }),
+      '/v1/sites/jardim/generations?from=2026-11-01&to=2026-11-30',
+      siteGenerations,
     ],
     ['getProductionProgress', (o) => getProductionProgress(o, '9'), '/v1/productions/9', progress],
   ];
@@ -392,6 +458,43 @@ describe('consultas de execuções e de custo', () => {
     expect(result.ok && result.value.costUsd).toBeNull();
   });
 
+  it('custo desconhecido de uma geração assistida segue nulo, não vira zero', async () => {
+    const options = queryClient(json(200, siteGenerations)).options;
+    const result = await getSiteGenerations(options, 'jardim', {
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect(result.ok && result.value.generations[0]).toMatchObject({ costUsd: null });
+  });
+
+  it.each([
+    ['custo do artigo', { ...articleCost, knownCostUsd: 0.02 }],
+    ['gerações do site', { ...siteGenerations, runCount: 2 }],
+  ])('%s com total diferente da soma dos itens vira contract', async (name, body) => {
+    const options = queryClient(json(200, body)).options;
+    const result =
+      name === 'custo do artigo'
+        ? await getArticleCost(options, 'jardim', 7)
+        : await getSiteGenerations(options, 'jardim', { from: '2026-11-01', to: '2026-11-30' });
+    expect(result).toMatchObject({ ok: false, error: { kind: 'contract' } });
+  });
+
+  it('codifica os segmentos do caminho das consultas novas', async () => {
+    const { doFetch, options } = queryClient(json(200, { ...articleCost, siteId: 'a/b ç' }));
+    await getArticleCost(options, 'a/b ç', 7);
+    const generations = queryClient(json(200, { ...siteGenerations, siteId: 'a/b ç' }));
+    await getSiteGenerations(generations.options, 'a/b ç', {
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect((doFetch.mock.calls[0]?.[0] as URL).href).toBe(
+      'http://generator:8080/v1/sites/a%2Fb%20%C3%A7/contents/7/cost',
+    );
+    expect((generations.doFetch.mock.calls[0]?.[0] as URL).href).toBe(
+      'http://generator:8080/v1/sites/a%2Fb%20%C3%A7/generations?from=2026-11-01&to=2026-11-30',
+    );
+  });
+
   it('codifica os segmentos do caminho', async () => {
     const { doFetch, options } = queryClient(json(200, { ...siteCost, siteId: 'a/b ç' }));
     await getSiteCost(options, 'a/b ç', { from: '2026-11-01', to: '2026-11-30' });
@@ -405,6 +508,21 @@ describe('consultas de execuções e de custo', () => {
     ['id vazio', (o: GeneratorClientOptions) => getRun(o, '')],
     ['produção sem id', (o: GeneratorClientOptions) => getProductionProgress(o, '')],
     ['conteúdo não positivo', (o: GeneratorClientOptions) => getContentRuns(o, 'jardim', 0)],
+    [
+      'custo de conteúdo não positivo',
+      (o: GeneratorClientOptions) => getArticleCost(o, 'jardim', 0),
+    ],
+    ['custo de site vazio', (o: GeneratorClientOptions) => getArticleCost(o, '', 7)],
+    [
+      'gerações com data fora do formato',
+      (o: GeneratorClientOptions) =>
+        getSiteGenerations(o, 'jardim', { from: '2026-11-01', to: '30/11/2026' }),
+    ],
+    [
+      'gerações com início depois do fim',
+      (o: GeneratorClientOptions) =>
+        getSiteGenerations(o, 'jardim', { from: '2026-12-01', to: '2026-11-30' }),
+    ],
     [
       'data fora do formato',
       (o: GeneratorClientOptions) =>

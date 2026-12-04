@@ -1,4 +1,5 @@
 import {
+  ArticleCostSchema,
   ContentRunsSchema,
   ErrorResponseSchema,
   MissingSectionsErrorSchema,
@@ -12,8 +13,10 @@ import {
   RunSchema,
   RunSourceSchema,
   SiteCostSchema,
+  SiteGenerationsSchema,
   TestCallRequestSchema,
   TestCallResponseSchema,
+  type ArticleCost,
   type ContentRuns,
   type ProduceArticleRequest,
   type ProduceArticleResponse,
@@ -23,6 +26,7 @@ import {
   type RunRecipeRequest,
   type RunRecipeResponse,
   type SiteCost,
+  type SiteGenerations,
   type TestCallResponse,
 } from '@orakel/generator-contract';
 import { z } from 'zod';
@@ -53,6 +57,14 @@ export const GENERATOR_RUN_TIMEOUT_MS = 90_000;
 /** Prefixos das consultas de execuções e de custo no motor (#1036 serve as mesmas). */
 export const RUNS_PATH = '/v1/runs';
 export const SITES_PATH = '/v1/sites';
+
+/**
+ * Últimos segmentos das consultas das telas de custo (workspace#167), sob `SITES_PATH`: custo de
+ * um artigo em `/:siteId/contents/:contentId/cost` (#1122) e gerações de um site em
+ * `/:siteId/generations` (#1123).
+ */
+export const ARTICLE_COST_SEGMENT = 'cost';
+export const SITE_GENERATIONS_SEGMENT = 'generations';
 
 /** Rota de "produzir artigo" e prefixo do andamento no motor (#1072 serve as mesmas). */
 export const PRODUCTIONS_PATH = '/v1/productions';
@@ -264,6 +276,42 @@ export async function getSiteCost(
     path: `${SITES_PATH}/${site}/cost?${query.toString()}`,
     defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
     success: SiteCostSchema,
+  });
+}
+
+/**
+ * O custo de um conteúdo de um site por produção e por etapa, com as tentativas e o total. Sem
+ * produção registrada, a lista vem vazia e o total zerado.
+ */
+export async function getArticleCost(
+  options: GeneratorClientOptions,
+  siteId: string,
+  contentId: number,
+): Promise<GeneratorResult<ArticleCost>> {
+  const site = segment(SiteIdSchema.parse(siteId));
+  const content = segment(ContentIdSchema.parse(contentId));
+  return send(options, {
+    path: `${SITES_PATH}/${site}/contents/${content}/${ARTICLE_COST_SEGMENT}`,
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: ArticleCostSchema,
+  });
+}
+
+/**
+ * As gerações de um site num período (uma linha por produção de artigo, uma por geração
+ * assistida), com o total e os totais por grupo, que o contrato confere contra as linhas.
+ */
+export async function getSiteGenerations(
+  options: GeneratorClientOptions,
+  siteId: string,
+  period: CostPeriod,
+): Promise<GeneratorResult<SiteGenerations>> {
+  const site = segment(SiteIdSchema.parse(siteId));
+  const query = new URLSearchParams(PeriodSchema.parse(period));
+  return send(options, {
+    path: `${SITES_PATH}/${site}/${SITE_GENERATIONS_SEGMENT}?${query.toString()}`,
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: SiteGenerationsSchema,
   });
 }
 
