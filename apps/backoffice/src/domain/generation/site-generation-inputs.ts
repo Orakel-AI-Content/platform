@@ -23,10 +23,9 @@ export async function siteGenerationInputs(
   siteId: string,
   kind: ExtraInstructionKind,
 ): Promise<SiteGenerationInputs> {
-  const [profile, extraInstructions] = await Promise.all([
-    siteProfileForGenerator(db, siteId),
-    extraInstructionForGenerator(db, siteId, kind),
-  ]);
+  // Em sequência: o executor pode ser uma transação, que não aceita consultas simultâneas.
+  const profile = await siteProfileForGenerator(db, siteId);
+  const extraInstructions = await extraInstructionForGenerator(db, siteId, kind);
   return toGenerationInputs(siteId, profile, extraInstructions);
 }
 
