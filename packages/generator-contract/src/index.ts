@@ -13,6 +13,8 @@
 //   produzir artigo  Backoffice → motor  ProduceArticleRequestSchema
 //                    motor → Backoffice  ProduceArticleResponseSchema (id da produção)
 //   andamento        motor → Backoffice  ProductionProgressSchema
+//   custo do artigo  motor → Backoffice  ArticleCostSchema (por produção e por etapa)
+//   gerações do site motor → Backoffice  SiteGenerationsSchema (lista, grupos e total no período)
 //   qualquer falha   motor → Backoffice  ErrorResponseSchema
 import { z } from 'zod';
 
