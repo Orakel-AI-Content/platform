@@ -5,4 +5,5 @@ export * from './generation.ts';
 export * from './operations.ts';
 export * from './preview.ts';
 export * from './releases.ts';
+export * from './site-profiles.ts';
 export * from './sites.ts';
