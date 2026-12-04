@@ -5,6 +5,7 @@ import {
   createEditorialContextAction,
   createMenuAction,
   createTaxonomyAction,
+  saveSiteProfileAction,
   updateAuthorAction,
   updateInstitutionalTextsAction,
   updateMenuAction,
@@ -38,6 +39,7 @@ vi.mock('@/domain/sites/sites.ts', () => ({ updateInstitutionalTexts: mocks.writ
 vi.mock('@/domain/generation/editorial-contexts.ts', () => ({
   createEditorialContext: mocks.write,
 }));
+vi.mock('@/domain/generation/site-profile.ts', () => ({ saveSiteProfile: mocks.write }));
 
 const editor = { email: 'editor@orakel.local', roles: ['editor'] };
 
@@ -62,6 +64,7 @@ const actions = [
     () => createEditorialContextAction('exemplo-a', { body: 'Tom leve.' }),
     '/sites/exemplo-a/contextos',
   ],
+  ['perfil do site', () => saveSiteProfileAction('exemplo-a', {}), '/sites/exemplo-a/perfil'],
 ] as const;
 
 beforeEach(() => {
@@ -120,6 +123,14 @@ describe('ações das entidades editoriais', () => {
     await createEditorialContextAction('exemplo-a', {});
 
     expect(mocks.write.mock.calls.map((call: unknown[]) => call[3])).toEqual(['Tom leve.', '']);
+  });
+
+  it('perfil do site: os campos vão ao domínio como chegaram', async () => {
+    mocks.write.mockResolvedValue({ ok: true, value: { updatedAt: new Date() } });
+
+    await saveSiteProfileAction('exemplo-a', { seo: 'palavras' });
+
+    expect(mocks.write.mock.calls[0]?.[3]).toEqual({ seo: 'palavras' });
   });
 
   it('slug repetido volta no campo slug', async () => {
