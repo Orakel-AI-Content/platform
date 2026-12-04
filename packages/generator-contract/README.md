@@ -122,4 +122,32 @@ Estados (`PRODUCTION_STATUSES`): `queued` (em espera por vaga), `running` (em pr
 pela posição; uma etapa não se repete entre as concluídas nem aparece lá enquanto está em curso
 ou é a da parada. Tetos: `BRIEF_MAX_LENGTH`, `ATTACHMENT_MAX_LENGTH` e `ATTACHMENTS_MAX_COUNT`.
 
+## Custo do artigo e gerações do site
+
+As duas respostas das telas de custo (workspace#167). Cada total vem com a lista que ele soma, e
+o schema recusa total que não bate: o custo conhecido com tolerância de ponto flutuante
+(`1e-9`), as contagens exatas. Custo desconhecido segue contado à parte, nunca como zero.
+
+```ts
+import { SiteGenerationsSchema } from '@orakel/generator-contract';
+
+const { generations, groups, knownCostUsd } = SiteGenerationsSchema.parse(body);
+```
+
+| Schema                        | Sentido            | Conteúdo                                                                                                                                          |
+| ----------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ArticleCostSchema`           | motor → Backoffice | `siteId`, `contentId`, `productions` (as que entregaram o conteúdo; vazia sem produção) e os totais                                               |
+| `ArticleProductionCostSchema` | dentro do artigo   | `productionId`, `status`, `requestedAt`, `extraInstructions` (ausente quando não havia), `stages` e os totais, que somam as etapas                |
+| `StageCostSchema`             | dentro da produção | `stageId`, `attempts` e os totais das execuções da etapa                                                                                          |
+| `SiteGenerationsSchema`       | motor → Backoffice | `siteId`, `from` e `to` (inclusivos, em UTC; a produção entra no dia em que foi pedida), `generations`, `groups` e os totais, que somam as linhas |
+| `SiteGenerationSchema`        | dentro da lista    | `kind: 'article_production'` ou `kind: 'recipe_run'` (abaixo)                                                                                     |
+| `GenerationGroupTotalSchema`  | dentro da lista    | `group` (`{ kind: 'article_production' }` ou `{ kind: 'recipe', recipeId }`) e os totais das linhas do grupo, um por grupo                        |
+
+Linha de produção de artigo: uma por produção, com `productionId`, `pipelineId`, `status`,
+`contentId` (nulo sem entrega), `startedAt` e os totais, que somam as etapas; com
+`status: 'stopped'`, `stopReason` é obrigatório. Linha de geração assistida: uma por execução,
+com `runId`, `recipe` (id e versão), `outcome`, `costUsd` e `startedAt`; conta como uma
+execução, de custo desconhecido quando `costUsd` é `null`. Traduzir o grupo para o tipo de
+conteúdo é do Backoffice.
+
 Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`.

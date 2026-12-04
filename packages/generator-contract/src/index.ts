@@ -13,6 +13,8 @@
 //   produzir artigo  Backoffice → motor  ProduceArticleRequestSchema
 //                    motor → Backoffice  ProduceArticleResponseSchema (id da produção)
 //   andamento        motor → Backoffice  ProductionProgressSchema
+//   custo do artigo  motor → Backoffice  ArticleCostSchema (por produção e por etapa)
+//   gerações do site motor → Backoffice  SiteGenerationsSchema (lista, grupos e total no período)
 //   qualquer falha   motor → Backoffice  ErrorResponseSchema
 import { z } from 'zod';
 
@@ -404,3 +406,179 @@ export const ProductionProgressSchema = z
     return pending === null || !value.completedStages.includes(pending);
   }, 'etapa em curso ou da parada já está entre as concluídas');
 export type ProductionProgress = z.infer<typeof ProductionProgressSchema>;
+
+// Custo por artigo e gerações de um site (workspace#167): as respostas das telas de custo. Cada
+// total traz a lista que ele soma, e o schema confere que bate: o custo conhecido com tolerância
+// de ponto flutuante, as contagens exatas. Custo em dólares, desconhecido contado à parte.
+
+type CostTotals = { knownCostUsd: number; runCount: number; unknownCostRunCount: number };
+
+/** Diferença aceita entre somas em dólares, só para absorver o arredondamento do ponto flutuante. */
+const COST_SUM_TOLERANCE_USD = 1e-9;
+
+function sumTotals(items: readonly CostTotals[]): CostTotals {
+  return items.reduce<CostTotals>(
+    (sum, item) => ({
+      knownCostUsd: sum.knownCostUsd + item.knownCostUsd,
+      runCount: sum.runCount + item.runCount,
+      unknownCostRunCount: sum.unknownCostRunCount + item.unknownCostRunCount,
+    }),
+    { knownCostUsd: 0, runCount: 0, unknownCostRunCount: 0 },
+  );
+}
+
+function sameTotals(a: CostTotals, b: CostTotals): boolean {
+  return (
+    Math.abs(a.knownCostUsd - b.knownCostUsd) <= COST_SUM_TOLERANCE_USD &&
+    a.runCount === b.runCount &&
+    a.unknownCostRunCount === b.unknownCostRunCount
+  );
+}
+const TOTAL_DIFFERS_FROM_ITEMS = 'total diferente da soma dos itens';
+
+/** Uma etapa de uma produção: tentativas e o custo das execuções dela. */
+export const StageCostSchema = z
+  .object({
+    stageId: StageIdSchema,
+    attempts: z.number().int().nonnegative(),
+    ...costTotals,
+  })
+  .refine(unknownWithinTotal, UNKNOWN_ABOVE_TOTAL);
+export type StageCost = z.infer<typeof StageCostSchema>;
+
+/** Uma produção que entregou o artigo, com as etapas na ordem em que rodaram e o total delas. */
+export const ArticleProductionCostSchema = z
+  .object({
+    productionId: ProductionIdSchema,
+    status: z.enum(PRODUCTION_STATUSES),
+    requestedAt: z.iso.datetime({ offset: true }),
+    /** Instruções extras que valiam no pedido; ausente quando não havia nenhuma. */
+    extraInstructions: inputFields.extraInstructions,
+    stages: z.array(StageCostSchema),
+    ...costTotals,
+  })
+  .refine(unknownWithinTotal, UNKNOWN_ABOVE_TOTAL)
+  .refine((value) => sameTotals(value, sumTotals(value.stages)), TOTAL_DIFFERS_FROM_ITEMS);
+export type ArticleProductionCost = z.infer<typeof ArticleProductionCostSchema>;
+
+/** Custo de um conteúdo de um site por produção e por etapa; sem produção, a lista vem vazia. */
+export const ArticleCostSchema = z
+  .object({
+    siteId: RunSourceSchema.shape.siteId,
+    contentId: z.number().int().positive(),
+    productions: z.array(ArticleProductionCostSchema),
+    ...costTotals,
+  })
+  .refine(unknownWithinTotal, UNKNOWN_ABOVE_TOTAL)
+  .refine((value) => sameTotals(value, sumTotals(value.productions)), TOTAL_DIFFERS_FROM_ITEMS);
+export type ArticleCost = z.infer<typeof ArticleCostSchema>;
+
+const productionLineFields = {
+  kind: z.literal('article_production'),
+  productionId: ProductionIdSchema,
+  pipelineId: PipelineIdSchema,
+  /** Conteúdo entregue; nulo enquanto não houve entrega ou se a produção parou antes dela. */
+  contentId: z.number().int().positive().nullable(),
+  startedAt: z.iso.datetime({ offset: true }),
+  ...costTotals,
+};
+
+/** Uma produção de artigo como uma linha só, com a soma das etapas; só a parada tem motivo. */
+const ProductionLineSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('queued'), ...productionLineFields }),
+  z.object({ status: z.literal('running'), ...productionLineFields }),
+  z.object({ status: z.literal('completed'), ...productionLineFields }),
+  z.object({
+    status: z.literal('stopped'),
+    ...productionLineFields,
+    stopReason: ProductionStopReasonSchema,
+  }),
+]);
+
+/** Uma execução de receita fora de produção de artigo (geração assistida numa tela). */
+const RecipeRunLineSchema = z.object({
+  kind: z.literal('recipe_run'),
+  runId: RunIdSchema,
+  recipe: RecipeRefSchema,
+  outcome: RunOutcomeSchema,
+  costUsd: CostUsdSchema,
+  startedAt: z.iso.datetime({ offset: true }),
+});
+
+/** Uma linha da lista de gerações: produção de artigo ou geração assistida. */
+export const SiteGenerationSchema = z.discriminatedUnion('kind', [
+  ProductionLineSchema,
+  RecipeRunLineSchema,
+]);
+export type SiteGeneration = z.infer<typeof SiteGenerationSchema>;
+
+/** Grupo dos totais: produção de artigo ou a receita da geração assistida. */
+export const GenerationGroupSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('article_production') }),
+  z.object({ kind: z.literal('recipe'), recipeId: RecipeRefSchema.shape.id }),
+]);
+export type GenerationGroup = z.infer<typeof GenerationGroupSchema>;
+
+export const GenerationGroupTotalSchema = z
+  .object({ group: GenerationGroupSchema, ...costTotals })
+  .refine(unknownWithinTotal, UNKNOWN_ABOVE_TOTAL);
+export type GenerationGroupTotal = z.infer<typeof GenerationGroupTotalSchema>;
+
+function lineTotals(line: SiteGeneration): CostTotals {
+  if (line.kind === 'article_production') return line;
+  return {
+    knownCostUsd: line.costUsd ?? 0,
+    runCount: 1,
+    unknownCostRunCount: line.costUsd === null ? 1 : 0,
+  };
+}
+
+function groupKey(group: GenerationGroup): string {
+  return group.kind === 'recipe' ? `recipe:${group.recipeId}` : group.kind;
+}
+
+function lineGroupKey(line: SiteGeneration): string {
+  return line.kind === 'article_production'
+    ? groupKey({ kind: 'article_production' })
+    : groupKey({ kind: 'recipe', recipeId: line.recipe.id });
+}
+
+/** Os totais por grupo cobrem exatamente os grupos das linhas, um por grupo, e batem com elas. */
+function groupsMatchLines(value: {
+  generations: SiteGeneration[];
+  groups: GenerationGroupTotal[];
+}): boolean {
+  const byGroup = new Map<string, CostTotals[]>();
+  for (const line of value.generations) {
+    const key = lineGroupKey(line);
+    byGroup.set(key, [...(byGroup.get(key) ?? []), lineTotals(line)]);
+  }
+  const keys = value.groups.map((total) => groupKey(total.group));
+  if (new Set(keys).size !== keys.length || keys.length !== byGroup.size) return false;
+  return value.groups.every((total) => {
+    const lines = byGroup.get(groupKey(total.group));
+    return lines !== undefined && sameTotals(total, sumTotals(lines));
+  });
+}
+
+/**
+ * Gerações de um site num período de datas (`from` e `to` inclusivos, em UTC; a produção entra
+ * no dia em que foi pedida), com o total do período e os totais por grupo.
+ */
+export const SiteGenerationsSchema = z
+  .object({
+    siteId: RunSourceSchema.shape.siteId,
+    from: z.iso.date(),
+    to: z.iso.date(),
+    generations: z.array(SiteGenerationSchema),
+    groups: z.array(GenerationGroupTotalSchema),
+    ...costTotals,
+  })
+  .refine(unknownWithinTotal, UNKNOWN_ABOVE_TOTAL)
+  .refine((value) => value.from <= value.to, 'período com início depois do fim')
+  .refine(
+    (value) => sameTotals(value, sumTotals(value.generations.map(lineTotals))),
+    TOTAL_DIFFERS_FROM_ITEMS,
+  )
+  .refine(groupsMatchLines, 'totais por grupo diferentes das linhas');
+export type SiteGenerations = z.infer<typeof SiteGenerationsSchema>;
