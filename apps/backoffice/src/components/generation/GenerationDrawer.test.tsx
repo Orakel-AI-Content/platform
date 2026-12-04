@@ -54,10 +54,12 @@ function Host({
   generate,
   adjust = vi.fn<(request: AdjustRequest<Output>) => Promise<Result>>(),
   onAccept = vi.fn(),
+  profileHref,
 }: {
   generate: () => Promise<Result>;
   adjust?: (request: AdjustRequest<Output>) => Promise<Result>;
   onAccept?: (output: Output) => void;
+  profileHref?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -73,6 +75,7 @@ function Host({
         onAccept={onAccept}
         onClose={() => setOpen(false)}
         renderOutput={(output) => <p>{output.text}</p>}
+        profileHref={profileHref}
       />
     </>
   );
@@ -239,6 +242,32 @@ describe('GenerationDrawer', () => {
     expect(items.map((item) => item.textContent)).toEqual(['Tema e público', 'Ficha de fatos']);
     expect(within(dialog).queryByRole('region', { name: 'Proposta' })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Aceitar' })).toBeNull();
+    expect(within(dialog).queryByRole('link')).toBeNull();
+  });
+
+  it('com o endereço do perfil, cada seção ausente leva à âncora dela no perfil', async () => {
+    const user = userEvent.setup();
+    render(
+      <Host
+        profileHref="/sites/blog-a/perfil"
+        generate={() =>
+          Promise.resolve({
+            ok: false,
+            reason: 'missing_sections',
+            missingSections: ['theme_audience', 'fact_sheet'],
+          })
+        }
+      />,
+      { container: app },
+    );
+    const dialog = await open(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Gerar proposta' }));
+
+    const links = await within(dialog).findAllByRole('link');
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Tema e público', '/sites/blog-a/perfil#secao-theme_audience'],
+      ['Ficha de fatos', '/sites/blog-a/perfil#secao-fact_sheet'],
+    ]);
   });
 
   it('com o motor fora do ar, mostra a falha e tenta de novo', async () => {

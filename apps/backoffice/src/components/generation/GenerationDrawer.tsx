@@ -1,6 +1,7 @@
 'use client';
 
 import { COMMENT_MAX_LENGTH } from '@orakel/generator-contract';
+import Link from 'next/link';
 import { useId, useRef, useState, type ReactNode } from 'react';
 
 import { ActionAlert } from '@/components/shared/ActionFeedback.tsx';
@@ -44,6 +45,12 @@ export type GenerationDrawerProps<T> = {
   onClose: () => void;
   /** Desenha a proposta, cujo formato varia por receita. */
   renderOutput: (output: T) => ReactNode;
+  /**
+   * Endereço da tela "Perfil do site" (`/sites/<site>/perfil`). Com ele, cada seção ausente do
+   * aviso vira link para a âncora `#secao-<id>` dela no perfil; sem ele (tela que não pertence a
+   * site), o aviso só lista as seções.
+   */
+  profileHref?: string;
 };
 
 export function GenerationDrawer<T>({
@@ -54,6 +61,7 @@ export function GenerationDrawer<T>({
   onAccept,
   onClose,
   renderOutput,
+  profileHref,
 }: GenerationDrawerProps<T>) {
   const commentId = useId();
   const [proposal, setProposal] = useState<Proposal<T> | null>(null);
@@ -171,7 +179,18 @@ export function GenerationDrawer<T>({
             <p>O perfil do site não tem as seções que esta geração exige:</p>
             <ul className="mt-1 list-disc ps-5">
               {failure.missingSections.map((section) => (
-                <li key={section}>{PROFILE_SECTION_LABEL[section]}</li>
+                <li key={section}>
+                  {profileHref ? (
+                    <Link
+                      href={`${profileHref}#secao-${section}`}
+                      className="underline underline-offset-4"
+                    >
+                      {PROFILE_SECTION_LABEL[section]}
+                    </Link>
+                  ) : (
+                    PROFILE_SECTION_LABEL[section]
+                  )}
+                </li>
               ))}
             </ul>
           </Alert>
