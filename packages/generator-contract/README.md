@@ -42,15 +42,16 @@ const { output, recipe, summary } = RunRecipeResponseSchema.parse(body);
 const { text } = ExampleRecipeOutputSchema.parse(output); // recipe.id === EXAMPLE_RECIPE_ID
 ```
 
-| Schema                            | Sentido            | Conteúdo                                                                                                                                                                                            |
-| --------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RunRecipeRequestSchema`          | Backoffice → motor | `mode` (`generate` ou `adjust`), `recipeId`, `profile`, `extraInstructions` e `references` (material de consulta) opcionais; no ajuste, também `currentOutput`, `comment` (obrigatório) e `summary` |
-| `RunRecipeResponseSchema`         | motor → Backoffice | `output`, `recipe` (`id`, `version`), `model`, `usage` e `summary` (pode vir vazio numa geração)                                                                                                    |
-| `RunRecipeErrorResponseSchema`    | motor → Backoffice | um erro do `ErrorResponseSchema` ou o `MissingSectionsErrorSchema`                                                                                                                                  |
-| `MissingSectionsErrorSchema`      | motor → Backoffice | `error.code: 'missing_profile_sections'`, `error.message` e `error.missingSections` (ao menos uma seção)                                                                                            |
-| `ProfileSchema`                   | dentro do pedido   | mapa seção → texto; seção ausente ou vazia não é erro de contrato, id fora de `PROFILE_SECTION_IDS` é                                                                                               |
-| `ExampleRecipeOutputSchema`       | saída da receita   | `text` não vazio, para a receita `EXAMPLE_RECIPE_ID`                                                                                                                                                |
-| `ReferenceTestRecipeOutputSchema` | saída da receita   | `text` não vazio, para a receita de teste do material de consulta `REFERENCE_TEST_RECIPE_ID`                                                                                                        |
+| Schema                            | Sentido            | Conteúdo                                                                                                                                                                                                                      |
+| --------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RunRecipeRequestSchema`          | Backoffice → motor | `mode` (`generate` ou `adjust`), `recipeId`, `profile`, `extraInstructions`, `references` (material de consulta) e `request` (pedido livre) opcionais; no ajuste, também `currentOutput`, `comment` (obrigatório) e `summary` |
+| `RunRecipeResponseSchema`         | motor → Backoffice | `output`, `recipe` (`id`, `version`), `model`, `usage` e `summary` (pode vir vazio numa geração)                                                                                                                              |
+| `RunRecipeErrorResponseSchema`    | motor → Backoffice | um erro do `ErrorResponseSchema` ou o `MissingSectionsErrorSchema`                                                                                                                                                            |
+| `MissingSectionsErrorSchema`      | motor → Backoffice | `error.code: 'missing_profile_sections'`, `error.message` e `error.missingSections` (ao menos uma seção)                                                                                                                      |
+| `ProfileSchema`                   | dentro do pedido   | mapa seção → texto; seção ausente ou vazia não é erro de contrato, id fora de `PROFILE_SECTION_IDS` é                                                                                                                         |
+| `ExampleRecipeOutputSchema`       | saída da receita   | `text` não vazio, para a receita `EXAMPLE_RECIPE_ID`                                                                                                                                                                          |
+| `ReferenceTestRecipeOutputSchema` | saída da receita   | `text` não vazio, para a receita de teste do material de consulta `REFERENCE_TEST_RECIPE_ID`                                                                                                                                  |
+| `SiteProfileRecipeOutputSchema`   | saída da receita   | um texto não vazio por seção de `PROPOSED_PROFILE_SECTION_IDS` (todas obrigatórias, nenhuma outra chave), para a receita do perfil do site `SITE_PROFILE_RECIPE_ID`                                                           |
 
 Seções do perfil (`PROFILE_SECTION_IDS`): `theme_audience` (tema e público), `editorial_style`
 (linha editorial e estilo), `seo`, `monetization`, `visual_style` e `fact_sheet` (ficha de
@@ -60,8 +61,12 @@ tamanho são constantes: `PROFILE_SECTION_MAX_LENGTH`, `EXTRA_INSTRUCTIONS_MAX_L
 `COMMENT_MAX_LENGTH` e `SUMMARY_MAX_LENGTH`. `references` é conteúdo não confiável (o lido da
 web ou de um anexo), até `REFERENCES_MAX_COUNT` textos de até `REFERENCE_MAX_LENGTH`: o motor o
 leva ao modelo como material de consulta, nunca como instrução, e a execução registrada o
-guarda nas entradas (`RunInputsSchema`). O erro de seção ausente fica fora de `ERROR_CODES`
-para o erro comum seguir sem a lista.
+guarda nas entradas (`RunInputsSchema`). `request` é o pedido livre da pessoa para esta
+geração (como a descrição curta do site), até `REQUEST_MAX_LENGTH` caracteres, diferente das
+instruções extras do site; a execução registrada também o guarda nas entradas. A receita do
+perfil propõe de uma vez as seções de `PROPOSED_PROFILE_SECTION_IDS`, que são as de
+`PROFILE_SECTION_IDS` sem `fact_sheet`: a ficha de fatos só a pessoa preenche. O erro de seção
+ausente fica fora de `ERROR_CODES` para o erro comum seguir sem a lista.
 
 ## Execuções e custo
 
