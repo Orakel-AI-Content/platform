@@ -312,14 +312,17 @@ Para chamar o motor a partir do Backoffice (devolve o texto da chamada de teste)
 infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-test.ts
 ```
 
-Para consultar as execuções registradas e o custo (uma execução, as de um conteúdo ou o total de
-um site num período, com datas inclusivas em UTC); com o motor fora do ar, o comando avisa e sai
-com erro, sem mostrar valor nenhum:
+Para consultar as execuções registradas e o custo (uma execução, as de um conteúdo, o total de um
+site num período, o custo de um artigo por etapa ou as gerações de um site num período, com datas
+inclusivas em UTC; custo nulo aparece como "desconhecido"); com o motor fora do ar, o comando
+avisa e sai com erro, sem mostrar valor nenhum:
 
 ```sh
 infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-runs.ts run <id>
 infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-runs.ts content <site> <conteúdo>
 infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-runs.ts cost <site> 2026-11-01 2026-11-30
+infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-runs.ts article-cost <site> <conteúdo>
+infra/local/compose.sh exec -T backoffice-worker node src/bin/generator-runs.ts generations <site> 2026-11-01 2026-11-30
 ```
 
 Para pedir ao motor o artigo de exemplo e acompanhar as etapas até ele chegar "em revisão" no
