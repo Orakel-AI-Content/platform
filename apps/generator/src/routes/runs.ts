@@ -1,8 +1,9 @@
 // Consultas de execuções e de custo (workspace#185, R3): o Backoffice nunca lê as tabelas do
-// motor, pede a ele. Três rotas GET, atrás do Bearer como as demais:
+// motor, pede a ele. Quatro rotas GET, atrás do Bearer como as demais:
 //
 //   GET /v1/runs/:id                                 RunSchema; id desconhecido: not_found
 //   GET /v1/sites/:siteId/contents/:contentId/runs   ContentRunsSchema, por ordem de início
+//   GET /v1/sites/:siteId/contents/:contentId/cost   ArticleCostSchema, por produção e etapa
 //   GET /v1/sites/:siteId/cost?from=&to=             SiteCostSchema; datas inclusivas, em UTC
 //
 // Caminho e período são validados antes de qualquer consulta. Os totais saem do SQL (o
@@ -11,20 +12,23 @@
 // Execução ainda aberta (`running`, platform#1035) não aparece nem soma: o contrato só conhece
 // desfechos, e ela entra quando a rota de executar receita a fecha.
 import {
+  ArticleCostSchema,
   ContentRunsSchema,
+  ProduceArticleRequestSchema,
   RunInputsSchema,
   RunSchema,
   RunSourceSchema,
   SiteCostSchema,
+  type ArticleCost,
   type ContentRuns,
   type ErrorCode,
   type Run,
   type SiteCost,
 } from '@orakel/generator-contract';
-import { and, asc, eq, gte, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.ts';
-import { executions } from '../db/schema.ts';
+import { executions, productions, productionSteps } from '../db/schema.ts';
 
 /** Prefixos dos caminhos; o cliente do Backoffice monta os mesmos. */
 export const RUNS_PATH = '/v1/runs';
@@ -36,6 +40,7 @@ export type QueryResult<T> =
 export type QueryRoute =
   | { kind: 'run'; id: string }
   | { kind: 'content-runs'; siteId: string; contentId: string }
+  | { kind: 'article-cost'; siteId: string; contentId: string }
   | { kind: 'site-cost'; siteId: string };
 
 /**
@@ -58,6 +63,9 @@ export function matchQueryRoute(pathname: string): QueryRoute | null | 'bad_requ
   if (rest.length === 1 && rest[0] === 'cost') return { kind: 'site-cost', siteId: first };
   if (rest.length === 3 && rest[0] === 'contents' && rest[2] === 'runs') {
     return { kind: 'content-runs', siteId: first, contentId: rest[1] ?? '' };
+  }
+  if (rest.length === 3 && rest[0] === 'contents' && rest[2] === 'cost') {
+    return { kind: 'article-cost', siteId: first, contentId: rest[1] ?? '' };
   }
   return null;
 }
@@ -184,6 +192,103 @@ export async function getContentRuns(
   };
 }
 
+type CostTotals = { knownCostUsd: number; runCount: number; unknownCostRunCount: number };
+
+function addTotals(items: readonly CostTotals[]): CostTotals {
+  return items.reduce<CostTotals>(
+    (sum, item) => ({
+      knownCostUsd: sum.knownCostUsd + item.knownCostUsd,
+      runCount: sum.runCount + item.runCount,
+      unknownCostRunCount: sum.unknownCostRunCount + item.unknownCostRunCount,
+    }),
+    { knownCostUsd: 0, runCount: 0, unknownCostRunCount: 0 },
+  );
+}
+
+/** Só a instrução extra do pedido gravado; o resto do pedido não sai na consulta. */
+const RequestExtraInstructionsSchema = ProduceArticleRequestSchema.pick({
+  extraInstructions: true,
+});
+
+/**
+ * Custo de um conteúdo pelas produções que o entregaram (workspace#167). As execuções de etapa
+ * não têm `content_id`: o vínculo vem da produção, e a execução, da etapa (`step_id`). Cada etapa
+ * soma as execuções com desfecho no SQL, inclusive as tentativas que falharam; o total da produção
+ * e o do conteúdo somam as etapas, e o contrato confere que batem.
+ */
+export async function getArticleCost(
+  db: Db,
+  rawSiteId: string,
+  rawContentId: string,
+): Promise<QueryResult<ArticleCost>> {
+  const siteId = SiteIdSchema.safeParse(rawSiteId);
+  const contentId = ContentIdSchema.safeParse(rawContentId);
+  if (!siteId.success || !contentId.success) {
+    return { ok: false, code: 'bad_request', message: 'Site ou conteúdo fora do formato' };
+  }
+  const delivered = await db
+    .select({
+      id: productions.id,
+      state: productions.state,
+      request: productions.request,
+      createdAt: productions.createdAt,
+    })
+    .from(productions)
+    .where(and(eq(productions.siteId, siteId.data), eq(productions.contentId, contentId.data)))
+    .orderBy(asc(productions.createdAt), asc(productions.id));
+  const stages =
+    delivered.length === 0
+      ? []
+      : await db
+          .select({
+            productionId: productionSteps.productionId,
+            stageId: productionSteps.step,
+            attempts: productionSteps.attempts,
+            knownCostUsd: knownCost,
+            runCount: sql<number>`count(${executions.id})::int`,
+            unknownCostRunCount: sql<number>`(count(${executions.id}) filter (where ${executions.costUsd} is null))::int`,
+          })
+          .from(productionSteps)
+          .leftJoin(executions, and(eq(executions.stepId, productionSteps.id), finished))
+          .where(
+            inArray(
+              productionSteps.productionId,
+              delivered.map((production) => production.id),
+            ),
+          )
+          .groupBy(productionSteps.id)
+          .orderBy(asc(productionSteps.startedAt), asc(productionSteps.id));
+  const productionCosts = delivered.map((production) => {
+    const own = stages
+      .filter((stage) => stage.productionId === production.id)
+      .map((stage) => ({
+        stageId: stage.stageId,
+        attempts: stage.attempts,
+        knownCostUsd: Number(stage.knownCostUsd),
+        runCount: stage.runCount,
+        unknownCostRunCount: stage.unknownCostRunCount,
+      }));
+    const { extraInstructions } = RequestExtraInstructionsSchema.parse(production.request);
+    return {
+      productionId: String(production.id),
+      status: production.state,
+      requestedAt: production.createdAt.toISOString(),
+      ...(extraInstructions === undefined ? {} : { extraInstructions }),
+      stages: own,
+      ...addTotals(own),
+    };
+  });
+  return {
+    ok: true,
+    value: ArticleCostSchema.parse({
+      siteId: siteId.data,
+      contentId: contentId.data,
+      productions: productionCosts,
+      ...addTotals(productionCosts),
+    }),
+  };
+}
+
 export async function getSiteCost(
   db: Db,
   rawSiteId: string,
@@ -228,12 +333,14 @@ export function runQuery(
   db: Db,
   route: QueryRoute,
   params: URLSearchParams,
-): Promise<QueryResult<Run | ContentRuns | SiteCost>> {
+): Promise<QueryResult<Run | ContentRuns | ArticleCost | SiteCost>> {
   switch (route.kind) {
     case 'run':
       return getRun(db, route.id);
     case 'content-runs':
       return getContentRuns(db, route.siteId, route.contentId);
+    case 'article-cost':
+      return getArticleCost(db, route.siteId, route.contentId);
     case 'site-cost':
       return getSiteCost(db, route.siteId, params);
   }
