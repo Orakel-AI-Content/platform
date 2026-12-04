@@ -102,7 +102,7 @@ describe('GenerationCostSummary', () => {
 });
 
 describe('GenerationCostTable', () => {
-  it('uma linha por geração, com data em UTC, tipo, estado e custo', () => {
+  it('uma linha por geração, com data em UTC, tipo, estado, custo e o botão de detalhe', () => {
     render(
       <GenerationCostTable
         rows={[
@@ -110,6 +110,7 @@ describe('GenerationCostTable', () => {
           { generation: assisted, kind: 'Perfil do site' },
           { generation: unknown, kind: 'Outros' },
         ]}
+        loadDetail={vi.fn()}
       />,
     );
     const rows = screen.getAllByRole('row').slice(1);
@@ -124,6 +125,7 @@ describe('GenerationCostTable', () => {
       'Artigo',
       'Interrompidateto de custo atingido',
       'US$ 0,25',
+      '',
     ]);
     // 00:30 UTC do dia 1 não volta para novembro.
     expect(cells[1]).toEqual([
@@ -131,6 +133,7 @@ describe('GenerationCostTable', () => {
       'Perfil do site',
       'Concluída',
       'US$ 0,0123',
+      '',
     ]);
     expect(cells[2]?.[1]).toBe('Outros');
     expect(cells[2]?.[3]).toBe('custo desconhecido');

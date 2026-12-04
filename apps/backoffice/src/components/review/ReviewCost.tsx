@@ -29,7 +29,8 @@ const NONE = 'Não há custo de geração registrado: este conteúdo não foi pr
 
 const attempts = (count: number) => `${String(count)} ${count === 1 ? 'tentativa' : 'tentativas'}`;
 
-function Stages({ stages, label }: { stages: StageCost[]; label: string }) {
+/** As etapas de uma produção, com tentativas e custo; também no detalhe da geração (#1127). */
+export function StageCostList({ stages, label }: { stages: StageCost[]; label: string }) {
   return (
     <ul aria-label={label} className="divide-y divide-gray-200 dark:divide-gray-700">
       {stages.map((stage) => (
@@ -73,7 +74,7 @@ export function ReviewCost({ cost, timeZone }: { cost: ReviewCostState; timeZone
               </span>
             </p>
             {cost.cost.productions.length === 1 ? (
-              <Stages stages={cost.cost.productions[0]!.stages} label="Etapas" />
+              <StageCostList stages={cost.cost.productions[0]!.stages} label="Etapas" />
             ) : (
               cost.cost.productions.map((production) => {
                 const requested = formatDateTime(new Date(production.requestedAt), timeZone);
@@ -82,7 +83,7 @@ export function ReviewCost({ cost, timeZone }: { cost: ReviewCostState; timeZone
                     <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                       Produção pedida em {requested}
                     </h3>
-                    <Stages
+                    <StageCostList
                       stages={production.stages}
                       label={`Etapas da produção de ${requested}`}
                     />

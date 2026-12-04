@@ -672,6 +672,31 @@ Na Visão geral do site (`sites/[site]/page.tsx`, #596), o mesmo cartão em
 - **Vazio:** site sem conteúdo mostra os cartões com zero, nunca um `EmptyState`: o "Criar
   conteúdo" continua ao alcance.
 
+O mesmo padrão no "Custo da geração" do site (`sites/[site]/custos/page.tsx`, workspace#167),
+em dólares, sem conversão, com o custo não calculado como "custo desconhecido", nunca zero:
+
+- **Cabeçalho:** `GenerationCostHeader` (`src/components/generation/`, do `AudienceHeader`):
+  o `h1` e o `Select` do mês (`?mes=AAAA-MM`, em UTC, como o motor soma).
+- **Cartões:** `GenerationCostSummary`: o total do mês e um cartão por tipo de conteúdo, com
+  as execuções que ficaram fora da soma por custo desconhecido.
+- **Tabela:** `GenerationCostTable`, `DataTable` com `useListTable` no `AdaptiveCard`, sem
+  toolbar: data em UTC, tipo, estado (`StateTag`, com o motivo da parada embaixo) e custo. O
+  artigo é uma linha só, com a soma das etapas; a geração assistida, uma linha por execução.
+- **Detalhe:** a última coluna de cada linha tem o `IconButton` "Ver detalhe", que abre o
+  `GenerationCostDrawer` (#1127), o `Drawer` do Ecme à direita, no molde do
+  `SiteExecutionDrawer`; a linha em si não é clicável, e o foco volta ao botão ao fechar. Ao
+  abrir, o painel pede só a linha aberta pela Server Action `generationDetailAction` (o domínio
+  confere `site.read` e o site da geração), com a espera numa região `role="status"`. Geração
+  assistida: receita e versão, modelo, tokens de entrada e de saída, custo, duração, desfecho
+  (com o motivo da falha) e a instrução extra que valia, ou "Nenhuma instrução extra valia
+  nesta geração.". Artigo: estado, data do pedido, instrução extra do pedido, total e as etapas
+  com tentativas e custo (`StageCostList`, a mesma lista do custo na revisão). O artigo ainda
+  sem conteúdo entregue não tem detalhe por etapa no motor: o painel mostra estado, motivo e o
+  custo já gasto da própria linha e avisa, sem chamar o motor. Perfil, prompt e saída nunca
+  aparecem. Geração de outro site é "não encontrada"; motor fora do ar, o `Alert` `warning`.
+- **Motor fora do ar:** trilha, título e seletor ficam; o `Alert` "Custo indisponível" ocupa o
+  lugar dos cartões e da tabela. Sem gerações no mês, só o `EmptyState`.
+
 ### Retorno das ações
 
 - **Retorno:** o resultado de uma ação é um `ActionResult` (`{ ok, message }`,
