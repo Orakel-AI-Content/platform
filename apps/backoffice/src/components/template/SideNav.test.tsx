@@ -109,7 +109,7 @@ describe('SideNav', () => {
     ).toEqual(['Visão geral', 'Configuração do site', 'Mudanças pendentes']);
   });
 
-  it('editor: sem "Configuração do site" (site.configure), com "Textos institucionais" em Estrutura', () => {
+  it('editor: sem "Configuração do site" (site.configure), com "Textos institucionais" e "Perfil do site"', () => {
     renderAt('/sites/exemplo-a/midia', 'editor');
 
     expect(
@@ -126,6 +126,7 @@ describe('SideNav', () => {
       'Taxonomias',
       'Menus',
       'Textos institucionais',
+      'Perfil do site',
       'Contextos editoriais',
       'Geração',
       'Audiência',
