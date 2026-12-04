@@ -86,6 +86,7 @@ const TABLES = [
   'site_sequences',
   'site_policy_triggers',
   'generation_runs',
+  'site_profiles',
   'editorial_contexts',
   'release_rollout_sites',
   'release_rollouts',
