@@ -20,16 +20,21 @@ import {
   ProduceArticleResponseSchema,
   ProductionProgressSchema,
   PROFILE_SECTION_IDS,
+  PROFILE_SECTION_MAX_LENGTH,
+  PROPOSED_PROFILE_SECTION_IDS,
   ProfileSchema,
   ProfileSectionIdSchema,
   RunRecipeErrorResponseSchema,
   REFERENCE_MAX_LENGTH,
   REFERENCES_MAX_COUNT,
+  REQUEST_MAX_LENGTH,
   RunInputsSchema,
   RunRecipeRequestSchema,
   RunRecipeResponseSchema,
   RunSchema,
   SiteCostSchema,
+  SITE_PROFILE_RECIPE_ID,
+  SiteProfileRecipeOutputSchema,
   SUMMARY_MAX_LENGTH,
   TestCallRequestSchema,
   TestCallResponseSchema,
@@ -245,6 +250,55 @@ describe('material de consulta em executar receita', () => {
   });
 });
 
+describe('pedido livre em executar receita', () => {
+  const generateInputs = { mode: 'generate', profile };
+  const adjustInputs = {
+    mode: 'adjust',
+    profile,
+    currentOutput: { text: 'Olá.' },
+    comment: 'Mais curto.',
+    summary: '',
+  };
+  const generate = { ...generateInputs, recipeId: EXAMPLE_RECIPE_ID };
+  const adjust = { ...adjustInputs, recipeId: EXAMPLE_RECIPE_ID };
+
+  it.each([
+    ['geração', generate],
+    ['ajuste', adjust],
+  ])('aceita o pedido na %s com e sem o texto, sem espaços nas pontas', (_, base) => {
+    expect(RunRecipeRequestSchema.safeParse(base).success).toBe(true);
+    const parsed = RunRecipeRequestSchema.parse({ ...base, request: '  Site de jardinagem.  ' });
+    expect(parsed.request).toBe('Site de jardinagem.');
+    const full = { ...base, request: 'a'.repeat(REQUEST_MAX_LENGTH) };
+    expect(RunRecipeRequestSchema.safeParse(full).success).toBe(true);
+  });
+
+  it.each([
+    ['geração', generate],
+    ['ajuste', adjust],
+  ])('recusa na %s o texto acima do teto ou vazio', (_, base) => {
+    const long = { ...base, request: 'a'.repeat(REQUEST_MAX_LENGTH + 1) };
+    expect(RunRecipeRequestSchema.safeParse(long).success).toBe(false);
+    expect(RunRecipeRequestSchema.safeParse({ ...base, request: '   ' }).success).toBe(false);
+  });
+
+  it('é aditivo: o pedido de antes segue válido e igual, na versão 1 do contrato', () => {
+    expect(CONTRACT_VERSION).toBe(1);
+    expect(RunRecipeRequestSchema.parse(generate)).toEqual(generate);
+    expect(RunRecipeRequestSchema.parse(adjust)).toEqual(adjust);
+  });
+
+  it('as entradas da execução guardam o texto, na geração e no ajuste', () => {
+    expect(RunInputsSchema.parse({ ...generateInputs, request: 'Jardinagem.' })).toMatchObject({
+      request: 'Jardinagem.',
+    });
+    expect(RunInputsSchema.parse({ ...adjustInputs, request: 'Jardinagem.' })).toMatchObject({
+      request: 'Jardinagem.',
+    });
+    expect(RunInputsSchema.parse(generateInputs)).not.toHaveProperty('request');
+  });
+});
+
 describe('resposta de executar receita', () => {
   const response = {
     output: { text: 'Olá.' },
@@ -284,6 +338,45 @@ describe('saída da receita de exemplo', () => {
   it('aceita um texto e recusa texto vazio', () => {
     expect(ExampleRecipeOutputSchema.safeParse({ text: 'Olá.' }).success).toBe(true);
     expect(ExampleRecipeOutputSchema.safeParse({ text: '  ' }).success).toBe(false);
+  });
+});
+
+describe('saída da receita do perfil do site', () => {
+  const output = {
+    theme_audience: 'Jardinagem para quem mora em apartamento.',
+    editorial_style: 'Tom próximo, frases curtas.',
+    seo: 'Plantas de sombra, horta em vaso.',
+    monetization: 'Afiliados de vasos e substratos.',
+    visual_style: 'Verde, fotos claras.',
+  };
+
+  it('tem id próprio e propõe as cinco seções do perfil, sem a ficha de fatos', () => {
+    expect(SITE_PROFILE_RECIPE_ID).not.toBe(EXAMPLE_RECIPE_ID);
+    expect(PROPOSED_PROFILE_SECTION_IDS).toEqual(
+      PROFILE_SECTION_IDS.filter((id) => id !== 'fact_sheet'),
+    );
+  });
+
+  it('aceita texto em cada seção, sem espaços nas pontas', () => {
+    const parsed = SiteProfileRecipeOutputSchema.parse({ ...output, seo: '  Horta em vaso.  ' });
+    expect(parsed).toEqual({ ...output, seo: 'Horta em vaso.' });
+  });
+
+  it.each(PROPOSED_PROFILE_SECTION_IDS)('exige texto não vazio em %s', (section) => {
+    const missing: Record<string, string> = { ...output };
+    delete missing[section];
+    expect(SiteProfileRecipeOutputSchema.safeParse(missing).success).toBe(false);
+    expect(SiteProfileRecipeOutputSchema.safeParse({ ...output, [section]: '  ' }).success).toBe(
+      false,
+    );
+  });
+
+  it('recusa a ficha de fatos, chave desconhecida e seção acima do teto', () => {
+    const withFacts = { ...output, fact_sheet: 'Responsável: Ana.' };
+    expect(SiteProfileRecipeOutputSchema.safeParse(withFacts).success).toBe(false);
+    expect(SiteProfileRecipeOutputSchema.safeParse({ ...output, extra: 'x' }).success).toBe(false);
+    const long = { ...output, seo: 'a'.repeat(PROFILE_SECTION_MAX_LENGTH + 1) };
+    expect(SiteProfileRecipeOutputSchema.safeParse(long).success).toBe(false);
   });
 });
 
