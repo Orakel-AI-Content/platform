@@ -6,8 +6,9 @@
 //   POST /v1/test-call   chamada de teste ao LLM (routes/test-call.ts)
 //   POST /v1/run-recipe  executar receita, geração e ajuste (routes/run-recipe.ts), com a
 //                        execução registrada (executions.ts)
-//   GET /v1/runs/:id, /v1/sites/:siteId/contents/:contentId/runs, /v1/sites/:siteId/cost
-//                        consultas de execuções e de custo (routes/runs.ts)
+//   GET /v1/runs/:id, /v1/sites/:siteId/contents/:contentId/runs, /v1/sites/:siteId/cost,
+//       /v1/sites/:siteId/generations
+//                        consultas de execuções, de custo e de gerações (routes/runs.ts)
 //   POST /v1/productions, GET /v1/productions/:id
 //                        produzir artigo e consultar o andamento (routes/productions.ts)
 //
