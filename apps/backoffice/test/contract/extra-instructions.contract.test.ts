@@ -10,6 +10,7 @@ import {
   extraInstructionForGenerator,
   getExtraInstructions,
   saveExtraInstruction,
+  saveExtraInstructions,
   type ExtraInstructionKind,
 } from '../../src/domain/generation/extra-instructions.ts';
 import { createSite } from '../../src/domain/sites/sites.ts';
@@ -126,5 +127,44 @@ describe('instruções extras', () => {
       sql`select count(*)::int as total from graphile_worker._private_jobs`,
     );
     expect({ pending: pending?.total, jobs: jobs.rows[0]?.total }).toEqual({ pending: 0, jobs: 0 });
+  });
+
+  it('salvar os cinco grava os preenchidos, apaga os vazios e só toca no próprio site', async () => {
+    await save('exemplo-b', 'article', 'Do outro site.');
+    await save('exemplo-a', 'author', 'Bio antiga.');
+    const saved = await db.transaction((tx) =>
+      saveExtraInstructions(tx, editor, 'exemplo-a', {
+        article: ' Frases curtas. ',
+        author: '',
+        taxonomy: 'Tags no singular.',
+        policies: '',
+        seo: '',
+      }),
+    );
+    expect(saved).toMatchObject({ ok: true });
+    const a = await read('exemplo-a');
+    expect(Object.keys(a).sort()).toEqual(['article', 'taxonomy']);
+    expect(a.article?.body).toBe('Frases curtas.');
+    expect(await read('exemplo-b')).toMatchObject({ article: { body: 'Do outro site.' } });
+    expect(Object.keys(await read('exemplo-b'))).toEqual(['article']);
+  });
+
+  it('salvar os cinco com um acima do teto não grava nenhum', async () => {
+    await save('exemplo-a', 'seo', 'Antes.');
+    const result = await db.transaction((tx) =>
+      saveExtraInstructions(tx, editor, 'exemplo-a', {
+        article: 'Novo.',
+        author: 'Nova bio.',
+        taxonomy: '',
+        policies: 'x'.repeat(EXTRA_INSTRUCTIONS_MAX_LENGTH + 1),
+        seo: '',
+      }),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      issues: [{ code: 'extra_instruction.too_long', path: ['policies'] }],
+    });
+    expect(await read('exemplo-a')).toMatchObject({ seo: { body: 'Antes.' } });
+    expect(await rows()).toBe(1);
   });
 });

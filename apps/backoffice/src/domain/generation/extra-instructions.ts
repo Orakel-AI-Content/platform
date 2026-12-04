@@ -1,4 +1,4 @@
-import type { Result } from '@orakel/content-model';
+import type { Issue, Result } from '@orakel/content-model';
 import { EXTRA_INSTRUCTIONS_MAX_LENGTH } from '@orakel/generator-contract';
 import { and, eq } from 'drizzle-orm';
 
@@ -90,20 +90,55 @@ export async function saveExtraInstruction(
       ],
     };
   }
-  const text = typeof body === 'string' ? body.trim() : '';
-  if (text.length > EXTRA_INSTRUCTIONS_MAX_LENGTH) {
-    return {
-      ok: false,
-      issues: [
-        {
-          code: 'extra_instruction.too_long',
-          message: `Use até ${EXTRA_INSTRUCTIONS_MAX_LENGTH} caracteres`,
-          path: ['body'],
-        },
-      ],
-    };
-  }
+  const text = normalize(body);
+  if (text.length > EXTRA_INSTRUCTIONS_MAX_LENGTH)
+    return { ok: false, issues: [tooLong(['body'])] };
+  return write(tx, actor, siteId, { [kind]: text });
+}
 
+/**
+ * Grava as instruções dos cinco tipos de uma vez, como a tela as salva: tudo ou nada. Cada
+ * texto chega aparado; tipo ausente ou vazio fica sem instrução. Os cinco são conferidos
+ * antes de tocar no banco, e o texto acima do teto volta no caminho do próprio tipo.
+ */
+export async function saveExtraInstructions(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  input: Partial<Record<ExtraInstructionKind, unknown>>,
+): Promise<Result<{ updatedAt: Date }>> {
+  const allowed = requireRole(actor, 'content.write');
+  if (!allowed.ok) return allowed;
+
+  const texts = Object.fromEntries(
+    EXTRA_INSTRUCTION_KINDS.map((kind) => [kind, normalize(input[kind])]),
+  ) as Record<ExtraInstructionKind, string>;
+  const issues = EXTRA_INSTRUCTION_KINDS.filter(
+    (kind) => texts[kind].length > EXTRA_INSTRUCTIONS_MAX_LENGTH,
+  ).map((kind) => tooLong([kind]));
+  if (issues.length > 0) return { ok: false, issues };
+  return write(tx, actor, siteId, texts);
+}
+
+function normalize(body: unknown): string {
+  return typeof body === 'string' ? body.trim() : '';
+}
+
+function tooLong(path: string[]): Issue {
+  return {
+    code: 'extra_instruction.too_long',
+    message: `Use até ${EXTRA_INSTRUCTIONS_MAX_LENGTH} caracteres`,
+    path,
+  };
+}
+
+/** Grava os textos já validados: vazio apaga a linha do tipo. */
+async function write(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  texts: Partial<Record<ExtraInstructionKind, string>>,
+): Promise<Result<{ updatedAt: Date }>> {
   const [site] = await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId));
   if (site === undefined) {
     return {
@@ -112,17 +147,19 @@ export async function saveExtraInstruction(
     };
   }
   const updatedAt = new Date();
-  if (text === '') {
-    await tx.delete(siteExtraInstructions).where(byKey(siteId, kind));
-    return { ok: true, value: { updatedAt } };
+  for (const [kind, text] of Object.entries(texts) as [ExtraInstructionKind, string][]) {
+    if (text === '') {
+      await tx.delete(siteExtraInstructions).where(byKey(siteId, kind));
+      continue;
+    }
+    await tx
+      .insert(siteExtraInstructions)
+      .values({ siteId, textKind: kind, body: text, updatedBy: actor.email, updatedAt })
+      .onConflictDoUpdate({
+        target: [siteExtraInstructions.siteId, siteExtraInstructions.textKind],
+        set: { body: text, updatedBy: actor.email, updatedAt },
+      });
   }
-  await tx
-    .insert(siteExtraInstructions)
-    .values({ siteId, textKind: kind, body: text, updatedBy: actor.email, updatedAt })
-    .onConflictDoUpdate({
-      target: [siteExtraInstructions.siteId, siteExtraInstructions.textKind],
-      set: { body: text, updatedBy: actor.email, updatedAt },
-    });
   return { ok: true, value: { updatedAt } };
 }
 

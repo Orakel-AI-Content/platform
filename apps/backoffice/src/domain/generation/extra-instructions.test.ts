@@ -8,6 +8,7 @@ import {
   getExtraInstructions,
   isExtraInstructionKind,
   saveExtraInstruction,
+  saveExtraInstructions,
   type ExtraInstructionKind,
 } from './extra-instructions.ts';
 
@@ -67,6 +68,29 @@ describe('instruções extras', () => {
     ).resolves.toMatchObject({
       ok: false,
       issues: [{ code: 'extra_instruction.too_long', path: ['body'] }],
+    });
+  });
+
+  it('recusa salvar os cinco sem content.write', async () => {
+    await expect(
+      saveExtraInstructions(untouchable, revisor, 'exemplo-a', { article: 'Tom leve.' }),
+    ).resolves.toMatchObject({ ok: false, issues: [{ code: 'forbidden' }] });
+  });
+
+  it('salvar os cinco aponta cada tipo acima do teto no próprio campo, sem consultar o banco', async () => {
+    const long = 'x'.repeat(EXTRA_INSTRUCTIONS_MAX_LENGTH + 1);
+    await expect(
+      saveExtraInstructions(untouchable, editor, 'exemplo-a', {
+        article: 'Curto.',
+        author: long,
+        seo: `  ${long}  `,
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      issues: [
+        { code: 'extra_instruction.too_long', path: ['author'] },
+        { code: 'extra_instruction.too_long', path: ['seo'] },
+      ],
     });
   });
 });
