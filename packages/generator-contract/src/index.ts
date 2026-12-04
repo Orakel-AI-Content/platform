@@ -180,6 +180,23 @@ export const ExampleRecipeOutputSchema = z.object({
 export type ExampleRecipeOutput = z.infer<typeof ExampleRecipeOutputSchema>;
 
 /**
+ * Receita do perfil do site (workspace#165): a partir do pedido livre (a descrição curta do site),
+ * propõe de uma vez as seções que a IA pode escrever. A ficha de fatos fica de fora: são fatos
+ * que só a pessoa conhece (workspace#165, R3). A lista deriva de PROFILE_SECTION_IDS, para uma
+ * seção nova no perfil entrar aqui sem segunda lista.
+ */
+export const SITE_PROFILE_RECIPE_ID = 'site-profile';
+export const ProposedProfileSectionIdSchema = ProfileSectionIdSchema.exclude(['fact_sheet']);
+export const PROPOSED_PROFILE_SECTION_IDS = ProposedProfileSectionIdSchema.options;
+export type ProposedProfileSectionId = z.infer<typeof ProposedProfileSectionIdSchema>;
+/** Todas as seções propostas, com texto; chave fora da lista (como `fact_sheet`) é recusada. */
+export const SiteProfileRecipeOutputSchema = z.record(
+  ProposedProfileSectionIdSchema,
+  z.string().trim().min(1).max(PROFILE_SECTION_MAX_LENGTH),
+);
+export type SiteProfileRecipeOutput = z.infer<typeof SiteProfileRecipeOutputSchema>;
+
+/**
  * Receita de teste do material de consulta (platform#1094): a apresentação do site da receita de
  * exemplo, com material de consulta, para a avaliação provar que instruções embutidas nele não
  * são seguidas. Não é receita de produção.
