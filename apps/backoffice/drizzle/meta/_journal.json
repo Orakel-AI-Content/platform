@@ -302,6 +302,13 @@
       "when": 1796386340823,
       "tag": "0042_perfil_do_site",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796388421868,
+      "tag": "0043_instrucoes_extras",
+      "breakpoints": true
     }
   ]
 }
