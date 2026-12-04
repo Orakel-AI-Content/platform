@@ -9,8 +9,10 @@
 import {
   EXAMPLE_RECIPE_ID,
   REFERENCE_TEST_RECIPE_ID,
+  SITE_PROFILE_RECIPE_ID,
   type ExampleRecipeOutput,
   type ReferenceTestRecipeOutput,
+  type SiteProfileRecipeOutput,
 } from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
 import { ADJUST_OUTPUT_SUFFIX, type AdjustOutput } from '../recipes/recipe.ts';
@@ -32,6 +34,13 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
   [REFERENCE_TEST_RECIPE_ID]: {
     text: 'Texto de teste do modo fixture: um site apresentado com material de consulta.',
   } satisfies ReferenceTestRecipeOutput,
+  [SITE_PROFILE_RECIPE_ID]: {
+    theme_audience: 'Tema e público de teste do modo fixture.',
+    editorial_style: 'Linha editorial de teste do modo fixture.',
+    seo: 'SEO de teste do modo fixture.',
+    monetization: 'Monetização de teste do modo fixture.',
+    visual_style: 'Estilo visual de teste do modo fixture.',
+  } satisfies SiteProfileRecipeOutput,
 };
 
 /** Resumo fixo que o fixture devolve em todo ajuste. */

@@ -1,7 +1,9 @@
 import { Writable } from 'node:stream';
 import {
   EXAMPLE_RECIPE_ID,
+  PROPOSED_PROFILE_SECTION_IDS,
   RunRecipeResponseSchema,
+  SITE_PROFILE_RECIPE_ID,
   SUMMARY_MAX_LENGTH,
 } from '@orakel/generator-contract';
 import { APICallError } from 'ai';
@@ -14,9 +16,11 @@ import { exampleRecipe } from '../recipes/example.ts';
 import {
   PRECEDENCE_NOTE,
   PRESERVE_SUMMARY_NOTE,
+  REQUEST_LABEL,
   buildAdjustPrompt,
   buildRecipePrompt,
 } from '../recipes/prompt.ts';
+import { siteProfileRecipe } from '../recipes/site-profile.ts';
 import { memoryExecutionLog, type MemoryExecutionLog } from '../testing/memory-executions.ts';
 import { RUN_PROVIDER_TIMEOUT_MS, runRecipe, type RunRecipeOptions } from './run-recipe.ts';
 
@@ -448,6 +452,76 @@ describe('runRecipe', () => {
         expect(output()).not.toContain('PROPOSTA-');
       },
     );
+  });
+
+  describe('receita do perfil do site', () => {
+    const request =
+      'Um site de receitas veganas rápidas para quem trabalha fora e cozinha à noite.';
+    const GENERATE_PROFILE = {
+      mode: 'generate',
+      recipeId: SITE_PROFILE_RECIPE_ID,
+      profile: {},
+      request,
+    };
+
+    it('em fixture, com perfil vazio, devolve as cinco seções, sem a ficha, com receita e versão', async () => {
+      const result = await run(singleModel(resolveModel('fixture')), GENERATE_PROFILE);
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          recipe: { id: SITE_PROFILE_RECIPE_ID, version: siteProfileRecipe.version },
+          summary: '',
+        },
+      });
+      const output = result.ok ? (result.value.output as Record<string, string>) : {};
+      expect(Object.keys(output).sort()).toEqual([...PROPOSED_PROFILE_SECTION_IDS].sort());
+      expect(output).not.toHaveProperty('fact_sheet');
+      expect(log.rows[0]?.open.inputs).toEqual({ mode: 'generate', profile: {}, request });
+      expect(log.rows[0]?.open.prompt).toEqual(
+        buildRecipePrompt(siteProfileRecipe, {}, undefined, undefined, request),
+      );
+      expect(log.rows[0]?.open.prompt.prompt).toBe(`# ${REQUEST_LABEL}\n${request}`);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('no ajuste, devolve as cinco seções e o resumo atualizado, com o pedido no prompt', async () => {
+      const adjust = {
+        ...GENERATE_PROFILE,
+        mode: 'adjust',
+        currentOutput: FIXTURE_RECIPE_OUTPUTS[SITE_PROFILE_RECIPE_ID],
+        comment: 'Deixe o tom mais informal.',
+        summary: '',
+      };
+      const result = await run(singleModel(resolveModel('fixture')), adjust);
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          output: FIXTURE_RECIPE_OUTPUTS[SITE_PROFILE_RECIPE_ID],
+          recipe: { id: SITE_PROFILE_RECIPE_ID, version: siteProfileRecipe.version },
+          summary: FIXTURE_ADJUST_SUMMARY,
+        },
+      });
+      expect(log.rows[0]?.open.inputs).toMatchObject({ mode: 'adjust', request });
+      expect(log.rows[0]?.open.prompt).toEqual(buildAdjustPrompt(siteProfileRecipe, adjust));
+      expect(log.rows[0]?.open.prompt.prompt).toContain(`# ${REQUEST_LABEL}\n${request}`);
+    });
+
+    it('recusa como fora do formato a proposta atual que traz a ficha de fatos', async () => {
+      const result = await run(singleModel(resolveModel('fixture')), {
+        ...GENERATE_PROFILE,
+        mode: 'adjust',
+        currentOutput: {
+          ...(FIXTURE_RECIPE_OUTPUTS[SITE_PROFILE_RECIPE_ID] as object),
+          fact_sheet: 'Responsável: Fulano.',
+        },
+        comment: 'Mais curto.',
+        summary: '',
+      });
+      expect(result).toMatchObject({ ok: false, code: 'bad_request' });
+      expect(log.rows).toEqual([]);
+    });
   });
 
   describe('registro da execução', () => {
