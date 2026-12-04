@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ArticleCostSchema,
   ATTACHMENT_MAX_LENGTH,
   ATTACHMENTS_MAX_COUNT,
   BRIEF_MAX_LENGTH,
@@ -33,6 +34,7 @@ import {
   RunRecipeResponseSchema,
   RunSchema,
   SiteCostSchema,
+  SiteGenerationsSchema,
   SITE_PROFILE_RECIPE_ID,
   SiteProfileRecipeOutputSchema,
   SUMMARY_MAX_LENGTH,
@@ -580,6 +582,241 @@ describe('total de um site no período', () => {
     expect(SiteCostSchema.safeParse({ ...total, from: '2026-12-01' }).success).toBe(false);
     expect(SiteCostSchema.safeParse({ ...total, to: '30/11/2026' }).success).toBe(false);
     expect(SiteCostSchema.safeParse({ ...total, unknownCostRunCount: 41 }).success).toBe(false);
+  });
+});
+
+describe('custo de um artigo', () => {
+  const production = {
+    productionId: 'prod-1',
+    status: 'completed',
+    requestedAt: '2026-11-03T10:00:00Z',
+    extraInstructions: 'Tom leve.',
+    stages: [
+      { stageId: 'draft', attempts: 2, knownCostUsd: 0.1, runCount: 2, unknownCostRunCount: 0 },
+      { stageId: 'review', attempts: 1, knownCostUsd: 0.2, runCount: 2, unknownCostRunCount: 1 },
+    ],
+    knownCostUsd: 0.30000000000000004,
+    runCount: 4,
+    unknownCostRunCount: 1,
+  };
+  const article = {
+    siteId: 'jardim',
+    contentId: 7,
+    productions: [production],
+    knownCostUsd: 0.3,
+    runCount: 4,
+    unknownCostRunCount: 1,
+  };
+
+  it('aceita as produções com as etapas e o total somado', () => {
+    expect(ArticleCostSchema.parse(article)).toEqual(article);
+  });
+
+  it('aceita a instrução extra ausente e o artigo sem produção', () => {
+    const withoutInstructions: Record<string, unknown> = { ...production };
+    delete withoutInstructions.extraInstructions;
+    const parsed = ArticleCostSchema.parse({ ...article, productions: [withoutInstructions] });
+    expect(parsed.productions[0]?.extraInstructions).toBeUndefined();
+    expect(
+      ArticleCostSchema.safeParse({
+        ...article,
+        productions: [],
+        knownCostUsd: 0,
+        runCount: 0,
+        unknownCostRunCount: 0,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('recusa total do artigo diferente da soma das produções', () => {
+    expect(ArticleCostSchema.safeParse({ ...article, knownCostUsd: 0.31 }).success).toBe(false);
+    expect(ArticleCostSchema.safeParse({ ...article, runCount: 5 }).success).toBe(false);
+    expect(ArticleCostSchema.safeParse({ ...article, unknownCostRunCount: 0 }).success).toBe(false);
+  });
+
+  it('recusa total da produção diferente da soma das etapas', () => {
+    const wrong = { ...production, knownCostUsd: 0.4, runCount: 4 };
+    expect(
+      ArticleCostSchema.safeParse({ ...article, productions: [wrong], knownCostUsd: 0.4 }).success,
+    ).toBe(false);
+  });
+
+  it('recusa custo desconhecido acima do total de execuções', () => {
+    const stage = {
+      stageId: 'draft',
+      attempts: 1,
+      knownCostUsd: 0,
+      runCount: 1,
+      unknownCostRunCount: 2,
+    };
+    const totals = { knownCostUsd: 0, runCount: 1, unknownCostRunCount: 2 };
+    expect(
+      ArticleCostSchema.safeParse({
+        ...article,
+        productions: [{ ...production, stages: [stage], ...totals }],
+        ...totals,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('recusa estado fora dos da produção', () => {
+    expect(
+      ArticleCostSchema.safeParse({ ...article, productions: [{ ...production, status: 'done' }] })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe('gerações de um site no período', () => {
+  const productionLine = {
+    kind: 'article_production',
+    status: 'completed',
+    productionId: 'prod-1',
+    pipelineId: 'example',
+    contentId: 7,
+    startedAt: '2026-11-03T10:00:00Z',
+    knownCostUsd: 0.3,
+    runCount: 4,
+    unknownCostRunCount: 1,
+  };
+  const stoppedLine = {
+    ...productionLine,
+    status: 'stopped',
+    productionId: 'prod-2',
+    contentId: null,
+    stopReason: 'cost_ceiling',
+    knownCostUsd: 0.5,
+    runCount: 3,
+    unknownCostRunCount: 0,
+  };
+  const recipeLine = {
+    kind: 'recipe_run',
+    runId: 'run-9',
+    recipe: { id: 'site-profile', version: 1 },
+    outcome: { status: 'succeeded' },
+    costUsd: 0.02,
+    startedAt: '2026-11-05T12:00:00Z',
+  };
+  const unknownRecipeLine = {
+    ...recipeLine,
+    runId: 'run-10',
+    outcome: { status: 'failed', reason: 'tempo esgotado' },
+    costUsd: null,
+  };
+  const generations = {
+    siteId: 'jardim',
+    from: '2026-11-01',
+    to: '2026-11-30',
+    generations: [productionLine, stoppedLine, recipeLine, unknownRecipeLine],
+    groups: [
+      {
+        group: { kind: 'article_production' },
+        knownCostUsd: 0.8,
+        runCount: 7,
+        unknownCostRunCount: 1,
+      },
+      {
+        group: { kind: 'recipe', recipeId: 'site-profile' },
+        knownCostUsd: 0.02,
+        runCount: 2,
+        unknownCostRunCount: 1,
+      },
+    ],
+    knownCostUsd: 0.82,
+    runCount: 9,
+    unknownCostRunCount: 2,
+  };
+
+  it('aceita as linhas, os totais por grupo e o total do período', () => {
+    expect(SiteGenerationsSchema.parse(generations)).toEqual(generations);
+  });
+
+  it('aceita o período sem gerações', () => {
+    expect(
+      SiteGenerationsSchema.safeParse({
+        ...generations,
+        generations: [],
+        groups: [],
+        knownCostUsd: 0,
+        runCount: 0,
+        unknownCostRunCount: 0,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('recusa total do período diferente da soma das linhas', () => {
+    expect(SiteGenerationsSchema.safeParse({ ...generations, knownCostUsd: 0.9 }).success).toBe(
+      false,
+    );
+    expect(SiteGenerationsSchema.safeParse({ ...generations, runCount: 8 }).success).toBe(false);
+    expect(
+      SiteGenerationsSchema.safeParse({ ...generations, unknownCostRunCount: 1 }).success,
+    ).toBe(false);
+  });
+
+  it('recusa total por grupo diferente das linhas, grupo faltando ou repetido', () => {
+    const [articleGroup, recipeGroup] = generations.groups;
+    const wrongGroup = { ...recipeGroup, knownCostUsd: 0.03 };
+    expect(
+      SiteGenerationsSchema.safeParse({ ...generations, groups: [articleGroup, wrongGroup] })
+        .success,
+    ).toBe(false);
+    expect(
+      SiteGenerationsSchema.safeParse({ ...generations, groups: [articleGroup] }).success,
+    ).toBe(false);
+    expect(
+      SiteGenerationsSchema.safeParse({
+        ...generations,
+        groups: [articleGroup, recipeGroup, articleGroup],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('recusa custo desconhecido acima do total de execuções', () => {
+    const line = { ...productionLine, runCount: 1, unknownCostRunCount: 2, knownCostUsd: 0 };
+    const totals = { knownCostUsd: 0, runCount: 1, unknownCostRunCount: 2 };
+    expect(
+      SiteGenerationsSchema.safeParse({
+        ...generations,
+        generations: [line],
+        groups: [{ group: { kind: 'article_production' }, ...totals }],
+        ...totals,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('exige o motivo na produção parada e aceita o conteúdo nulo', () => {
+    const withoutReason: Record<string, unknown> = { ...stoppedLine };
+    delete withoutReason.stopReason;
+    const lines = [productionLine, withoutReason, recipeLine, unknownRecipeLine];
+    expect(SiteGenerationsSchema.safeParse({ ...generations, generations: lines }).success).toBe(
+      false,
+    );
+    const parsed = SiteGenerationsSchema.parse(generations);
+    expect(parsed.generations[1]).toMatchObject({ contentId: null, stopReason: 'cost_ceiling' });
+  });
+
+  it.each(['recipe', 'runId'] as const)('exige %s na geração assistida', (field) => {
+    const line: Record<string, unknown> = { ...recipeLine };
+    delete line[field];
+    const lines = [productionLine, stoppedLine, line, unknownRecipeLine];
+    expect(SiteGenerationsSchema.safeParse({ ...generations, generations: lines }).success).toBe(
+      false,
+    );
+  });
+
+  it('exige a versão da receita na geração assistida', () => {
+    const line = { ...recipeLine, recipe: { id: 'site-profile' } };
+    const lines = [productionLine, stoppedLine, line, unknownRecipeLine];
+    expect(SiteGenerationsSchema.safeParse({ ...generations, generations: lines }).success).toBe(
+      false,
+    );
+  });
+
+  it('recusa período invertido', () => {
+    expect(SiteGenerationsSchema.safeParse({ ...generations, from: '2026-12-01' }).success).toBe(
+      false,
+    );
   });
 });
 
