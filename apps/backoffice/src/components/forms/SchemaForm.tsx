@@ -128,6 +128,19 @@ export type SchemaFormActionHelpers = {
   run: (action: () => Promise<SubmitOutcome>) => void;
 };
 
+/**
+ * Valores do formulário fora do envio, para uma ação da tela acima dos campos (ex.: "Propor com
+ * IA" do perfil do site): lê o valor ainda não salvo, escreve valores (o campo fica alterado até
+ * o envio) e põe um erro num campo, sem passar pelo schema nem enviar nada.
+ */
+export type SchemaFormValueHelpers = {
+  getValue: (path: string) => unknown;
+  setValues: (values: Record<string, unknown>) => void;
+  setError: (path: string, message: string) => void;
+  /** Envio ou ação do cartão em curso. */
+  pending: boolean;
+};
+
 export type SchemaFormProps<T> = {
   schema: z.ZodType<T>;
   defaultValues: Record<string, unknown>;
@@ -156,6 +169,11 @@ export type SchemaFormProps<T> = {
   card?: SchemaFormCard;
   /** Largura da coluna de cartões e da barra (`form-width`); quem decide é a página. */
   contentClassName?: string;
+  /**
+   * Ações da tela no topo da coluna de cartões (só no formulário de tela, sem `card`), com acesso
+   * aos valores do formulário; opcional, sem ela nada muda.
+   */
+  toolbar?: (helpers: SchemaFormValueHelpers) => ReactNode;
   submitLabel: string;
   /** Rótulo do botão durante o envio (desabilitado até a resposta); padrão "Salvando…". */
   pendingLabel?: string;
@@ -785,6 +803,7 @@ export function SchemaForm<T>({
   actionBar,
   card,
   contentClassName,
+  toolbar,
   submitLabel,
   pendingLabel = 'Salvando…',
   submitDisabled = false,
@@ -928,6 +947,19 @@ export function SchemaForm<T>({
                 contentClassName,
               )}
             >
+              {toolbar?.({
+                getValue: (path): unknown => form.getValues(path) as unknown,
+                setValues: (values) => {
+                  for (const [path, value] of Object.entries(values)) {
+                    form.setValue(path, value, { shouldDirty: true, shouldValidate: false });
+                    form.clearErrors(path);
+                  }
+                },
+                setError: (path, message) => {
+                  form.setError(path, { type: 'manual', message }, { shouldFocus: true });
+                },
+                pending,
+              })}
               {summary}
               <SchemaFields
                 schema={schema}

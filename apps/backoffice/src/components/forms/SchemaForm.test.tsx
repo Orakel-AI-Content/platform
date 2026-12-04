@@ -1322,3 +1322,51 @@ describe('SchemaForm: enum no Select do Ecme (#330)', () => {
     expect(tipo.getAttribute('aria-invalid')).toBe('true');
   });
 });
+
+describe('SchemaForm: ações da tela com os valores (platform#1112)', () => {
+  const schema = z.object({ name: z.string(), bio: z.string() });
+
+  it('a toolbar lê o valor não salvo, escreve valores que seguem no envio e marca erro', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const seen: unknown[] = [];
+    render(
+      <SchemaForm
+        schema={schema}
+        defaultValues={{ name: '', bio: 'antiga' }}
+        labels={{ name: 'Nome', bio: 'Biografia' }}
+        actionBar={{ kind: 'edit', href: '/sites/x' }}
+        toolbar={({ getValue, setValues, setError }) => (
+          <>
+            <button type="button" onClick={() => seen.push(getValue('name'))}>
+              Ler
+            </button>
+            <button type="button" onClick={() => setValues({ bio: 'nova' })}>
+              Escrever
+            </button>
+            <button type="button" onClick={() => setError('name', 'Escreva o nome')}>
+              Marcar
+            </button>
+          </>
+        )}
+        submitLabel="Salvar"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.type(screen.getByLabelText(fieldLabel('Nome')), 'Ana');
+    await user.click(screen.getByRole('button', { name: 'Ler' }));
+    expect(seen).toEqual(['Ana']);
+
+    await user.click(screen.getByRole('button', { name: 'Escrever' }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>(fieldLabel('Biografia')).value).toBe('nova');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Marcar' }));
+    expect(await screen.findByText('Escreva o nome')).toBeTruthy();
+    expect(screen.getByLabelText(fieldLabel('Nome')).getAttribute('aria-invalid')).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ name: 'Ana', bio: 'nova' }));
+  });
+});
