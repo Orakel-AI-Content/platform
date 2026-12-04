@@ -8,6 +8,7 @@ import {
   PiChartLineUpDuotone,
   PiCheckCircleDuotone,
   PiClockCountdownDuotone,
+  PiCurrencyDollarDuotone,
   PiFileTextDuotone,
   PiIdentificationCardDuotone,
   PiGearSixDuotone,
@@ -40,6 +41,7 @@ const navigationIcon = {
   siteExtraInstructions: <PiNotePencilDuotone aria-hidden />,
   siteEditorialContexts: <PiNotebookDuotone aria-hidden />,
   siteGeneration: <PiSparkleDuotone aria-hidden />,
+  siteGenerationCost: <PiCurrencyDollarDuotone aria-hidden />,
   siteAudience: <PiChartLineUpDuotone aria-hidden />,
 } as const satisfies Record<string, JSX.Element>;
 

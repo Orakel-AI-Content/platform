@@ -125,6 +125,8 @@ const navigationConfig: NavigationTree[] = [
     ),
     // Disparo e acompanhamento da geração (R1, R5): ver é site.read; disparar, content.write.
     siteArea('site.generation', 'geracao', 'Geração', 'siteGeneration'),
+    // Custo das gerações do site no mês, lido do motor (workspace#167): ver é site.read.
+    siteArea('site.generationCost', 'custos', 'Custo da geração', 'siteGenerationCost'),
   ]),
   siteGroup('site.group.analytics', 'Análise', [
     // Visualizações e sessões por dia, das tabelas diárias consolidadas (#548).
