@@ -25,6 +25,7 @@ import {
   RunRecipeErrorResponseSchema,
   REFERENCE_MAX_LENGTH,
   REFERENCES_MAX_COUNT,
+  REQUEST_MAX_LENGTH,
   RunInputsSchema,
   RunRecipeRequestSchema,
   RunRecipeResponseSchema,
@@ -242,6 +243,49 @@ describe('material de consulta em executar receita', () => {
         summary: '',
       }),
     ).toMatchObject({ references: ['Página.'] });
+  });
+});
+
+describe('pedido livre em executar receita', () => {
+  const generateInputs = { mode: 'generate', profile };
+  const adjustInputs = {
+    mode: 'adjust',
+    profile,
+    currentOutput: { text: 'Olá.' },
+    comment: 'Mais curto.',
+    summary: '',
+  };
+  const generate = { ...generateInputs, recipeId: EXAMPLE_RECIPE_ID };
+  const adjust = { ...adjustInputs, recipeId: EXAMPLE_RECIPE_ID };
+
+  it.each([
+    ['geração', generate],
+    ['ajuste', adjust],
+  ])('aceita o pedido na %s com e sem o texto, sem espaços nas pontas', (_, base) => {
+    expect(RunRecipeRequestSchema.safeParse(base).success).toBe(true);
+    const parsed = RunRecipeRequestSchema.parse({ ...base, request: '  Site de jardinagem.  ' });
+    expect(parsed.request).toBe('Site de jardinagem.');
+    const full = { ...base, request: 'a'.repeat(REQUEST_MAX_LENGTH) };
+    expect(RunRecipeRequestSchema.safeParse(full).success).toBe(true);
+  });
+
+  it.each([
+    ['geração', generate],
+    ['ajuste', adjust],
+  ])('recusa na %s o texto acima do teto ou vazio', (_, base) => {
+    const long = { ...base, request: 'a'.repeat(REQUEST_MAX_LENGTH + 1) };
+    expect(RunRecipeRequestSchema.safeParse(long).success).toBe(false);
+    expect(RunRecipeRequestSchema.safeParse({ ...base, request: '   ' }).success).toBe(false);
+  });
+
+  it('as entradas da execução guardam o texto, na geração e no ajuste', () => {
+    expect(RunInputsSchema.parse({ ...generateInputs, request: 'Jardinagem.' })).toMatchObject({
+      request: 'Jardinagem.',
+    });
+    expect(RunInputsSchema.parse({ ...adjustInputs, request: 'Jardinagem.' })).toMatchObject({
+      request: 'Jardinagem.',
+    });
+    expect(RunInputsSchema.parse(generateInputs)).not.toHaveProperty('request');
   });
 });
 

@@ -70,6 +70,8 @@ export const SUMMARY_MAX_LENGTH = 2000;
 /** Material de consulta (texto lido da web ou de um anexo): teto de cada item e da lista. */
 export const REFERENCE_MAX_LENGTH = 20_000;
 export const REFERENCES_MAX_COUNT = 10;
+/** Pedido livre da pessoa (uma descrição de poucas linhas, workspace#165). */
+export const REQUEST_MAX_LENGTH = 4000;
 
 /**
  * Perfil como mapa seção → texto. Seção ausente ou vazia não é erro de contrato: quem decide
@@ -118,10 +120,20 @@ const referenceFields = {
     .optional(),
 };
 
+/**
+ * Pedido livre da pessoa (workspace#165, R2; platform#1108): o texto que ela escreveu para esta
+ * geração, como a descrição curta do site na receita do perfil. Diferente de `extraInstructions`,
+ * que são do site para um tipo de texto. Opcional para o contrato seguir aditivo na versão 1.
+ */
+const requestFields = {
+  request: z.string().trim().min(1).max(REQUEST_MAX_LENGTH).optional(),
+};
+
 const runRecipeBase = {
   recipeId: z.string().min(1).max(100),
   ...inputFields,
   ...referenceFields,
+  ...requestFields,
 };
 
 const adjustFields = {
@@ -225,8 +237,14 @@ export const CostUsdSchema = z.number().nonnegative().nullable();
 
 /** O que a execução recebeu, como veio no pedido (sem receita e sem origem, que têm campo próprio). */
 export const RunInputsSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('generate'), ...inputFields, ...referenceFields }),
-  z.object({ mode: z.literal('adjust'), ...inputFields, ...referenceFields, ...adjustFields }),
+  z.object({ mode: z.literal('generate'), ...inputFields, ...referenceFields, ...requestFields }),
+  z.object({
+    mode: z.literal('adjust'),
+    ...inputFields,
+    ...referenceFields,
+    ...requestFields,
+    ...adjustFields,
+  }),
 ]);
 export type RunInputs = z.infer<typeof RunInputsSchema>;
 
