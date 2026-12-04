@@ -16,6 +16,7 @@ import {
 import { getEnv } from '@/env.ts';
 
 import { sitePageContext } from '../editorial-page.tsx';
+import { generationDetailAction } from './actions.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,8 @@ function generatorOptions() {
  * conteúdo e a lista das gerações, todos da mesma resposta do motor. Ler é `site.read` (o
  * `sitePageContext` confere). Com o motor fora do ar, a trilha, o título e o seletor ficam, e o
  * aviso de custo indisponível ocupa o lugar dos números. Cabeçalho no molde da Audiência e a
- * lista no cartão do template, como as demais listas do site.
+ * lista no cartão do template, como as demais listas do site. O detalhe de uma linha abre num
+ * painel lateral, lido sob demanda pela Server Action com o site (#1127).
  */
 export default async function GenerationCostPage({
   params,
@@ -74,7 +76,11 @@ export default async function GenerationCostPage({
               <h2 id="generation-cost-list" className="text-lg font-semibold">
                 Gerações de {monthLabel}
               </h2>
-              <GenerationCostTable rows={cost.rows} labelledBy="generation-cost-list" />
+              <GenerationCostTable
+                rows={cost.rows}
+                loadDetail={generationDetailAction.bind(null, site.id)}
+                labelledBy="generation-cost-list"
+              />
             </div>
           </AdaptiveCard>
         </>
