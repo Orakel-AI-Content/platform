@@ -1,5 +1,7 @@
 import * as z from 'zod';
 
+import { PipelineIdSchema } from '@orakel/generator-contract';
+
 import { INFRA_RESOURCE_STEPS } from './db/schema/index.ts';
 import { PricingTableSchema } from './domain/generation/pricing.ts';
 
@@ -82,6 +84,11 @@ const EnvObjectSchema = z.object({
    */
   GENERATOR_SERVICE_URL: optional(z.url()),
   GENERATOR_SERVICE_TOKEN: optional(token),
+  /**
+   * Pipeline de artigo do motor, pedido no disparo de uma pauta (workspace#170). `example` até
+   * o pipeline real (workspace#171); mudar de pipeline é trocar o valor.
+   */
+  GENERATOR_ARTICLE_PIPELINE: blankAsUndefined(PipelineIdSchema.default('example')),
 });
 
 export const EnvSchema = EnvObjectSchema.refine(
