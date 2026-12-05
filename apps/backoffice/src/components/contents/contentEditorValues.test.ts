@@ -96,4 +96,19 @@ describe('ContentMetaSchema (#590)', () => {
     expect(keys).not.toContain('id');
     expect(keys).not.toContain('blocks');
   });
+
+  it('tem as chaves dos metadados do editor, sem o texto alternativo da capa', () => {
+    expect(Object.keys(ContentMetaSchema.shape)).toEqual([
+      'kind',
+      'title',
+      'slug',
+      'description',
+      'authorIds',
+      'taxonomyIds',
+      'coverMediaId',
+      'publishedAt',
+      'updatedAt',
+      'seo',
+    ]);
+  });
 });
