@@ -386,6 +386,9 @@ export type SiteCost = z.infer<typeof SiteCostSchema>;
 /** Tetos dos anexos da pauta, no formato mínimo do pipeline de exemplo (o da pauta fica acima). */
 export const ATTACHMENT_MAX_LENGTH = 20_000;
 export const ATTACHMENTS_MAX_COUNT = 10;
+/** Tetos da lista de tipos de bloco que o site exibe (hoje são menos de dez na v1). */
+export const BLOCK_TYPES_MAX_COUNT = 50;
+export const BLOCK_TYPE_MAX_LENGTH = 100;
 
 /** Id do pipeline (lista ordenada de etapas) registrado no motor. */
 export const PipelineIdSchema = z.string().min(1).max(100);
@@ -406,6 +409,16 @@ export const ProduceArticleRequestSchema = z.object({
     .optional(),
   /** Id do autor do artigo no site; sem ele, o artigo é entregue sem autor. */
   authorId: z.number().int().positive().optional(),
+  /**
+   * Tipos de bloco que o site exibe, da release registrada no Backoffice (workspace#171). Texto
+   * simples, não o enum do modelo de conteúdo: o contrato não depende dele, e quem confere o
+   * conteúdo contra a release é a validação na entrega. Sem a lista, o motor não restringe.
+   */
+  blockTypes: z
+    .array(z.string().trim().min(1).max(BLOCK_TYPE_MAX_LENGTH))
+    .min(1)
+    .max(BLOCK_TYPES_MAX_COUNT)
+    .optional(),
   ...inputFields,
 });
 export type ProduceArticleRequest = z.infer<typeof ProduceArticleRequestSchema>;

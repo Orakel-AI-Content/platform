@@ -1,4 +1,5 @@
 import type { ProduceArticleRequest } from '@orakel/generator-contract';
+import { RESOURCES } from '@orakel/content-model/v1';
 import { count, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -87,7 +88,7 @@ const stored = async (briefId: number) => {
 };
 
 describe('disparo da pauta', () => {
-  it('pede ao motor com tema, anexos, autor, perfil, instrução de artigo e pipeline, e grava a produção', async () => {
+  it('pede ao motor com tema, anexos, autor, tipos de bloco, perfil, instrução de artigo e pipeline, e grava a produção', async () => {
     const briefId = await newBrief();
     for (const [kind, value] of [
       ['note', 'Foque em vasos pequenos.'],
@@ -119,6 +120,7 @@ describe('disparo da pauta', () => {
       brief: 'Adubação de orquídeas',
       attachments: ['Foque em vasos pequenos.', 'https://exemplo.com/orquideas'],
       authorId,
+      blockTypes: RESOURCES.blockTypes,
       profile: { editorial_style: 'Tom leve.' },
       extraInstructions: 'Frases curtas.',
     } satisfies ProduceArticleRequest);

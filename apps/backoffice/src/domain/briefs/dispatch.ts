@@ -7,11 +7,12 @@ import { briefAttachments, briefs } from '../../db/schema/index.ts';
 import { requireRole, type Actor } from '../access/rbac.ts';
 import { siteGenerationInputs } from '../generation/site-generation-inputs.ts';
 import type { GeneratorFailure, GeneratorResult } from '../generator/client.ts';
+import { resourcesFor } from '../sites/sites.ts';
 import { BRIEF_COLUMNS, lockSite, waitingBrief, type Brief } from './briefs.ts';
 
 // Disparo de uma pauta (workspace#170): o passo comum à rodada diária e ao disparo avulso. Pede
-// ao motor a produção do artigo com tema, anexos, autor, perfil e instrução extra de artigo, no
-// pipeline configurado, e grava na pauta o id da produção, que a tira da fila. A trava do site
+// ao motor a produção do artigo com tema, anexos, autor, perfil, instrução extra de artigo e os
+// tipos de bloco que a release do site exibe (workspace#171), no pipeline configurado, e grava na pauta o id da produção, que a tira da fila. A trava do site
 // fica presa durante a chamada ao motor (no máximo o prazo do cliente): dois disparos da mesma
 // pauta não geram duas produções, porque o segundo espera e já encontra a pauta fora da fila.
 // Recusa ou falha do motor não grava nada: a pauta segue aguardando. Não vai para o site.
@@ -64,6 +65,7 @@ export async function dispatchBrief(
     .where(eq(briefAttachments.briefId, briefId))
     .orderBy(asc(briefAttachments.id));
   const { source, ...inputs } = await siteGenerationInputs(tx, siteId, 'article');
+  const { blockTypes } = await resourcesFor(tx, siteId);
 
   const produced = await produce({
     siteId: source.siteId,
@@ -71,6 +73,7 @@ export async function dispatchBrief(
     brief: brief.topic,
     ...(attachments.length > 0 ? { attachments: attachments.map((a) => a.value) } : {}),
     authorId: brief.authorId,
+    blockTypes,
     ...inputs,
   });
   if (!produced.ok) return generatorRefusal(produced.error);

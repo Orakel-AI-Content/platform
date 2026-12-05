@@ -4,6 +4,8 @@ import {
   ArticleCostSchema,
   ATTACHMENT_MAX_LENGTH,
   ATTACHMENTS_MAX_COUNT,
+  BLOCK_TYPE_MAX_LENGTH,
+  BLOCK_TYPES_MAX_COUNT,
   BRIEF_MAX_LENGTH,
   BRIEF_SUGGESTIONS_RECIPE_ID,
   BriefSuggestionsRecipeOutputSchema,
@@ -977,6 +979,24 @@ describe('pedido de produzir artigo', () => {
   it('aceita o autor do artigo como inteiro positivo, e o pedido sem ele', () => {
     expect(ProduceArticleRequestSchema.parse({ ...request, authorId: 7 }).authorId).toBe(7);
     expect(ProduceArticleRequestSchema.parse(request).authorId).toBeUndefined();
+  });
+
+  it('aceita os tipos de bloco do site, e o pedido sem eles', () => {
+    const blockTypes = ['paragraph', 'heading'];
+    expect(ProduceArticleRequestSchema.parse({ ...request, blockTypes }).blockTypes).toEqual(
+      blockTypes,
+    );
+    expect(ProduceArticleRequestSchema.parse(request).blockTypes).toBeUndefined();
+  });
+
+  it.each([
+    [[]],
+    [['']],
+    [['  ']],
+    [['a'.repeat(BLOCK_TYPE_MAX_LENGTH + 1)]],
+    [Array.from({ length: BLOCK_TYPES_MAX_COUNT + 1 }, (_, i) => `bloco-${i}`)],
+  ])('recusa a lista de tipos de bloco %#', (blockTypes) => {
+    expect(ProduceArticleRequestSchema.safeParse({ ...request, blockTypes }).success).toBe(false);
   });
 
   it.each([0, -1, 1.5, '1', null])('recusa o autor %j', (authorId) => {
