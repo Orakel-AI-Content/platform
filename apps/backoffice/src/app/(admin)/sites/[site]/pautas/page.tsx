@@ -14,7 +14,7 @@ import { getProductionProgress } from '@/domain/generator/client.ts';
 import { getEnv } from '@/env.ts';
 
 import { readAuthors, sitePageContext } from '../editorial-page.tsx';
-import { deleteBriefAction, reorderBriefsAction } from './actions.ts';
+import { deleteBriefAction, produceBriefAction, reorderBriefsAction } from './actions.ts';
 import { approveBriefSuggestionsAction, suggestBriefsAction } from './suggestion-actions.ts';
 
 export const dynamic = 'force-dynamic';
@@ -99,6 +99,7 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
             canWrite={canWrite}
             reorder={reorderBriefsAction.bind(null, site.id)}
             remove={deleteBriefAction.bind(null, site.id)}
+            produce={produceBriefAction.bind(null, site.id)}
             emptyAction={create}
             labelledBy="briefs-title"
           />

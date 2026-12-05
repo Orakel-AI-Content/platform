@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
-import { TbPencil, TbTrash } from 'react-icons/tb';
+import { TbPencil, TbPlayerPlay, TbTrash } from 'react-icons/tb';
 
 import { ActionAlert, pushSuccess } from '@/components/shared/ActionFeedback.tsx';
 import type { ActionResult } from '@/components/shared/actionResult.ts';
@@ -15,6 +15,7 @@ import { Truncated } from '@/components/shared/Truncated';
 import type { BriefSituation as Situation } from '@/domain/briefs/brief-state.ts';
 
 import { BriefSituation } from './BriefSituation.tsx';
+import { ReviewCeilingWarning } from './ReviewCeilingWarning.tsx';
 
 // Fila de pautas do site (workspace#169, R1, R2 e R4), na ordem definida pela pessoa: a
 // `DraggableTable` com tema, autor e situação (com o motivo da parada ou o link para o artigo
@@ -23,7 +24,9 @@ import { BriefSituation } from './BriefSituation.tsx';
 // linha, editar (link para o formulário) e excluir (com confirmação). A nova ordem aparece logo
 // ao soltar e é gravada pelo domínio com a fila inteira das que aguardam; recusada (fila velha,
 // sem permissão), a lista volta à ordem anterior e o motivo vai para o `ActionAlert`. Sem
-// `content.write`, só a leitura: sem alça nem ações.
+// `content.write`, só a leitura: sem alça nem ações. "Produzir agora" (workspace#170, R4)
+// dispara a pauta que aguarda depois da confirmação, que avisa quando a fila de revisão está no
+// teto; confirmar dispara mesmo assim. Disparada, a pauta deixa de aguardar e perde as ações.
 
 export type BriefRow = {
   id: number;
@@ -40,6 +43,8 @@ export function BriefsTable({
   canWrite,
   reorder,
   remove,
+  produce,
+  atCeiling = false,
   emptyAction,
   labelledBy,
 }: {
@@ -51,6 +56,10 @@ export function BriefsTable({
   reorder: (briefIds: number[]) => Promise<ActionResult>;
   /** Exclui uma pauta que aguarda. */
   remove: (briefId: number) => Promise<ActionResult>;
+  /** Dispara agora a produção de uma pauta que aguarda. */
+  produce: (briefId: number) => Promise<ActionResult>;
+  /** Fila de revisão do site no teto do ritmo: a confirmação do disparo avisa. */
+  atCeiling?: boolean;
   /** A ação principal do cabeçalho, repetida no estado vazio. */
   emptyAction?: ReactNode;
   labelledBy: string;
@@ -65,9 +74,10 @@ export function BriefsTable({
     setOrder(rows);
   }
   const [removing, setRemoving] = useState<BriefRow | null>(null);
+  const [producing, setProducing] = useState<BriefRow | null>(null);
   /** Lista, para onde o foco vai quando a linha da pauta excluída some. */
   const tableRef = useRef<HTMLDivElement>(null);
-  /** Confirmou a exclusão: o botão de origem vai sumir, e o foco não volta a ele. */
+  /** Confirmou a exclusão ou o disparo: o botão de origem vai sumir, e o foco não volta a ele. */
   const confirmed = useRef(false);
 
   const report = (result: ActionResult) => {
@@ -96,6 +106,17 @@ export function BriefsTable({
       if (report(await remove(target.id))) {
         setOrder((current) => current.filter((row) => row.id !== target.id));
       }
+    });
+  };
+
+  const confirmProduce = () => {
+    const target = producing;
+    confirmed.current = true;
+    setProducing(null);
+    if (target === null) return;
+    setError(null);
+    startTransition(async () => {
+      report(await produce(target.id));
     });
   };
 
@@ -133,6 +154,11 @@ export function BriefsTable({
         cell: ({ row }) =>
           row.original.waiting ? (
             <div className="flex justify-end gap-1">
+              <IconButton
+                label={`Produzir agora ${row.original.topic}`}
+                icon={<TbPlayerPlay />}
+                onClick={() => setProducing(row.original)}
+              />
               <IconButton
                 asElement={Link}
                 href={`/sites/${siteId}/pautas/${row.original.id}`}
@@ -181,6 +207,22 @@ export function BriefsTable({
         }}
       >
         <p>A pauta sai da fila e não pode ser recuperada.</p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={producing !== null}
+        type={atCeiling ? 'warning' : 'info'}
+        title={`Produzir agora a pauta “${producing?.topic ?? ''}”?`}
+        confirmText="Produzir"
+        onCancel={() => setProducing(null)}
+        onConfirm={confirmProduce}
+        onAfterClose={() => {
+          if (!confirmed.current) return;
+          confirmed.current = false;
+          tableRef.current?.focus();
+        }}
+      >
+        <p>O motor começa o artigo agora, fora da rodada diária e mesmo com a geração pausada.</p>
+        {atCeiling && <ReviewCeilingWarning className="mt-4" />}
       </ConfirmDialog>
     </div>
   );
