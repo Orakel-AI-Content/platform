@@ -13,12 +13,12 @@ const LLM_MODEL_FORMAT = /^(fixture|anthropic:[a-z0-9][a-z0-9.-]*)$/;
 const llmModel = z.string().regex(LLM_MODEL_FORMAT, 'Use fixture ou anthropic:<modelo>');
 
 /**
- * Modelo de imagem do motor (platform#1195): só `fixture` (sem rede) por enquanto; cada provedor
- * acrescenta aqui o formato `<provedor>:<modelo>` dele (o Google, na platform#1196).
+ * Modelo de imagem do motor (platform#1195): `fixture` (sem rede) ou `google:<modelo>` (ADR 0037
+ * da raiz). Cada provedor acrescenta aqui o formato `<provedor>:<modelo>` dele.
  */
 export const DEFAULT_IMAGE_MODEL = 'fixture';
-const IMAGE_MODEL_FORMAT = /^fixture$/;
-const imageModel = z.string().regex(IMAGE_MODEL_FORMAT, 'Use fixture');
+const IMAGE_MODEL_FORMAT = /^(fixture|google:[a-z0-9][a-z0-9.-]*)$/;
+const imageModel = z.string().regex(IMAGE_MODEL_FORMAT, 'Use fixture ou google:<modelo>');
 
 /** Modelo de cada receita, pelo id dela; a receita fora do mapa usa o LLM_MODEL. */
 export type RecipeModels = Readonly<Record<string, string>>;
@@ -112,6 +112,12 @@ const EnvObjectSchema = z.object({
    */
   IMAGE_MODEL: blankAsUndefined(imageModel.default(DEFAULT_IMAGE_MODEL)),
   /**
+   * Chave do provedor de imagem (ADR 0037 da raiz), à parte da LLM_API_KEY: outro provedor, outra
+   * rotação. Obrigatória fora de `fixture`; o compose de produção a monta a partir de
+   * GENERATOR_IMAGE_API_KEY. Nunca vai para log, erro, resposta nem banco.
+   */
+  IMAGE_API_KEY: blankAsUndefined(z.string().min(1).optional()),
+  /**
    * Rastreio de erros no projeto do motor no Sentry, separado do Backoffice (o production.env o
    * guarda como GENERATOR_SENTRY_DSN). Vazio desliga, sem barrar o boot.
    */
@@ -195,7 +201,13 @@ export const EnvSchema = EnvObjectSchema.refine(
     path: ['LLM_API_KEY'],
     when: whenValid('LLM_MODEL', 'LLM_RECIPE_MODELS'),
   },
-);
+)
+  /** A chave de imagem só é dispensada quando o modelo de imagem é `fixture`. */
+  .refine((env) => env.IMAGE_API_KEY !== undefined || env.IMAGE_MODEL === 'fixture', {
+    message: 'Defina IMAGE_API_KEY, ou use fixture em IMAGE_MODEL para gerar imagem sem provedor',
+    path: ['IMAGE_API_KEY'],
+    when: whenValid('IMAGE_MODEL'),
+  });
 export type Env = z.infer<typeof EnvSchema>;
 
 /**
