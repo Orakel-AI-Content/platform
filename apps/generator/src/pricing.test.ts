@@ -110,6 +110,15 @@ describe('imageCostUsd', () => {
     expect(imageCostUsd('fixture', 1)).toBe(0);
   });
 
+  it('cobra US$ 0,0336 por imagem do modelo do Google da tabela', () => {
+    expect(imageCostUsd('google:gemini-nano-banana-2.1', 1)).toBe(0.0336);
+    expect(imageCostUsd('google:gemini-nano-banana-2.1', 2)).toBeCloseTo(0.0672, 12);
+  });
+
+  it('modelo do Google fora da tabela fica com custo desconhecido (null)', () => {
+    expect(imageCostUsd('google:gemini-outro-modelo', 1)).toBeNull();
+  });
+
   it('devolve desconhecido (null), e não zero, para modelo de imagem fora da tabela', () => {
     expect(imageCostUsd('teste:outro', 1, IMAGES)).toBeNull();
     expect(imageCostUsd('teste:imagem', 1)).toBeNull();
