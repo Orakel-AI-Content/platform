@@ -55,6 +55,8 @@ async function renderTable(
     canWrite: boolean;
     reorder: (ids: number[]) => Promise<ActionResult>;
     remove: (id: number) => Promise<ActionResult>;
+    produce: (id: number) => Promise<ActionResult>;
+    atCeiling: boolean;
   }> = {},
 ) {
   render(
@@ -66,6 +68,8 @@ async function renderTable(
         canWrite={props.canWrite ?? true}
         reorder={props.reorder ?? done('Ordem da fila salva.')}
         remove={props.remove ?? done('Pauta excluída.')}
+        produce={props.produce ?? done('Produção da pauta disparada.')}
+        atCeiling={props.atCeiling}
         emptyAction={<button type="button">Nova pauta</button>}
         labelledBy="fila"
       />
@@ -156,8 +160,13 @@ describe('fila de pautas', () => {
       'pathname',
       '/sites/exemplo-a/revisao/42',
     );
-    // Só a pauta que aguarda tem editar e excluir.
+    // Só a pauta que aguarda tem editar, excluir e produzir agora.
     expect(screen.getAllByRole('button', { name: /^Excluir / })).toHaveLength(1);
+    expect(
+      screen
+        .getAllByRole('button', { name: /^Produzir agora / })
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Produzir agora Café coado']);
   });
 
   it('arrastar manda a fila inteira na nova ordem', async () => {
@@ -220,6 +229,66 @@ describe('fila de pautas', () => {
 
     expect(remove).not.toHaveBeenCalled();
     expect(topics()).toHaveLength(3);
+  });
+
+  it('produzir agora pede confirmação e só então dispara', async () => {
+    const user = userEvent.setup();
+    const produce = done('Produção da pauta disparada.');
+    await renderTable({ produce });
+
+    await user.click(screen.getByRole('button', { name: 'Produzir agora Moagem' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('Produzir agora a pauta “Moagem”?');
+    expect(dialog.textContent).not.toContain('fila de revisão do site está no teto');
+    expect(produce).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Produzir' }));
+
+    await waitFor(() => expect(produce).toHaveBeenCalledWith(2));
+  });
+
+  it('com a fila de revisão no teto, a confirmação avisa e confirmar dispara mesmo assim', async () => {
+    const user = userEvent.setup();
+    const produce = done('Produção da pauta disparada.');
+    await renderTable({ produce, atCeiling: true });
+
+    await user.click(screen.getByRole('button', { name: 'Produzir agora Torra' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('A fila de revisão do site está no teto');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Produzir' }));
+
+    await waitFor(() => expect(produce).toHaveBeenCalledWith(3));
+  });
+
+  it('cancelar o disparo não chama o domínio', async () => {
+    const user = userEvent.setup();
+    const produce = done('Produção da pauta disparada.');
+    await renderTable({ produce });
+
+    await user.click(screen.getByRole('button', { name: 'Produzir agora Torra' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }),
+    );
+
+    expect(produce).not.toHaveBeenCalled();
+  });
+
+  it('disparo recusado (motor fora do ar): o motivo vai para o alerta da lista', async () => {
+    const user = userEvent.setup();
+    const produce = vi.fn(() =>
+      Promise.resolve<ActionResult>({ ok: false, message: 'O motor não respondeu' }),
+    );
+    await renderTable({ produce });
+
+    await user.click(screen.getByRole('button', { name: 'Produzir agora Torra' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Produzir' }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('O motor não respondeu'),
+    );
   });
 
   it('sem content.write: a fila aparece sem alça, editar nem excluir', async () => {
