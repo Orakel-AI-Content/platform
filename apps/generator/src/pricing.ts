@@ -37,6 +37,18 @@ export const WEB_SEARCH_PRICE_USD = {
   fixture: 0,
 } as const satisfies Readonly<Record<'anthropic' | 'fixture', number>>;
 
+/** Dólares por imagem gerada, por modelo, no formato do IMAGE_MODEL (`fixture` ou `<provedor>:<modelo>`). */
+export type ImagePricingTable = Readonly<Record<string, number>>;
+
+/**
+ * Dólares por imagem, por modelo de imagem (platform#1195). O preço de cada provedor entra com a
+ * fonte e a data da consulta, como a busca acima; o do Google, na platform#1196.
+ */
+export const IMAGE_PRICE_USD = {
+  // O modo simulado não chama o provedor: custa zero, que é diferente de desconhecido.
+  fixture: 0,
+} as const satisfies ImagePricingTable;
+
 const PER_MILLION = 1_000_000;
 
 /** Custo em dólares de uma chamada; `null` quando o modelo não está na tabela (não é erro). */
@@ -67,4 +79,17 @@ export function costWithSearchesUsd(
   const tokens = costUsd(model, usage, table);
   if (tokens === null) return null;
   return tokens + searches.count * WEB_SEARCH_PRICE_USD[searches.provider];
+}
+
+/**
+ * Custo em dólares de uma chamada de imagem: o preço por imagem vezes as imagens devolvidas.
+ * `null` quando o modelo não está na tabela: desconhecido, não zero.
+ */
+export function imageCostUsd(
+  model: string,
+  images: number,
+  table: ImagePricingTable = IMAGE_PRICE_USD,
+): number | null {
+  const price = table[model];
+  return price === undefined ? null : price * images;
 }

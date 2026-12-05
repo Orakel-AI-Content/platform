@@ -3,6 +3,8 @@ import { DEFAULT_LLM_MODEL } from './env.ts';
 import {
   costUsd,
   costWithSearchesUsd,
+  IMAGE_PRICE_USD,
+  imageCostUsd,
   PRICING,
   WEB_SEARCH_PRICE_USD,
   type PricingTable,
@@ -92,5 +94,24 @@ describe('costWithSearchesUsd', () => {
         { provider: 'anthropic', count: 2 },
       ),
     ).toBeNull();
+  });
+});
+
+describe('imageCostUsd', () => {
+  const IMAGES = { 'teste:imagem': 0.04 };
+
+  it('cobra o preço por imagem vezes as imagens devolvidas', () => {
+    expect(imageCostUsd('teste:imagem', 1, IMAGES)).toBe(0.04);
+    expect(imageCostUsd('teste:imagem', 3, IMAGES)).toBeCloseTo(0.12, 12);
+  });
+
+  it('a imagem do fixture custa zero, e não desconhecido', () => {
+    expect(IMAGE_PRICE_USD).toHaveProperty(['fixture']);
+    expect(imageCostUsd('fixture', 1)).toBe(0);
+  });
+
+  it('devolve desconhecido (null), e não zero, para modelo de imagem fora da tabela', () => {
+    expect(imageCostUsd('teste:outro', 1, IMAGES)).toBeNull();
+    expect(imageCostUsd('teste:imagem', 1)).toBeNull();
   });
 });
