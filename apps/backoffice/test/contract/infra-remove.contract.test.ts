@@ -568,6 +568,7 @@ describe('segredos', () => {
       generation: {} as never,
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as never,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
 
     expect(Object.keys(worker)).toContain(EMPTY_SITE_MEDIA_TASK);

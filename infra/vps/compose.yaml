@@ -120,6 +120,8 @@ services:
       GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
       # Pipeline de artigo pedido no disparo de uma pauta; opcional, padrão example.
       GENERATOR_ARTICLE_PIPELINE: ${GENERATOR_ARTICLE_PIPELINE:-example}
+      # Horário da rodada diária da geração, cron em UTC; opcional, padrão 6h de São Paulo.
+      GENERATION_ROUND_CRON: ${GENERATION_ROUND_CRON:-0 9 * * *}
     depends_on:
       backoffice-migrate:
         condition: service_completed_successfully

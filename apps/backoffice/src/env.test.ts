@@ -123,6 +123,22 @@ describe('parseEnv: geração (LLM_*)', () => {
     );
   });
 
+  it('a rodada diária roda às 9h UTC por padrão, e aceita só expressão de 5 campos', () => {
+    expect(parseEnv(valid).GENERATION_ROUND_CRON).toBe('0 9 * * *');
+    expect(parseEnv({ ...valid, GENERATION_ROUND_CRON: '' }).GENERATION_ROUND_CRON).toBe(
+      '0 9 * * *',
+    );
+    expect(parseEnv({ ...valid, GENERATION_ROUND_CRON: '30 10 * * *' }).GENERATION_ROUND_CRON).toBe(
+      '30 10 * * *',
+    );
+    expect(() => parseEnv({ ...valid, GENERATION_ROUND_CRON: '0 9 * *' })).toThrow(
+      /GENERATION_ROUND_CRON/,
+    );
+    expect(() => parseEnv({ ...valid, GENERATION_ROUND_CRON: '0 9 * * * tarefa' })).toThrow(
+      /GENERATION_ROUND_CRON/,
+    );
+  });
+
   it('o pipeline de artigo é example por padrão, e vazio conta como ausente', () => {
     expect(parseEnv(valid).GENERATOR_ARTICLE_PIPELINE).toBe('example');
     expect(parseEnv({ ...valid, GENERATOR_ARTICLE_PIPELINE: '' }).GENERATOR_ARTICLE_PIPELINE).toBe(
