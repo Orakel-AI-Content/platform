@@ -12,6 +12,7 @@ import {
 import { readFixture } from '../../src/bin/seed.ts';
 import { GENERATOR_ACTOR, SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
+  amendInReview,
   createContent,
   listReviewQueue,
   submitForReview,
@@ -76,6 +77,38 @@ async function generate(): Promise<number> {
   const created = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle());
   if (!created.ok) throw new Error(JSON.stringify(created.issues));
   return created.value.id;
+}
+
+/** Avaliação dentro do `ArticleAssessmentSchema` do contrato do motor. */
+const point: OpinionPoint = {
+  verdict: 'atende',
+  justification: 'Traz comparação própria.',
+  excerpts: ['Corpo gerado.'],
+};
+const assessment: ArticleAssessment = {
+  score: 3,
+  criteria: {
+    estrutura_blocos: 'Um bloco só.',
+    tamanho: 'Curto demais.',
+    valor_original: 'Pouco valor próprio.',
+    trechos_repetidos: 'Nenhum trecho repetido.',
+    links_internos: 'Sem links internos.',
+  },
+  opinion: {
+    valor_original: { ...point, verdict: 'nao_atende' },
+    politicas_anuncios_afiliados: point,
+    linha_editorial: { verdict: 'nao_avaliado' },
+  },
+  manipulationSignals: [{ description: 'Promoção fora de contexto.', excerpts: ['Corpo gerado.'] }],
+};
+
+async function opinionJobs(): Promise<unknown[]> {
+  const { rows } = await db.execute<{ payload: unknown }>(
+    sql`select j.payload from graphile_worker._private_jobs j
+      join graphile_worker._private_tasks t on t.id = j.task_id
+      where t.identifier = 'review-opinion'`,
+  );
+  return rows.map((row) => row.payload);
 }
 
 describe('conteúdo do gerador', () => {
@@ -235,39 +268,6 @@ describe('chave de entrega do motor', () => {
 
 describe('avaliação do motor na entrega (workspace#172)', () => {
   const KEY = 'producao-43:entrega';
-  const point: OpinionPoint = {
-    verdict: 'atende',
-    justification: 'Traz comparação própria.',
-    excerpts: ['Corpo gerado.'],
-  };
-  const assessment: ArticleAssessment = {
-    score: 3,
-    criteria: {
-      estrutura_blocos: 'Um bloco só.',
-      tamanho: 'Curto demais.',
-      valor_original: 'Pouco valor próprio.',
-      trechos_repetidos: 'Nenhum trecho repetido.',
-      links_internos: 'Sem links internos.',
-    },
-    opinion: {
-      valor_original: { ...point, verdict: 'nao_atende' },
-      politicas_anuncios_afiliados: point,
-      linha_editorial: { verdict: 'nao_avaliado' },
-    },
-    manipulationSignals: [
-      { description: 'Promoção fora de contexto.', excerpts: ['Corpo gerado.'] },
-    ],
-  };
-
-  async function opinionJobs(): Promise<unknown[]> {
-    const { rows } = await db.execute<{ payload: unknown }>(
-      sql`select j.payload from graphile_worker._private_jobs j
-        join graphile_worker._private_tasks t on t.id = j.task_id
-        where t.identifier = 'review-opinion'`,
-    );
-    return rows.map((row) => row.payload);
-  }
-
   it('cria a versão 1 em revisão e grava a avaliação nela', async () => {
     const created = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
       assessment,
@@ -426,6 +426,56 @@ describe('versão corrigida pelo gerador (#799)', () => {
     expect(queue.ok && queue.value.map((item) => item.id)).toContain(id);
   });
 
+  it('com avaliação, grava a N+1 com ela e não pede o parecer antigo (workspace#172)', async () => {
+    const id = await returned();
+    const before = await opinionJobs();
+
+    const result = await correctForReview(
+      db,
+      GENERATOR_ACTOR,
+      SITE,
+      id,
+      1,
+      await corrected(id),
+      assessment,
+    );
+
+    expect(result).toEqual({ ok: true, value: { id, version: 2 } });
+    expect((await versions(id)).at(-1)?.status).toBe('em_revisao');
+    expect(await db.select().from(reviewAssessments)).toMatchObject([
+      { siteId: SITE, contentId: id, version: 2, assessment, copiedFromVersion: null },
+    ]);
+    expect(await opinionJobs()).toEqual(before);
+    expect(
+      await db
+        .select()
+        .from(reviewOpinions)
+        .where(and(eq(reviewOpinions.contentId, id), eq(reviewOpinions.version, 2))),
+    ).toEqual([]);
+  });
+
+  it('sem avaliação, a N+1 recebe o parecer antigo, como antes', async () => {
+    const id = await returned();
+
+    await correctForReview(db, GENERATOR_ACTOR, SITE, id, 1, await corrected(id));
+
+    expect(await opinionJobs()).toContainEqual({ siteId: SITE, contentId: id, version: 2 });
+    expect(await db.select().from(reviewAssessments)).toEqual([]);
+  });
+
+  it('com avaliação e base desatualizada, nada é gravado, nem a avaliação', async () => {
+    const id = await returned();
+    const edit = await corrected(id);
+    await db.transaction((tx) =>
+      updateContent(tx, editor, SITE, id, { ...edit, title: 'Título do editor' }),
+    );
+
+    const result = await correctForReview(db, GENERATOR_ACTOR, SITE, id, 1, edit, assessment);
+
+    expect(result).toMatchObject({ ok: false, issues: [{ code: 'content.base_outdated' }] });
+    expect(await db.select().from(reviewAssessments)).toEqual([]);
+  });
+
   it('a versão corrigida não sai da fila pelo gerador: aprovar é forbidden', async () => {
     const id = await returned();
     await correctForReview(db, GENERATOR_ACTOR, SITE, id, 1, await corrected(id));
@@ -516,5 +566,62 @@ describe('versão corrigida pelo gerador (#799)', () => {
       ok: false,
       issues: [{ code: 'content.not_found' }],
     });
+  });
+});
+
+describe('correção à mão na revisão herda a avaliação (workspace#172)', () => {
+  /** Corrige à mão a versão em revisão, trocando só o que vier em `change`. */
+  async function amend(id: number, version: number, change: Partial<ContentEdit>) {
+    const base = (await versions(id)).at(-1)?.data as ContentEdit;
+    const amended = await db.transaction((tx) =>
+      amendInReview(tx, revisor, SITE, id, version, { ...base, ...change }),
+    );
+    if (!amended.ok) throw new Error(JSON.stringify(amended.issues));
+    return amended.value.version;
+  }
+
+  async function assessmentRows(id: number) {
+    return db
+      .select({
+        version: reviewAssessments.version,
+        assessment: reviewAssessments.assessment,
+        copiedFromVersion: reviewAssessments.copiedFromVersion,
+      })
+      .from(reviewAssessments)
+      .where(eq(reviewAssessments.contentId, id))
+      .orderBy(asc(reviewAssessments.version));
+  }
+
+  it.each([
+    ['muda o texto', { title: 'Título corrigido na revisão' }],
+    ['não muda o texto', { publishedAt: '2026-12-01T12:00:00-03:00' }],
+  ])(
+    'a correção que %s copia a avaliação da N, marcada com a origem, sem parecer',
+    async (_, change) => {
+      const created = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+        assessment,
+      });
+      if (!created.ok) throw new Error(JSON.stringify(created.issues));
+      const id = created.value.id;
+
+      const next = await amend(id, 1, change);
+
+      expect(next).toBe(2);
+      expect(await assessmentRows(id)).toEqual([
+        { version: 1, assessment, copiedFromVersion: null },
+        { version: 2, assessment, copiedFromVersion: 1 },
+      ]);
+      expect(await db.select().from(reviewOpinions)).toEqual([]);
+      expect(await opinionJobs()).toEqual([]);
+    },
+  );
+
+  it('a versão sem avaliação continua no caminho do parecer, sem avaliação herdada', async () => {
+    const id = await generate();
+
+    const next = await amend(id, 1, { title: 'Título corrigido na revisão' });
+
+    expect(await assessmentRows(id)).toEqual([]);
+    expect(await opinionJobs()).toContainEqual({ siteId: SITE, contentId: id, version: next });
   });
 });

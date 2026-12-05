@@ -106,6 +106,9 @@ export async function createForReview(
  * com `content.base_outdated` e nada é gravado: a edição do editor prevalece. Conteúdo igual
  * ao da base é `content.unchanged`, porque reenviar a base levaria à fila a versão devolvida,
  * sem correção e com a autoria do editor.
+ *
+ * Com `assessment` (workspace#172), a avaliação da versão corrigida é gravada na N+1, na mesma
+ * transação, e o parecer antigo não é enfileirado para ela; sem avaliação, recebe o parecer.
  */
 export async function correctForReview(
   db: Db,
@@ -114,6 +117,7 @@ export async function correctForReview(
   contentId: number,
   baseVersion: number,
   input: ContentEdit,
+  assessment?: ArticleAssessment,
 ): Promise<Result<{ id: number; version: number }>> {
   return db.transaction(async (tx) => {
     if (!(await siteExists(tx, siteId))) return { ok: false, issues: [siteNotFound(siteId)] };
@@ -181,10 +185,16 @@ export async function correctForReview(
         ],
       };
     }
-    const submitted = await submitForReview(tx, actor, siteId, contentId);
+    const submitted = await submitForReview(tx, actor, siteId, contentId, {
+      opinion: assessment === undefined,
+    });
     // A N+1 acabou de nascer em rascunho: a recusa aqui é invariante quebrada, e o throw
     // desfaz a gravação (nenhuma versão do gerador fica fora da fila).
     if (!submitted.ok) throw new Error(`Envio para revisão recusado: ${submitted.issues[0]?.code}`);
+    if (assessment !== undefined) {
+      const target = { siteId, contentId, version: submitted.value.version };
+      await recordAssessment(tx, target, assessment);
+    }
     return { ok: true, value: { id: contentId, version: submitted.value.version } };
   });
 }

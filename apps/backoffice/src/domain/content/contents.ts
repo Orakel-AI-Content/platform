@@ -39,6 +39,7 @@ import { requireRole, type Actor } from '../access/rbac.ts';
 import { recordPendingChange } from '../pending-changes/record.ts';
 import { carryConfirmations } from '../reviews/confirmations.ts';
 import { enqueueLinkCheck } from '../reviews/link-checks.ts';
+import { carryAssessment } from '../reviews/assessments.ts';
 import { carryOpinion, enqueueOpinion } from '../reviews/opinions.ts';
 import { lockVersionInReview } from '../reviews/version-guard.ts';
 import { checkWrite, type WriteOptions } from './write.ts';
@@ -443,7 +444,8 @@ export async function updateContent(
  * da edição; a N vai a `substituido` (só histórico, fora da fila), as confirmações que a mudança
  * não afeta passam para a N+1 (`carryConfirmations`) e a checagem de links é enfileirada para
  * ela. O parecer automático é enfileirado para ela se o texto mudou; senão, a N+1 herda o da N
- * (`carryOpinion`). Dados iguais aos da versão em revisão não gravam nada, como em
+ * (`carryOpinion`). Se a N tem avaliação do motor (workspace#172), a N+1 a herda, marcada com
+ * a versão de origem (`carryAssessment`), e o parecer não é pedido nem copiado. Dados iguais aos da versão em revisão não gravam nada, como em
  * `updateContent`.
  */
 export async function amendInReview(
@@ -497,8 +499,12 @@ export async function amendInReview(
     );
   await carryConfirmations(tx, siteId, contentId, version, next, textChanged);
   await enqueueLinkCheck(tx, { siteId, contentId, version: next });
-  if (textChanged) await enqueueOpinion(tx, { siteId, contentId, version: next });
-  else await carryOpinion(tx, siteId, contentId, version, next);
+  // Com avaliação do motor, a N+1 a herda e o parecer antigo não é pedido (workspace#172).
+  const inherited = await carryAssessment(tx, siteId, contentId, version, next);
+  if (!inherited) {
+    if (textChanged) await enqueueOpinion(tx, { siteId, contentId, version: next });
+    else await carryOpinion(tx, siteId, contentId, version, next);
+  }
   return { ok: true, value: { version: next, created } };
 }
 

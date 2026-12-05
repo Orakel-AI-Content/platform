@@ -1,0 +1,1 @@
+ALTER TABLE "review_assessments" ADD COLUMN "copied_from_version" integer;

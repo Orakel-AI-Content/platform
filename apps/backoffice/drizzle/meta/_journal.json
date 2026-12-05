@@ -358,6 +358,13 @@
       "when": 1796509632043,
       "tag": "0050_avaliacao_da_versao",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796511084908,
+      "tag": "0051_avaliacao_herdada",
+      "breakpoints": true
     }
   ]
 }
