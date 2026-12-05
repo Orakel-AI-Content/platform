@@ -1,11 +1,16 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { EXAMPLE_RECIPE_ID, REQUEST_MAX_LENGTH } from '@orakel/generator-contract';
+import {
+  EXAMPLE_RECIPE_ID,
+  REQUEST_MAX_LENGTH,
+  SUGGESTIONS_MAX_COUNT,
+} from '@orakel/generator-contract';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveModel, type ResolvedModel } from '../llm/model.ts';
+import { briefSuggestionsRecipe } from '../recipes/brief-suggestions.ts';
 import { exampleRecipe } from '../recipes/example.ts';
 import { getRecipe, RECIPES } from '../recipes/registry.ts';
 import {
@@ -294,7 +299,72 @@ describe('runCases', () => {
   });
 });
 
+describe('runCases com lote e títulos publicados', () => {
+  const SUGGEST_PROFILE = { ...PROFILE, seo: 'Tofu, marmita.' };
+  const suggest = (extra: Record<string, unknown>) =>
+    EvalCasesSchema.parse({
+      cases: [{ name: 'lote', check: 'Não repete.', profile: SUGGEST_PROFILE, ...extra }],
+    });
+
+  it('serve os títulos do caso ao pedido, leva a quantidade e os temas, e grava a entrada', async () => {
+    const { model, prompts } = scriptedModel([JSON.stringify({ topics: ['A', 'B'] })]);
+    const result = await runCases(
+      model,
+      briefSuggestionsRecipe,
+      suggest({
+        quantity: 2,
+        existingTopics: ['TEMA-NA-FILA'],
+        publishedTitles: ['TITULO-PUBLICADO'],
+        request: 'ORIENTACAO',
+      }),
+    );
+
+    expect(result.cases[0]?.input).toEqual({
+      profile: SUGGEST_PROFILE,
+      request: 'ORIENTACAO',
+      quantity: 2,
+      existingTopics: ['TEMA-NA-FILA'],
+      publishedTitles: ['TITULO-PUBLICADO'],
+    });
+    expect(result.cases[0]?.steps[0]).toMatchObject({ output: { topics: ['A', 'B'] } });
+    for (const text of ['TEMA-NA-FILA', 'TITULO-PUBLICADO', 'ORIENTACAO', 'exatamente 2']) {
+      expect(prompts[0]).toContain(text);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('caso sem títulos: o site aparece sem artigo publicado', async () => {
+    const { model, prompts } = scriptedModel([JSON.stringify({ topics: ['A'] })]);
+    const result = await runCases(model, briefSuggestionsRecipe, suggest({ quantity: 1 }));
+    expect(result.cases[0]?.steps[0]).toMatchObject({ output: { topics: ['A'] } });
+    expect(prompts[0]).toContain('Nenhum artigo publicado ainda.');
+  });
+
+  it('receita que não lê o publicado segue sem origem e sem títulos no pedido', async () => {
+    const { model, prompts } = scriptedModel([JSON.stringify({ text: 'Um site.' })]);
+    await runCases(
+      model,
+      exampleRecipe,
+      EvalCasesSchema.parse({
+        cases: [{ name: 'a', check: 'x', profile: PROFILE, publishedTitles: ['TITULO'] }],
+      }),
+    );
+    expect(prompts[0]).not.toContain('TITULO');
+  });
+});
+
 describe('EvalCasesSchema', () => {
+  it('recusa quantidade fora do lote e listas de temas ou títulos vazias', () => {
+    const base = { name: 'a', check: 'x', profile: PROFILE };
+    const refuse = (extra: Record<string, unknown>) =>
+      expect(EvalCasesSchema.safeParse({ cases: [{ ...base, ...extra }] }).success).toBe(false);
+    refuse({ quantity: 0 });
+    refuse({ quantity: SUGGESTIONS_MAX_COUNT + 1 });
+    refuse({ existingTopics: [] });
+    refuse({ existingTopics: ['  '] });
+    refuse({ publishedTitles: [] });
+  });
+
   it('recusa nome de caso repetido', () => {
     const repeated = { name: 'a', check: 'x', profile: PROFILE };
     expect(EvalCasesSchema.safeParse({ cases: [repeated, repeated] }).success).toBe(false);

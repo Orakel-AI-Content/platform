@@ -37,7 +37,6 @@ import {
   type RunRecipeResponse,
 } from '@orakel/generator-contract';
 import type { Logger } from 'pino';
-import type { ReadPublished } from '../backoffice/published.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
 import type { TokenUsage } from '../pricing.ts';
@@ -70,13 +69,22 @@ export const PUBLISHED_READ_TIMEOUT_MS = 8_000;
  */
 export const RUN_MAX_BODY_BYTES = 1024 * 1024;
 
+/**
+ * O que a rota lê do publicado: só os artigos com tipo e título. O `ReadPublished` do servidor
+ * cumpre; a avaliação passa um leitor com títulos fixos, sem Backoffice.
+ */
+export type ReadPublishedTitles = (
+  siteId: string,
+  signal?: AbortSignal,
+) => Promise<{ readonly contents: readonly { readonly kind: string; readonly title: string }[] }>;
+
 export type RunRecipeOptions = {
   timeoutMs?: number;
   logger?: Logger;
   /** Relógio do início e do fim da execução; os testes o fixam. */
   now?: () => Date;
   /** Leitor do snapshot publicado, para a receita que declara os títulos; os testes o trocam. */
-  readPublished?: ReadPublished;
+  readPublished?: ReadPublishedTitles;
   publishedTimeoutMs?: number;
 };
 
