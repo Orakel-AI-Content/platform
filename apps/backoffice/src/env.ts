@@ -89,6 +89,17 @@ const EnvObjectSchema = z.object({
    * o pipeline real (workspace#171); mudar de pipeline é trocar o valor.
    */
   GENERATOR_ARTICLE_PIPELINE: blankAsUndefined(PipelineIdSchema.default('example')),
+  /**
+   * Horário da rodada diária da geração (workspace#170, R2): expressão cron de 5 campos, em UTC
+   * como todo o cron do Graphile Worker. O padrão é 6h de São Paulo (sem horário de verão).
+   */
+  GENERATION_ROUND_CRON: blankAsUndefined(
+    z
+      .string()
+      .trim()
+      .regex(/^\S+( \S+){4}$/, 'Use uma expressão cron de 5 campos, como 0 9 * * *')
+      .default('0 9 * * *'),
+  ),
 });
 
 export const EnvSchema = EnvObjectSchema.refine(
