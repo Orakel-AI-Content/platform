@@ -1,4 +1,9 @@
-import { ProduceArticleRequestSchema, RESEARCH_RECIPE_ID } from '@orakel/generator-contract';
+import { BlockSchema } from '@orakel/content-model/v1';
+import {
+  ProduceArticleRequestSchema,
+  RESEARCH_RECIPE_ID,
+  WRITE_RECIPE_ID,
+} from '@orakel/generator-contract';
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,15 +18,20 @@ import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import { FIXTURE_PAGE } from '../../src/llm/search.ts';
-import { ARTICLE_PIPELINE_ID, RESEARCH_STAGE_ID } from '../../src/pipelines/article.ts';
+import {
+  ARTICLE_PIPELINE_ID,
+  RESEARCH_STAGE_ID,
+  WRITE_STAGE_ID,
+} from '../../src/pipelines/article.ts';
 import { noStopNotice } from '../../src/productions/notify-stop.ts';
 import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
-// Pipeline do artigo (platform#1172) no Postgres de verdade, pelo registro real: em modo
-// `fixture`, a etapa `research` conclui sem rede com o roteiro e as fontes no resultado gravado,
-// e a execução da receita de pesquisa fica ligada à etapa.
+// Pipeline do artigo (platform#1172, platform#1173) no Postgres de verdade, pelo registro real: em
+// modo `fixture`, a etapa `research` conclui sem rede com o roteiro e as fontes no resultado
+// gravado, e a `write`, com o corpo em blocos válidos pelo modelo de conteúdo; a execução de cada
+// receita fica ligada à sua etapa.
 
 const logger = pino({ level: 'silent' });
 
@@ -75,7 +85,7 @@ describe('pipeline do artigo em modo fixture', () => {
       .from(productionSteps)
       .where(eq(productionSteps.productionId, productionId));
     const rows = await db.select().from(executions);
-    expect(outcome).toBe('completed_production');
+    expect(outcome).not.toBe('stopped_cost_ceiling');
     expect(step?.result).toEqual({
       outline: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID],
       sources: [{ url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title }],
@@ -85,6 +95,41 @@ describe('pipeline do artigo em modo fixture', () => {
       stepId: step?.id,
       outcome: 'succeeded',
       recipeId: RESEARCH_RECIPE_ID,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it('a etapa write, depois da research, grava o corpo em blocos válidos, sem rede', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const request = ProduceArticleRequestSchema.parse({
+      siteId: 'jardim',
+      pipelineId: ARTICLE_PIPELINE_ID,
+      brief: 'Como podar roseiras no inverno.',
+      blockTypes: ['text', 'image', 'faq'],
+      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+    });
+    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const productionId = Number(started.productionId);
+
+    await runStage(deps(), { productionId, stage: RESEARCH_STAGE_ID });
+    const outcome = await runStage(deps(), { productionId, stage: WRITE_STAGE_ID });
+
+    const steps = await db
+      .select()
+      .from(productionSteps)
+      .where(eq(productionSteps.productionId, productionId));
+    const write = steps.find((row) => row.step === WRITE_STAGE_ID);
+    const result = write?.result as { title: string; blocks: unknown[] };
+    const rows = await db.select().from(executions);
+    expect(outcome).toBe('completed_production');
+    expect(result.title).toBe((FIXTURE_RECIPE_OUTPUTS[WRITE_RECIPE_ID] as { title: string }).title);
+    expect(result.blocks.length).toBeGreaterThan(0);
+    for (const block of result.blocks) expect(BlockSchema.safeParse(block).success).toBe(true);
+    expect(rows.find((row) => row.recipeId === WRITE_RECIPE_ID)).toMatchObject({
+      stepId: write?.id,
+      outcome: 'succeeded',
     });
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();

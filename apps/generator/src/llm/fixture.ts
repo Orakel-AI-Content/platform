@@ -18,9 +18,12 @@ import {
   type ReferenceTestRecipeOutput,
   type ResearchRecipeOutput,
   type SiteProfileRecipeOutput,
+  WRITE_RECIPE_ID,
 } from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
+import type { ArticleWriteOutput } from '../recipes/article-write.ts';
 import { ADJUST_OUTPUT_SUFFIX, type AdjustOutput } from '../recipes/recipe.ts';
+import { FIXTURE_PAGE } from './search.ts';
 
 /** Tokens fixos de cada chamada do fixture, para o uso ser reproduzível nos testes. */
 export const FIXTURE_USAGE = { inputTokens: 10, outputTokens: 20 } as const;
@@ -62,6 +65,36 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
       },
     ],
   } satisfies ResearchRecipeOutput,
+  // Só blocos de texto, para servir a todo pedido que permita `text`, e o único link para a
+  // página fixa da busca `fixture`, a fonte que a pesquisa em fixture grava.
+  [WRITE_RECIPE_ID]: {
+    title: 'Título de teste do modo fixture',
+    description: 'Descrição de teste do modo fixture.',
+    blocks: [
+      {
+        type: 'text',
+        content: [
+          {
+            type: 'heading',
+            level: 2,
+            children: [{ type: 'text', text: 'Seção de teste do modo fixture' }],
+          },
+          {
+            type: 'paragraph',
+            children: [
+              { type: 'text', text: 'Parágrafo de teste do modo fixture, com ' },
+              {
+                type: 'link',
+                href: FIXTURE_PAGE.url,
+                children: [{ type: 'text', text: 'a página consultada' }],
+              },
+              { type: 'text', text: '.' },
+            ],
+          },
+        ],
+      },
+    ],
+  } satisfies ArticleWriteOutput,
 };
 
 /** Resumo fixo que o fixture devolve em todo ajuste. */
