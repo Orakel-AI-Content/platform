@@ -3,6 +3,7 @@ export * from './audience.ts';
 export * from './briefs.ts';
 export * from './content.ts';
 export * from './extra-instructions.ts';
+export * from './generation-pace.ts';
 export * from './generation.ts';
 export * from './operations.ts';
 export * from './preview.ts';
