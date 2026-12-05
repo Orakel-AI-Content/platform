@@ -7,7 +7,7 @@ gerais no `CLAUDE.md` da raiz.
 
 ## Comandos (rodar nesta pasta)
 
-- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN`, `BACKOFFICE_URL`, `GENERATOR_TOKEN`, `DATABASE_URL`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` e, fora de `LLM_MODEL=fixture`, `LLM_API_KEY`; ver `.env.example` da raiz)
+- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN`, `BACKOFFICE_URL`, `GENERATOR_TOKEN`, `DATABASE_URL`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, fora de `LLM_MODEL=fixture`, `LLM_API_KEY` e, fora de `IMAGE_MODEL=fixture`, `IMAGE_API_KEY`; ver `.env.example` da raiz)
 - Conferir o ambiente (o que o deploy roda): `node src/bin/check-env.ts generator`
 - Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
@@ -41,7 +41,10 @@ gerais no `CLAUDE.md` da raiz.
   abre a linha antes de chamar o LLM, não chama se não abrir, e fecha em todo caminho. Vale para
   a imagem: só pelo `generateImageLogged` (`src/llm/generate-image.ts`), e na etapa só pelo
   `generateImage` do contexto; provedor de imagem novo implementa `ResolvedImageModel`
-  (`src/llm/image.ts`) e entra com o preço por imagem em `IMAGE_PRICE_USD`.
+  (`src/llm/image.ts`) e entra com o preço por imagem em `IMAGE_PRICE_USD`. O do Google
+  (`src/llm/image-google.ts`, ADR 0037 da raiz) recebe a `IMAGE_API_KEY` só por parâmetro e chama
+  com `maxRetries: 0`; modelo ou preço novo do Google muda a tabela e, se mudar a forma de
+  cobrar, a ADR.
 - Receita nova: módulo em `src/recipes/`, acrescentado a `RECIPES` no `registry.ts`; o schema
   de saída e o id ficam no `@orakel/generator-contract` (o Backoffice também valida a saída).
   Mudou instruções ou formato → suba a `version`. A montagem do pedido continua pura.
@@ -74,4 +77,5 @@ gerais no `CLAUDE.md` da raiz.
 - `docs/decisions/0034-motor-de-geracao-como-servico-proprio.md` (raiz) – por que é assim
 - `docs/decisions/0035-leitura-externa-do-motor-so-busca-e-le.md` (raiz) – leitura da web, preço e limites da busca
 - `docs/decisions/0036-motor-grava-envios-no-armazenamento-de-midia.md` (raiz) – gravação de envios e limites da credencial
+- `docs/decisions/0037-provedor-de-imagem-do-google.md` (raiz) – provedor de imagem, preço por imagem e limites
 - `packages/generator-contract/README.md` – os schemas

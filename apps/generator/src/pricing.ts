@@ -42,9 +42,15 @@ export type ImagePricingTable = Readonly<Record<string, number>>;
 
 /**
  * Dólares por imagem, por modelo de imagem (platform#1195). O preço de cada provedor entra com a
- * fonte e a data da consulta, como a busca acima; o do Google, na platform#1196.
+ * fonte e a data da consulta, como a busca acima.
  */
 export const IMAGE_PRICE_USD = {
+  // Google (ADR 0037 da raiz): o modelo é cobrado por token de saída, US$ 30 por milhão, e a
+  // tabela do provedor publica o equivalente por imagem: US$ 0,0336 na imagem de 1K (1.120
+  // tokens), que é o tamanho padrão e o único que o motor pede. Fora deste preço ficam os tokens
+  // do pedido e os de raciocínio do modelo, cobrados à parte: o custo registrado é um piso.
+  // https://aistudio.google.com/docs/pricing, consultado em 2026-12-05.
+  'google:gemini-nano-banana-2.1': 0.0336,
   // O modo simulado não chama o provedor: custa zero, que é diferente de desconhecido.
   fixture: 0,
 } as const satisfies ImagePricingTable;

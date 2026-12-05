@@ -12,6 +12,7 @@ packages:
 catalogMode: strict
 catalog:
   '@ai-sdk/anthropic': 4.0.94
+  '@ai-sdk/google': 4.0.109
   '@astrojs/check': 0.9.10
   '@astrojs/node': 11.1.6
   '@aws-sdk/client-s3': 3.1142.0

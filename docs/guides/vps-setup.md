@@ -816,6 +816,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `CLOUDFLARE_ZONE_READ_TOKEN`        | 3.3                          | 90 dias  |
 | `LLM_API_KEY`                       | Seção 8                      | 12 meses |
 | `GENERATOR_LLM_API_KEY`             | 16.1                         | 12 meses |
+| `GENERATOR_IMAGE_API_KEY`           | Google AI Studio (motor)     | 12 meses |
 | `CLOUDFLARE_API_TOKEN`              | 15.4                         | 90 dias  |
 | `GITHUB_RELEASE_TOKEN`              | 15.6                         | 12 meses |
 | `CLOUDFLARE_INFRA_TOKEN`            | 15.5                         | 90 dias  |
@@ -832,7 +833,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `GENERATOR_SENTRY_DSN`              | Sentry, DSN do motor         | —        |
 | `HEARTBEAT_BASE_URL`                | Healthchecks.io, ping key    | —        |
 | `LLM_RECIPE_MODELS`                 | Vazio, ou JSON (motor)       | —        |
-| `IMAGE_MODEL`                       | Vazio, ou `fixture` (motor)  | —        |
+| `IMAGE_MODEL`                       | Vazio, ou modelo (motor)     | —        |
 | `PRODUCTION_STALL_MINUTES`          | Vazio, ou minutos (motor)    | —        |
 | `PRODUCTION_COST_CEILING_USD`       | Vazio, ou dólares (motor)    | —        |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | Vazio, ou inteiro (motor)    | —        |
@@ -893,8 +894,19 @@ O que cada grupo exige:
   deploy no `check-env`, que cita só o nome da variável. Modelo fora de `fixture` exige a
   `GENERATOR_LLM_API_KEY`.
 - **`IMAGE_MODEL` (motor):** vazia, `fixture`: a geração de imagem devolve um PNG fixo, sem
-  provedor e sem custo. Valor fora do formato barra o deploy no `check-env`. O provedor do
-  Google e a chave dele entram na platform#1196.
+  provedor e sem custo. Para gerar com o Google, use `google:gemini-<modelo>` (ADR 0037), com o
+  id do modelo como está na documentação da API do Gemini (`google:gemini-nano-banana-2.1`). Valor fora do formato barra o deploy no
+  `check-env`. Só o modelo que está em `IMAGE_PRICE_USD` (`apps/generator/src/pricing.ts`) tem
+  custo registrado: com outro, a imagem sai, mas o custo fica desconhecido e não conta no teto
+  por artigo.
+- **`GENERATOR_IMAGE_API_KEY` (motor):** a chave do provedor de imagem, só do motor e separada
+  das duas chaves da Anthropic. É uma chave da API do Gemini: [Google AI Studio](https://aistudio.google.com)
+  → **API keys** → **Create API key**, num projeto com faturamento e orçamento com alerta, e
+  restrita à **Generative Language API** (Google Cloud Console → **APIs & Services** →
+  **Credentials**). O compose a passa como `IMAGE_API_KEY` do serviço `generator`. Vazia, o
+  motor só sobe com `IMAGE_MODEL` vazio ou `fixture`: com `google:gemini-<modelo>` e sem a chave, o
+  `check-env` barra o deploy citando `IMAGE_API_KEY`. Grave a chave antes de preencher o
+  `IMAGE_MODEL`.
 - **`PRODUCTION_STALL_MINUTES` (motor):** vazia, 60. Minutos sem etapa concluída até o motor
   parar a produção com o motivo `stalled`. Valor provisório, até a rodada real; inteiro a partir
   de 1, senão o `check-env` barra o deploy.

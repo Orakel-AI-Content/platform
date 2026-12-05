@@ -10,6 +10,8 @@ const STORAGE = {
   S3_ACCESS_KEY_ID: 'chave-de-acesso-do-motor',
   S3_SECRET_ACCESS_KEY: 'segredo-do-armazenamento-do-motor',
 };
+const GOOGLE_IMAGE = 'google:gemini-imagem-de-teste-1.0';
+const IMAGE_KEY = 'chave-do-provedor-de-imagem';
 const FIXTURE = {
   GENERATOR_SERVICE_TOKEN: TOKEN,
   BACKOFFICE_URL,
@@ -332,12 +334,57 @@ describe('parseEnv', () => {
     });
 
     it('recusa valor fora do formato aceito sem repetir o valor', () => {
-      expect(() => parseEnv({ ...FIXTURE, IMAGE_MODEL: 'google:imagen-x' })).toThrow(
-        /IMAGE_MODEL: Use fixture/,
+      for (const value of [
+        'openai:imagem-x',
+        'google:Gemini-X',
+        'google:imagen-x',
+        'google:gemini-_x',
+        'imagem-x',
+      ]) {
+        const parse = () => parseEnv({ ...FIXTURE, IMAGE_MODEL: value, IMAGE_API_KEY: IMAGE_KEY });
+        expect(parse).toThrow(/IMAGE_MODEL: Use fixture ou google:gemini-<modelo>/);
+        expect(parse).not.toThrow(value);
+        expect(parse).not.toThrow(IMAGE_KEY);
+      }
+    });
+
+    it('aceita google:gemini-<modelo> com a chave de imagem', () => {
+      const env = parseEnv({ ...FIXTURE, IMAGE_MODEL: GOOGLE_IMAGE, IMAGE_API_KEY: IMAGE_KEY });
+      expect(env.IMAGE_MODEL).toBe(GOOGLE_IMAGE);
+      expect(env.IMAGE_API_KEY).toBe(IMAGE_KEY);
+    });
+
+    it('fora de fixture, sem a chave ou com ela vazia, acusa IMAGE_API_KEY sem repetir o modelo', () => {
+      for (const key of [undefined, '']) {
+        const parse = () => parseEnv({ ...FIXTURE, IMAGE_MODEL: GOOGLE_IMAGE, IMAGE_API_KEY: key });
+        expect(parse).toThrow(EnvError);
+        expect(parse).toThrow(/— IMAGE_API_KEY: Defina IMAGE_API_KEY/);
+        expect(parse).not.toThrow(GOOGLE_IMAGE);
+      }
+    });
+
+    it('a LLM_API_KEY não vale como chave de imagem', () => {
+      expect(() =>
+        parseEnv({ ...FIXTURE, IMAGE_MODEL: GOOGLE_IMAGE, LLM_API_KEY: 'chave-do-provedor' }),
+      ).toThrow(/IMAGE_API_KEY/);
+    });
+
+    it('em fixture, dispensa a chave de imagem', () => {
+      expect(parseEnv(FIXTURE).IMAGE_API_KEY).toBeUndefined();
+      expect(parseEnv({ ...FIXTURE, IMAGE_MODEL: 'fixture' }).IMAGE_API_KEY).toBeUndefined();
+    });
+
+    it('com o modelo de imagem inválido, não acusa também a chave', () => {
+      expect(() => parseEnv({ ...FIXTURE, IMAGE_MODEL: 'openai:imagem-x' })).not.toThrow(
+        /IMAGE_API_KEY/,
       );
-      expect(() => parseEnv({ ...FIXTURE, IMAGE_MODEL: 'google:imagen-x' })).not.toThrow(
-        /imagen-x/,
-      );
+    });
+
+    it('acusa a chave de imagem junto com outra variável inválida, numa rodada só', () => {
+      const parse = () =>
+        parseEnv({ ...FIXTURE, IMAGE_MODEL: GOOGLE_IMAGE, GENERATOR_SERVICE_TOKEN: 'curto' });
+      expect(parse).toThrow(/GENERATOR_SERVICE_TOKEN/);
+      expect(parse).toThrow(/IMAGE_API_KEY/);
     });
   });
 

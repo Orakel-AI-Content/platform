@@ -43,7 +43,8 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                              |
 | `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                  |
 | `LLM_API_KEY`                       | —                            | Chave do provedor; obrigatória fora de `fixture`                          |
-| `IMAGE_MODEL`                       | `fixture`                    | Modelo da geração de imagem; por ora só `fixture` (PNG fixo, sem rede)    |
+| `IMAGE_MODEL`                       | `fixture`                    | `fixture` (PNG fixo, sem rede) ou `google:gemini-<modelo>`                |
+| `IMAGE_API_KEY`                     | —                            | Chave do provedor de imagem; obrigatória fora de `fixture`                |
 | `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                     |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
@@ -82,18 +83,33 @@ página não tem preço à parte, só os tokens (ADR 0035 da raiz).
 
 A imagem tem preço por imagem, por modelo de imagem (`IMAGE_PRICE_USD`, na chave do
 `IMAGE_MODEL`; zero no `fixture`). `imageCostUsd(modelo, imagens)` multiplica o preço pelas
-imagens devolvidas, ou devolve `null` para modelo fora da tabela.
+imagens devolvidas, ou devolve `null` para modelo fora da tabela. O do Google
+(`google:gemini-nano-banana-2.1`) é o equivalente por imagem de 1K que o provedor publica; os
+tokens do pedido e os de raciocínio, cobrados à parte, ficam fora, e o custo registrado é um
+piso (ADR 0037 da raiz).
 
 ## Geração de imagem
 
 A geração de imagem fica atrás da interface de provedor de `src/llm/image.ts`
 (`ResolvedImageModel`: o id configurado, o provedor e a chamada que devolve os bytes e o tipo
 do arquivo). O `IMAGE_MODEL` é resolvido uma vez no boot, à parte do `LLM_MODEL` (outro tipo de
-modelo, cobrado por imagem); modelo fora do suportado barra o boot e o `check-env`. Por ora só
-há o `fixture` (`src/llm/image-fixture.ts`), que devolve sempre o mesmo PNG válido de 1×1 sem
-chamar ninguém, para o CI e o ambiente local rodarem sem chave. Provedor novo implementa a
-interface, acrescenta o formato `<provedor>:<modelo>` ao `IMAGE_MODEL` e o preço por imagem à
-tabela.
+modelo, cobrado por imagem); modelo fora do suportado barra o boot e o `check-env`. Há dois
+provedores:
+
+- **`fixture`** (`src/llm/image-fixture.ts`), o padrão: devolve sempre o mesmo PNG válido de
+  1×1 sem chamar ninguém, para o CI e o ambiente local rodarem sem chave.
+- **`google:gemini-<modelo>`** (`src/llm/image-google.ts`, ADR 0037 da raiz): a API do Gemini
+  pelo `@ai-sdk/google`, com o id do modelo como está na documentação do Google (por exemplo,
+  `google:gemini-nano-banana-2.1`). Só os modelos Gemini de imagem; outro id do Google barra o
+  boot. Exige a `IMAGE_API_KEY`, uma chave do Google AI Studio que só o motor lê (em produção,
+  a `GENERATOR_IMAGE_API_KEY`), separada da `LLM_API_KEY`; sem ela, o `check-env` acusa
+  `IMAGE_API_KEY`. Pede uma imagem por chamada, no tamanho e na proporção padrão do modelo.
+  Recusa por HTTP fecha a execução como `provider_error`; resposta sem imagem (inclusive pedido
+  barrado pelo filtro de conteúdo), como `invalid_output`. Os testes trocam o modelo do AI SDK
+  por um simulado (`googleImageModelFrom`): nada chama o Google no CI.
+
+Provedor novo implementa a interface, acrescenta o formato `<provedor>:<modelo>` ao
+`IMAGE_MODEL` e o preço por imagem à tabela.
 
 Toda chamada de imagem passa pelo registro das execuções (`src/llm/generate-image.ts`), como as
 de texto: abre a linha antes, não chama o provedor se não abrir e fecha em todo caminho. Uma
