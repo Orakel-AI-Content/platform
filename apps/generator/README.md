@@ -507,6 +507,19 @@ partir de 1.
   citar a chave de acesso. No R2 o token do motor alcança o bucket inteiro (não há restrição por
   prefixo); a restrição a `uploads/` é a do cliente. Nos testes, `src/testing/memory-uploads.ts`;
   o S3 de verdade, em `test/contract/upload-store.contract.test.ts`.
+- **Guarda da imagem gerada** (`src/backoffice/media-uploads.ts`, platform#1199): a etapa guarda
+  uma imagem como mídia do site pelo `storeImage` do contexto, preso ao site do pedido. Ele
+  escolhe a extensão pelo tipo da imagem (`image/png`, `image/jpeg`, `image/webp`, `image/avif`;
+  outro tipo falha sem gravar), grava o arquivo pelo `UploadStore`, registra a chave devolvida
+  com um `POST` em `/api/internal/v1/media-uploads` do `BACKOFFICE_URL`, com o `GENERATOR_TOKEN`
+  (201 na criação, 200 na repetição), e consulta o estado com `GET` na mesma rota a cada 2 s até
+  `pronta` (devolve o `mediaId`) ou `recusada`. A ingestão e as variantes são do worker do
+  Backoffice. Envio `recusado` (com o motivo), registro ou consulta recusados (status, título e
+  códigos), rede, prazo de cada pedido (30 s), falha do armazenamento e mídia que não sai de
+  `processando` em 3 min viram `StageError`, nunca com o token nem a credencial do S3: quem
+  decide seguir sem a imagem é a etapa. O arquivo de um envio recusado fica no armazenamento.
+  Nos testes de contrato, as rotas simuladas são o `fakeMediaUploads` de
+  `test/contract/fake-contents.ts`.
 - **Entrega em revisão** (`src/backoffice/contents.ts`): a etapa entrega o artigo pelo
   `deliver` do contexto — um `POST` em `/api/internal/v1/contents` do `BACKOFFICE_URL`, com o
   `GENERATOR_TOKEN`, o site do pedido e a chave de entrega `production:<id>`, a mesma em toda
