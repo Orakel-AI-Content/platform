@@ -18,7 +18,8 @@ import { sites } from './sites.ts';
  * na transação que cria a versão em revisão. O Backoffice só guarda o que o motor entregou,
  * validado pelo `ArticleAssessmentSchema` do contrato; o custo da chamada fica no motor.
  * Operacional: fora do snapshot, sem mudança pendente. Só informa: nunca aprova, devolve nem
- * impede a aprovação (RN-GEN-02).
+ * impede a aprovação (RN-GEN-02). `copiedFromVersion` marca a avaliação herdada de uma correção
+ * feita à mão na revisão: a cópia da versão de origem, sem nova chamada ao motor.
  */
 export const reviewAssessments = pgTable(
   'review_assessments',
@@ -29,6 +30,7 @@ export const reviewAssessments = pgTable(
     contentId: integer().notNull(),
     version: integer().notNull(),
     assessment: jsonb().$type<ArticleAssessment>().notNull(),
+    copiedFromVersion: integer(),
     recordedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
