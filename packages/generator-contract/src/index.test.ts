@@ -5,6 +5,8 @@ import {
   ATTACHMENT_MAX_LENGTH,
   ATTACHMENTS_MAX_COUNT,
   BRIEF_MAX_LENGTH,
+  BRIEF_SUGGESTIONS_RECIPE_ID,
+  BriefSuggestionsRecipeOutputSchema,
   COMMENT_MAX_LENGTH,
   CONTRACT_VERSION,
   ContentRunsSchema,
@@ -13,6 +15,8 @@ import {
   EXTRA_INSTRUCTIONS_MAX_LENGTH,
   ErrorResponseSchema,
   ExampleRecipeOutputSchema,
+  EXISTING_TOPICS_MAX_COUNT,
+  EXISTING_TOPICS_MAX_TOTAL_LENGTH,
   HealthSchema,
   MissingSectionsErrorSchema,
   PRODUCTION_STATUSES,
@@ -37,6 +41,7 @@ import {
   SiteGenerationsSchema,
   SITE_PROFILE_RECIPE_ID,
   SiteProfileRecipeOutputSchema,
+  SUGGESTIONS_MAX_COUNT,
   SUMMARY_MAX_LENGTH,
   TestCallRequestSchema,
   TestCallResponseSchema,
@@ -333,6 +338,103 @@ describe('resposta de executar receita', () => {
         summary: 'a'.repeat(SUMMARY_MAX_LENGTH + 1),
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('lote de sugestões em executar receita', () => {
+  const generateInputs = { mode: 'generate', profile };
+  const adjustInputs = {
+    mode: 'adjust',
+    profile,
+    currentOutput: { topics: ['Adubação de orquídeas'] },
+    comment: 'Mais curto.',
+    summary: '',
+  };
+  const generate = { ...generateInputs, recipeId: BRIEF_SUGGESTIONS_RECIPE_ID };
+  const adjust = { ...adjustInputs, recipeId: BRIEF_SUGGESTIONS_RECIPE_ID };
+
+  it.each([
+    ['geração', generate],
+    ['ajuste', adjust],
+  ])(
+    'aceita na %s a quantidade de 1 a 20 e os temas existentes, sem espaços nas pontas',
+    (_, base) => {
+      for (const quantity of [1, 10, SUGGESTIONS_MAX_COUNT]) {
+        expect(RunRecipeRequestSchema.safeParse({ ...base, quantity }).success).toBe(true);
+      }
+      const parsed = RunRecipeRequestSchema.parse({
+        ...base,
+        existingTopics: ['  Poda de roseiras  ', 'Horta em vaso'],
+      });
+      expect(parsed.existingTopics).toEqual(['Poda de roseiras', 'Horta em vaso']);
+      expect(RunRecipeRequestSchema.safeParse({ ...base, existingTopics: [] }).success).toBe(true);
+    },
+  );
+
+  it.each([0, SUGGESTIONS_MAX_COUNT + 1, 2.5, -1, '10'])('recusa a quantidade %s', (quantity) => {
+    expect(RunRecipeRequestSchema.safeParse({ ...generate, quantity }).success).toBe(false);
+  });
+
+  it('recusa tema vazio, tema acima do teto, itens demais e soma acima do teto', () => {
+    const refuse = (existingTopics: unknown) =>
+      expect(RunRecipeRequestSchema.safeParse({ ...generate, existingTopics }).success).toBe(false);
+    refuse(['  ']);
+    refuse(['a'.repeat(BRIEF_MAX_LENGTH + 1)]);
+    refuse(Array.from({ length: EXISTING_TOPICS_MAX_COUNT + 1 }, () => 'a'));
+    const count = Math.ceil(EXISTING_TOPICS_MAX_TOTAL_LENGTH / BRIEF_MAX_LENGTH);
+    refuse(Array.from({ length: count + 1 }, () => 'a'.repeat(BRIEF_MAX_LENGTH)));
+  });
+
+  it('aceita a lista no teto de itens e no teto da soma', () => {
+    const many = Array.from({ length: EXISTING_TOPICS_MAX_COUNT }, () => 'a');
+    expect(RunRecipeRequestSchema.safeParse({ ...generate, existingTopics: many }).success).toBe(
+      true,
+    );
+    const size = EXISTING_TOPICS_MAX_TOTAL_LENGTH / EXISTING_TOPICS_MAX_COUNT;
+    const full = Array.from({ length: EXISTING_TOPICS_MAX_COUNT }, () => 'a'.repeat(size));
+    expect(RunRecipeRequestSchema.safeParse({ ...generate, existingTopics: full }).success).toBe(
+      true,
+    );
+  });
+
+  it('é aditivo: pedido sem os campos segue válido e igual, na versão 1 do contrato', () => {
+    expect(CONTRACT_VERSION).toBe(1);
+    expect(RunRecipeRequestSchema.parse(generate)).toEqual(generate);
+    expect(RunRecipeRequestSchema.parse(adjust)).toEqual(adjust);
+  });
+
+  it('as entradas da execução guardam a quantidade e os temas, na geração e no ajuste', () => {
+    const fields = { quantity: 5, existingTopics: ['Poda de roseiras'] };
+    expect(RunInputsSchema.parse({ ...generateInputs, ...fields })).toMatchObject(fields);
+    expect(RunInputsSchema.parse({ ...adjustInputs, ...fields })).toMatchObject(fields);
+    const plain = RunInputsSchema.parse(generateInputs);
+    expect(plain).not.toHaveProperty('quantity');
+    expect(plain).not.toHaveProperty('existingTopics');
+  });
+});
+
+describe('saída da receita de sugestões de pauta', () => {
+  it('tem id próprio', () => {
+    expect(BRIEF_SUGGESTIONS_RECIPE_ID).not.toBe(EXAMPLE_RECIPE_ID);
+    expect(BRIEF_SUGGESTIONS_RECIPE_ID).not.toBe(SITE_PROFILE_RECIPE_ID);
+  });
+
+  it('aceita de 1 a 20 temas, sem espaços nas pontas', () => {
+    expect(BriefSuggestionsRecipeOutputSchema.parse({ topics: ['  Poda  '] })).toEqual({
+      topics: ['Poda'],
+    });
+    const max = Array.from({ length: SUGGESTIONS_MAX_COUNT }, (_, i) => `Tema ${String(i)}`);
+    expect(BriefSuggestionsRecipeOutputSchema.safeParse({ topics: max }).success).toBe(true);
+  });
+
+  it('recusa lista vazia, temas demais, tema vazio, tema acima do teto e saída sem a lista', () => {
+    const refuse = (output: unknown) =>
+      expect(BriefSuggestionsRecipeOutputSchema.safeParse(output).success).toBe(false);
+    refuse({ topics: [] });
+    refuse({ topics: Array.from({ length: SUGGESTIONS_MAX_COUNT + 1 }, () => 'Tema') });
+    refuse({ topics: ['  '] });
+    refuse({ topics: ['a'.repeat(BRIEF_MAX_LENGTH + 1)] });
+    refuse({});
   });
 });
 
