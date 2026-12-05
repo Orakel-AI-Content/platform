@@ -26,6 +26,7 @@
     "@ai-sdk/anthropic": "catalog:",
     "@aws-sdk/client-s3": "catalog:",
     "@floating-ui/react": "catalog:",
+    "@hello-pangea/dnd": "catalog:",
     "@hookform/resolvers": "catalog:",
     "@next/env": "catalog:",
     "@orakel/build-contract": "workspace:*",

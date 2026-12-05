@@ -62,6 +62,7 @@ ThemeConfigurator completo.
 | `src/configs/theme.config.ts`, `store/themeStore.ts`                                                       | `src/configs/theme.config.ts` + cookie de tema (sem zustand para o tema, se o cookie bastar)                                                                               |
 | `src/assets/styles/{tailwind,components,template}/*`                                                       | `src/app/globals.css` (`@theme` e a `@layer base`) e `src/app/styles/` com as classes de componente em `@layer components`                                                 |
 | `src/utils/hooks/{useResponsive,useLayout,useMenuActive}`                                                  | não portados                                                                                                                                                               |
+| `src/utils/{reorderDragable,reoderArray}.ts`                                                               | `src/components/shared/` (o Backoffice não tem `src/utils/`)                                                                                                               |
 
 ## Regras de porte
 
@@ -216,6 +217,15 @@ template, escritos em `docs/design/design-system.md`.
   Histórico do site. Adaptações: o marcador e o conector `aria-hidden`; o último item é o
   último filho válido (o Ecme conta também `null` e `false`). A lista continua `<ul>`, como no
   template; o marcador e o conector são decorativos, sem par de contraste.
+- **Lista ordenável (#1142, Story workspace#169):** `shared/DraggableTable.tsx` a partir do
+  `views/ui-components/data-display/Table/DragAndDrop.tsx`, com `shared/StrictModeDroppable.tsx`
+  e `shared/{reorderDragable,reoderArray}.ts`, sobre o `@hello-pangea/dnd` do `catalog`, para a
+  fila de pautas. Adaptações: peça genérica (itens, colunas, id e nome de cada item, nova ordem em
+  `onReorder`) em vez dos dados de exemplo; a alça é só a célula do ícone, com nome e posição
+  ("Mover Café coado, posição 1 de 3"), e não a linha inteira; instruções da alça e anúncios do
+  arrastar em pt-BR; sem `onReorder`, ou com `readOnly`, a coluna da alça some e nada se move.
+  O teste de componente dispara as teclas com `keyCode` à mão, porque o sensor de teclado da lib
+  o lê e o happy-dom o deixa em 0.
 
 **Fora do épico:** trocar o Next; módulos novos da L4 (publicação agendada, releases, geração,
 pageviews), que já nascem no Ecme; i18n; os sites Astro e `@orakel/tokens`; os outros layouts,

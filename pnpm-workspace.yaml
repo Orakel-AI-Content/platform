@@ -18,6 +18,7 @@ catalog:
   '@axe-core/playwright': 4.13.0
   '@eslint/js': 10.0.1
   '@floating-ui/react': 0.27.20
+  '@hello-pangea/dnd': 18.0.1
   '@hookform/resolvers': 5.9.1
   '@next/env': 16.3.6
   '@next/eslint-plugin-next': 16.3.6

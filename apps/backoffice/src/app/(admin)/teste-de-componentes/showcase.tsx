@@ -54,6 +54,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { Upload } from '@/components/ui/Upload';
 
 import { DataTableShowcase } from './data-table-showcase.tsx';
+import { DraggableTableShowcase } from './draggable-table-showcase.tsx';
 import { FormsShowcase } from './forms-showcase.tsx';
 import { MediaShowcase } from './media-showcase.tsx';
 import { MenuShowcase } from './menu-showcase.tsx';
@@ -906,6 +907,8 @@ export function Showcase({ linkPage }: { linkPage: number }) {
       </section>
 
       <DataTableShowcase />
+
+      <DraggableTableShowcase />
 
       <MenuShowcase />
 
