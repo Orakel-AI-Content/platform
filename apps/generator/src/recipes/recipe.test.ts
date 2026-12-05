@@ -6,6 +6,7 @@ import {
   adjustOutputSchema,
   missingSections,
   outputName,
+  publishedTitles,
   type Recipe,
 } from './recipe.ts';
 
@@ -73,5 +74,23 @@ describe('outputName', () => {
     expect(outputName('teste', 'generate')).toBe('teste');
     expect(outputName('teste', 'adjust')).toBe('teste_adjust');
     expect(outputName('teste', 'adjust')).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+});
+
+describe('publishedTitles', () => {
+  it('devolve só os títulos dos artigos, na ordem do snapshot, sem as páginas', () => {
+    expect(
+      publishedTitles({
+        contents: [
+          { kind: 'article', title: 'Tofu crocante em 15 minutos' },
+          { kind: 'page', title: 'Sobre nós' },
+          { kind: 'article', title: 'Marmita vegana da semana' },
+        ],
+      }),
+    ).toEqual(['Tofu crocante em 15 minutos', 'Marmita vegana da semana']);
+  });
+
+  it('site sem artigos publicados: lista vazia', () => {
+    expect(publishedTitles({ contents: [{ kind: 'page', title: 'Contato' }] })).toEqual([]);
   });
 });

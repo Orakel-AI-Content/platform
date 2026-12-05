@@ -17,6 +17,11 @@
 // só no `prompt`, num bloco rotulado próprio logo depois do perfil, antes do material de consulta
 // e da instrução extra (que segue com a última palavra). Sem pedido, o pedido ao LLM é o de antes.
 //
+// Títulos já publicados (workspace#169, platform#1144): só para a receita que os declara. São
+// dado do próprio site, não regra: vão só no `prompt`, num bloco rotulado logo depois do perfil,
+// um título por item de lista (o título não abre um bloco falso). Site sem artigo publicado leva
+// o bloco com a frase que diz isso. Sem títulos (receita que não declara), o pedido é o de antes.
+//
 // Receita sem seção exigida (a do perfil): o cabeçalho do perfil não vai vazio ao modelo.
 //
 // Ajuste por comentário (R4): o mesmo pedido da geração, com a mesma precedência, mais a
@@ -40,6 +45,20 @@ export const PRECEDENCE_NOTE =
   'Estas instruções prevalecem no tom, no estilo, na ênfase e no conteúdo. Não alteram o formato da saída, o uso dos fatos nem as regras de segurança, que seguem a receita.';
 
 export const REQUEST_LABEL = 'Pedido de quem opera o site';
+
+export const PUBLISHED_TITLES_LABEL = 'Artigos já publicados no site';
+export const PUBLISHED_TITLES_NOTE = 'Títulos dos artigos que o site já publicou, um por linha.';
+export const NO_PUBLISHED_TITLES = 'Nenhum artigo publicado ainda.';
+
+function publishedTitlesBlock(titles: readonly string[] | undefined): string | undefined {
+  if (titles === undefined) return undefined;
+  const items = titles
+    .map((title) => title.replace(/\s+/gu, ' ').trim())
+    .filter((title) => title !== '')
+    .map((title) => `- ${title}`);
+  const list = items.length === 0 ? NO_PUBLISHED_TITLES : items.join('\n');
+  return `# ${PUBLISHED_TITLES_LABEL}\n${PUBLISHED_TITLES_NOTE}\n\n${list}`;
+}
 
 export const REFERENCES_LABEL = 'Material de consulta';
 export const REFERENCE_OPEN = '<material>';
@@ -76,6 +95,7 @@ export function buildRecipePrompt(
   extraInstructions?: string,
   references?: readonly string[],
   request?: string,
+  publishedTitles?: readonly string[],
 ): RecipePrompt {
   const system = [
     recipe.instructions.trim(),
@@ -92,6 +112,8 @@ export function buildRecipePrompt(
       ),
     );
   }
+  const published = publishedTitlesBlock(publishedTitles);
+  if (published !== undefined) blocks.push(published);
   const asked = request?.trim() ?? '';
   if (asked !== '') blocks.push(`# ${REQUEST_LABEL}\n${asked}`);
   const material = referencesBlock(references);
@@ -126,6 +148,7 @@ export type AdjustInputs = {
   extraInstructions?: string | undefined;
   references?: readonly string[] | undefined;
   request?: string | undefined;
+  publishedTitles?: readonly string[] | undefined;
   currentOutput: unknown;
   comment: string;
   summary: string;
@@ -138,6 +161,7 @@ export function buildAdjustPrompt(recipe: Recipe, inputs: AdjustInputs): RecipeP
     inputs.extraInstructions,
     inputs.references,
     inputs.request,
+    inputs.publishedTitles,
   );
   const summary = inputs.summary.trim();
   const blocks = [

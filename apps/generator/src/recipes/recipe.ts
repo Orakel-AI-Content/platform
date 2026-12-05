@@ -19,6 +19,11 @@ export type Recipe<Output = unknown> = {
   readonly outputSchema: z.ZodType<Output>;
   /** Instruções de base: o que escrever e como, sem o perfil nem a instrução extra. */
   readonly instructions: string;
+  /**
+   * A receita precisa dos títulos dos artigos já publicados no site de origem do pedido
+   * (workspace#169, platform#1144). Ausente: nenhuma leitura do publicado.
+   */
+  readonly readsPublishedTitles?: true;
 };
 
 /**
@@ -45,6 +50,18 @@ export function sectionText(profile: Profile, id: ProfileSectionId): string {
  */
 export function missingSections(recipe: Recipe, profile: Profile): ProfileSectionId[] {
   return recipe.requiredSections.filter((id) => sectionText(profile, id) === '');
+}
+
+/**
+ * Títulos dos artigos publicados, na ordem do snapshot: o mínimo para a receita não repetir o
+ * que já saiu. Páginas institucionais ficam fora; descrição, categorias e corpo não vão ao modelo.
+ */
+export function publishedTitles(snapshot: {
+  readonly contents: readonly { readonly kind: string; readonly title: string }[];
+}): string[] {
+  return snapshot.contents
+    .filter((content) => content.kind === 'article')
+    .map((content) => content.title);
 }
 
 /**
