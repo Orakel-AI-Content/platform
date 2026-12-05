@@ -213,7 +213,7 @@ function parseInput(input: BriefInput): Result<{ topic: string; authorId: number
 }
 
 /** Confirma que o site existe e trava a linha dele até o fim da transação. */
-async function lockSite(tx: Executor, siteId: string): Promise<Result<void>> {
+export async function lockSite(tx: Executor, siteId: string): Promise<Result<void>> {
   const [site] = await tx
     .select({ id: sites.id })
     .from(sites)
@@ -249,7 +249,11 @@ async function checkAuthor(tx: Executor, siteId: string, authorId: number): Prom
 }
 
 /** A pauta do site, se ainda aguarda; senão, o motivo da recusa. */
-async function waitingBrief(tx: Executor, siteId: string, briefId: number): Promise<Result<void>> {
+export async function waitingBrief(
+  tx: Executor,
+  siteId: string,
+  briefId: number,
+): Promise<Result<void>> {
   const [brief] = await tx
     .select({ productionId: briefs.productionId, discardedAt: briefs.discardedAt })
     .from(briefs)

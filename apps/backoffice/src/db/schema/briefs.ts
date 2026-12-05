@@ -64,3 +64,30 @@ export const briefs = pgTable(
     ),
   ],
 );
+
+/** Tipo do anexo da pauta: anotação, link (URL `http(s)`) ou texto de referência. */
+export const BRIEF_ATTACHMENT_KINDS = ['note', 'link', 'reference'] as const;
+
+/**
+ * Anexos da pauta (workspace#169, R2): sempre texto, lidos na ordem de criação. Os tetos de
+ * quantidade e tamanho são do `@orakel/generator-contract` e ficam no domínio, para mudar o teto
+ * não pedir migração. Excluir a pauta leva os anexos (cascade), inclusive na limpeza do E2E.
+ */
+export const briefAttachments = pgTable(
+  'brief_attachments',
+  {
+    id: serial().primaryKey(),
+    briefId: integer()
+      .notNull()
+      .references(() => briefs.id, { onDelete: 'cascade' }),
+    kind: text({ enum: BRIEF_ATTACHMENT_KINDS }).notNull(),
+    value: text().notNull(),
+    /** E-mail de quem acrescentou. */
+    createdBy: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('brief_attachments_brief_idx').on(t.briefId),
+    check('brief_attachments_kind_check', sql`${t.kind} in ('note', 'link', 'reference')`),
+  ],
+);

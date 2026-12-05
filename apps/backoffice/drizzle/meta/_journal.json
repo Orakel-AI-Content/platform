@@ -316,6 +316,13 @@
       "when": 1796481557616,
       "tag": "0044_fila_de_pautas",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796482700999,
+      "tag": "0045_anexos_da_pauta",
+      "breakpoints": true
     }
   ]
 }
