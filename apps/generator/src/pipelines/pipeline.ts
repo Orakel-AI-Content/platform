@@ -4,9 +4,10 @@
 // anteriores. A etapa não fala com o banco nem com o LLM direto: a chamada paga passa pelo
 // `callRecipe` do contexto, já registrada em generator.executions e ligada à etapa; a leitura da
 // web, pelo `callRecipeWithWeb`, só com as ferramentas de buscar e ler; a imagem, pelo
-// `generateImage`, também registrada e ligada à etapa; a leitura do publicado, pelo
-// `readPublished`, já presa ao site do pedido; a entrega do artigo, pelo `deliver`, presa ao site
-// e à chave de entrega da produção.
+// `generateImage`, também registrada e ligada à etapa; a guarda da imagem como mídia do site, pelo
+// `storeImage`, presa ao site do pedido; a leitura do publicado, pelo `readPublished`, já presa ao
+// site do pedido; a entrega do artigo, pelo `deliver`, presa ao site e à chave de entrega da
+// produção.
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ProduceArticleRequest } from '@orakel/generator-contract';
 import type { DeliveredContent } from '../backoffice/contents.ts';
@@ -55,6 +56,14 @@ export type StageContext = {
    * provedor, prazo) vira StageError, que a etapa pode tratar para seguir sem a imagem.
    */
   readonly generateImage: (prompt: string) => Promise<GeneratedImage>;
+  /**
+   * Guarda uma imagem gerada como mídia do site do pedido (platform#1199): grava o arquivo no
+   * prefixo de envios do armazenamento, registra o envio no Backoffice (rota interna de envios) e
+   * espera a ingestão, devolvendo o id da mídia pronta. A etapa não escolhe o site nem vê as
+   * credenciais; tipo de imagem não aceito, envio recusado, Backoffice ou armazenamento fora do ar
+   * e prazo estourado viram StageError, que a etapa pode tratar para seguir sem a imagem.
+   */
+  readonly storeImage: (image: GeneratedImage) => Promise<{ mediaId: number }>;
   /**
    * Snapshot publicado do site do pedido, pela API de exportação do Backoffice (só leitura). A
    * etapa não escolhe o site nem vê a credencial; Backoffice fora do ar vira StageError.

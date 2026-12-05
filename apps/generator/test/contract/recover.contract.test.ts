@@ -103,6 +103,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     maxAttempts: MAX_ATTEMPTS,
     readPublished,
     deliverContent: fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN).deliverContent,
+    storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
     notifyStop: (stopped) => {
       notices.push(stopped);
       return Promise.resolve();
