@@ -90,6 +90,7 @@ const TABLES = [
   'generation_runs',
   'site_profiles',
   'generation_paces',
+  'generation_rounds',
   'site_extra_instructions',
   'editorial_contexts',
   'release_rollout_sites',
