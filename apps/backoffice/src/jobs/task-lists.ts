@@ -1,6 +1,7 @@
 import type { TaskList } from 'graphile-worker';
 
 import { AGGREGATE_AUDIENCE_TASK, AUDIENCE_QUEUE } from '../domain/audience/schedule.ts';
+import { DAILY_GENERATION_TASK } from '../domain/briefs/daily-round.ts';
 import { CORRECT_ARTICLE_TASK, GENERATE_ARTICLE_TASK } from '../domain/generation/runs.ts';
 import { REPROCESS_TASK } from '../domain/media/reprocess.ts';
 import { RESTORE_MEDIA_TASK } from '../domain/media/schedule.ts';
@@ -29,6 +30,10 @@ import { createCheckReleaseImageTask } from './tasks/check-release-image.ts';
 import { createCheckSiteInfraTask, type CheckSiteInfraTaskDeps } from './tasks/check-site-infra.ts';
 import { createCheckSiteUpTask } from './tasks/check-site-up.ts';
 import { createCorrectArticleTask } from './tasks/correct-article.ts';
+import {
+  createDailyGenerationTask,
+  type DailyGenerationTaskDeps,
+} from './tasks/daily-generation.ts';
 import { DEPLOY_PROBE_TASK, deployProbe } from './tasks/deploy-probe.ts';
 import {
   createErrorTestTask,
@@ -75,6 +80,7 @@ export type WorkerTaskDeps = MediaVariantsTaskDeps &
   Pick<GenerateArticleTaskDeps, 'generation' | 'api'> &
   Pick<CheckSiteInfraTaskDeps, 'zones'> &
   Pick<NotifyNewIssuesTaskDeps, 'alerts'> &
+  Pick<DailyGenerationTaskDeps, 'briefDispatch'> &
   Partial<Omit<AggregateAudienceTaskDeps, 'db'>>;
 
 /**
@@ -102,6 +108,7 @@ export function workerTasks(deps: WorkerTaskDeps): TaskList {
     [REVIEW_OPINION_TASK]: createReviewOpinionTask(deps),
     [NOTIFY_NEW_ISSUES_TASK]: createNotifyNewIssuesTask(deps),
     [WEEKLY_ISSUES_SUMMARY_TASK]: createWeeklyIssuesSummaryTask(deps),
+    [DAILY_GENERATION_TASK]: createDailyGenerationTask(deps),
   };
 }
 
@@ -113,16 +120,22 @@ export function workerTasks(deps: WorkerTaskDeps): TaskList {
  * conferência de que os sites publicados estão no ar (workspace#156) roda a cada minuto, numa
  * tentativa só, e sem HEARTBEAT_BASE_URL sai sem pedir página nenhuma. O resumo semanal dos
  * abertos (platform#994) sai segunda às 12h UTC, 9h em São Paulo (sem horário de verão; o cron do
- * Graphile é em UTC), com até 5 tentativas e `fill` de 6h para o worker parado na hora.
+ * Graphile é em UTC), com até 5 tentativas e `fill` de 6h para o worker parado na hora. A
+ * rodada diária da geração (workspace#170) sai no horário de GENERATION_ROUND_CRON, numa tentativa
+ * só (repetir não adianta: a rodada do dia já ficou gravada em cada site) e com `fill` de 6h; a
+ * reposição usa o dia do horário perdido, e a rodada já feita naquele dia é pulada.
  */
-export const WORKER_CRONTAB = [
-  '*/5 * * * * heartbeat',
-  `0 * * * * ${AGGREGATE_AUDIENCE_TASK} ?queue=${AUDIENCE_QUEUE}`,
-  `*/5 * * * * ${CHECK_SITE_INFRA_TASK} ?max=1`,
-  `* * * * * ${CHECK_SITE_UP_TASK} ?max=1`,
-  `*/5 * * * * ${NOTIFY_NEW_ISSUES_TASK} ?max=1`,
-  `0 12 * * 1 ${WEEKLY_ISSUES_SUMMARY_TASK} ?max=5&fill=6h`,
-].join('\n');
+export function workerCrontab(roundCron: string): string {
+  return [
+    '*/5 * * * * heartbeat',
+    `0 * * * * ${AGGREGATE_AUDIENCE_TASK} ?queue=${AUDIENCE_QUEUE}`,
+    `*/5 * * * * ${CHECK_SITE_INFRA_TASK} ?max=1`,
+    `* * * * * ${CHECK_SITE_UP_TASK} ?max=1`,
+    `*/5 * * * * ${NOTIFY_NEW_ISSUES_TASK} ?max=1`,
+    `0 12 * * 1 ${WEEKLY_ISSUES_SUMMARY_TASK} ?max=5&fill=6h`,
+    `${roundCron} ${DAILY_GENERATION_TASK} ?max=1&fill=6h`,
+  ].join('\n');
+}
 
 /**
  * O build-runner executa builds e rollbacks (fila `build:<site>`), a conferência da imagem

@@ -16,6 +16,9 @@ import { getPace, type Pace } from './pace.ts';
 // todos os sites, qualquer que seja `sites.state`: a pausa da geração é a do ritmo. Um site
 // que falha fecha a própria linha com `falha_motor` e não impede os demais.
 
+/** Task do backoffice-worker que roda a geração diária, pelo cron. */
+export const DAILY_GENERATION_TASK = 'daily-generation';
+
 /** Fuso do dia da rodada: sempre o de São Paulo, igual para todos os sites. */
 export const ROUND_TIME_ZONE = 'America/Sao_Paulo';
 

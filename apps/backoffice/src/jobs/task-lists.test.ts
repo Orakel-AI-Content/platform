@@ -9,6 +9,7 @@ import { parseCrontab } from 'graphile-worker';
 import { describe, expect, it } from 'vitest';
 
 import type { Db } from '../db/client.ts';
+import { DAILY_GENERATION_TASK } from '../domain/briefs/daily-round.ts';
 import type { BuildSettings } from '../domain/builds/plan.ts';
 import type { ContainerRuntime } from '../domain/builds/runtime.ts';
 import { CHECK_SITE_INFRA_TASK, CHECK_SITE_UP_TASK } from '../domain/builds/site-state.ts';
@@ -29,11 +30,35 @@ import { WEEKLY_ISSUES_SUMMARY_TASK } from './tasks/weekly-issues-summary.ts';
 import {
   BUILD_RUNNER_CRONTAB,
   buildRunnerTasks,
-  WORKER_CRONTAB,
+  workerCrontab,
   workerTasks,
 } from './task-lists.ts';
 
+const WORKER_CRONTAB = workerCrontab('0 9 * * *');
+
 describe('backoffice-worker', () => {
+  it('o cron roda a geração diária no horário da variável, numa tentativa e com fill de 6h', () => {
+    const item = parseCrontab(workerCrontab('30 10 * * *')).find(
+      (i) => i.task === DAILY_GENERATION_TASK,
+    );
+
+    expect(item).toBeDefined();
+    expect(item?.options).toMatchObject({ maxAttempts: 1, backfillPeriod: 6 * 60 * 60 * 1000 });
+    expect(workerCrontab('30 10 * * *').split('\n')).toContain(
+      '30 10 * * * daily-generation ?max=1&fill=6h',
+    );
+    expect(WORKER_CRONTAB.split('\n')).toContain('0 9 * * * daily-generation ?max=1&fill=6h');
+    const tasks = workerTasks({
+      db: {} as Db,
+      store: {} as ObjectStore,
+      generation: { model: resolveModel('fixture'), pricing: {} },
+      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
+      zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
+    });
+    expect(tasks[DAILY_GENERATION_TASK]).toBeTypeOf('function');
+  });
+
   it('o cron consolida a audiência a cada hora, na fila audience', () => {
     const item = parseCrontab(WORKER_CRONTAB).find((i) => i.task === 'aggregate-audience');
 
@@ -62,6 +87,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
     expect(tasks[CHECK_SITE_UP_TASK]).toBeTypeOf('function');
   });
@@ -77,6 +103,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
     expect(tasks[NOTIFY_NEW_ISSUES_TASK]).toBeTypeOf('function');
   });
@@ -107,6 +134,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
     expect(tasks[WEEKLY_ISSUES_SUMMARY_TASK]).toBeTypeOf('function');
   });
@@ -118,6 +146,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
       aeClient: () => {
         throw new Error('montado na partida');
       },
@@ -135,6 +164,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
 
     expect(LINK_CHECK_TASK).toBe('check-content-links');
@@ -148,6 +178,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
 
     expect(REVIEW_OPINION_TASK).toBe('review-opinion');
@@ -164,6 +195,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
 
     expect(EMPTY_SITE_MEDIA_TASK).toBe('empty-site-media');
@@ -177,6 +209,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
 
     expect(RESTORE_MEDIA_TASK).toBe('restore-site-media');
@@ -190,6 +223,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
 
     expect(tasks[DEPLOY_PROBE_TASK]).toBeTypeOf('function');
@@ -202,6 +236,7 @@ describe('backoffice-worker', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
     const runner = buildRunnerTasks({
       db: {} as Db,
@@ -237,6 +272,7 @@ describe('build-runner', () => {
       generation: { model: resolveModel('fixture'), pricing: {} },
       api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
+      briefDispatch: { produce: null, pipelineId: 'example' },
     });
 
     expect(Object.keys(runner).sort()).toEqual(
