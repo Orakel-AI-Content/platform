@@ -43,6 +43,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                              |
 | `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                  |
 | `LLM_API_KEY`                       | —                            | Chave do provedor; obrigatória fora de `fixture`                          |
+| `IMAGE_MODEL`                       | `fixture`                    | Modelo da geração de imagem; por ora só `fixture` (PNG fixo, sem rede)    |
 | `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                     |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
@@ -78,6 +79,32 @@ A busca na web tem preço por busca, por provedor (`WEB_SEARCH_PRICE_USD`: US$ 1
 Anthropic, zero no `fixture`). `costWithSearchesUsd(modelo, uso, buscas)` soma esse valor ao
 custo dos tokens, e o resultado continua desconhecido se o custo dos tokens for. A leitura de
 página não tem preço à parte, só os tokens (ADR 0035 da raiz).
+
+A imagem tem preço por imagem, por modelo de imagem (`IMAGE_PRICE_USD`, na chave do
+`IMAGE_MODEL`; zero no `fixture`). `imageCostUsd(modelo, imagens)` multiplica o preço pelas
+imagens devolvidas, ou devolve `null` para modelo fora da tabela.
+
+## Geração de imagem
+
+A geração de imagem fica atrás da interface de provedor de `src/llm/image.ts`
+(`ResolvedImageModel`: o id configurado, o provedor e a chamada que devolve os bytes e o tipo
+do arquivo). O `IMAGE_MODEL` é resolvido uma vez no boot, à parte do `LLM_MODEL` (outro tipo de
+modelo, cobrado por imagem); modelo fora do suportado barra o boot e o `check-env`. Por ora só
+há o `fixture` (`src/llm/image-fixture.ts`), que devolve sempre o mesmo PNG válido de 1×1 sem
+chamar ninguém, para o CI e o ambiente local rodarem sem chave. Provedor novo implementa a
+interface, acrescenta o formato `<provedor>:<modelo>` ao `IMAGE_MODEL` e o preço por imagem à
+tabela.
+
+Toda chamada de imagem passa pelo registro das execuções (`src/llm/generate-image.ts`), como as
+de texto: abre a linha antes, não chama o provedor se não abrir e fecha em todo caminho. Uma
+tentativa só, com o prazo da etapa, mesmo que o provedor ignore o sinal de abortar. A linha
+grava a referência fixa `image` (versão 1) no lugar da receita, as entradas que quem chama
+informa (na etapa, as mesmas das receitas dela), o pedido de imagem como prompt e nenhum token;
+ela aparece nas consultas de execuções como uma receita `image`. Sucesso custa o preço por
+imagem do modelo configurado vezes as imagens devolvidas; falha (`provider_timeout`,
+`provider_error`, `invalid_output` quando não vem imagem, `internal`) fecha com custo nulo,
+porque não se sabe se o provedor cobrou. A chave e a mensagem do provedor nunca entram na
+linha, no log nem na resposta.
 
 ## Chamada de teste ao LLM
 
@@ -377,7 +404,8 @@ de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId`; sem 
   `production:<id>` (uma etapa por vez em cada produção), com `job_key`
   `production:<id>:<etapa>`. O job abre a linha da etapa em `generator.production_steps` (ou
   conta mais uma tentativa) e roda a etapa com o pedido da produção e os resultados das
-  anteriores. Numa transação só, grava o resultado e o fim da etapa, marca o progresso e
+  anteriores. A imagem da etapa sai pelo `generateImage` do contexto, com a execução ligada à
+  etapa e o custo dela no teto, como as receitas. Numa transação só, grava o resultado e o fim da etapa, marca o progresso e
   enfileira a seguinte; na última, fecha a produção como `completed`, com o `contentId` que o
   resultado dela traz (`{ contentId }`, o conteúdo entregue; nulo sem entrega). Falhou o enfileiramento,
   a etapa não conclui, e o job tenta de novo.

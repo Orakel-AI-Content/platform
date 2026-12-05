@@ -38,7 +38,10 @@ gerais no `CLAUDE.md` da raiz.
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.
 - Geração (toda chamada paga fora da `/v1/test-call`) passa pelo registro de `src/executions.ts`:
-  abre a linha antes de chamar o LLM, não chama se não abrir, e fecha em todo caminho.
+  abre a linha antes de chamar o LLM, não chama se não abrir, e fecha em todo caminho. Vale para
+  a imagem: só pelo `generateImageLogged` (`src/llm/generate-image.ts`), e na etapa só pelo
+  `generateImage` do contexto; provedor de imagem novo implementa `ResolvedImageModel`
+  (`src/llm/image.ts`) e entra com o preço por imagem em `IMAGE_PRICE_USD`.
 - Receita nova: módulo em `src/recipes/`, acrescentado a `RECIPES` no `registry.ts`; o schema
   de saída e o id ficam no `@orakel/generator-contract` (o Backoffice também valida a saída).
   Mudou instruções ou formato → suba a `version`. A montagem do pedido continua pura.

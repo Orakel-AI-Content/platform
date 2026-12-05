@@ -1,0 +1,231 @@
+import { ProduceArticleRequestSchema } from '@orakel/generator-contract';
+import { asc, eq } from 'drizzle-orm';
+import pino from 'pino';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { migrateGenerator } from '../../src/bin/migrate.ts';
+import { createDb, type Db } from '../../src/db/client.ts';
+import { executions, productions, productionSteps } from '../../src/db/schema.ts';
+import { createExecutionLog } from '../../src/executions.ts';
+import { migrateQueue } from '../../src/jobs/runner.ts';
+import { fixtureModel } from '../../src/llm/fixture.ts';
+import { IMAGE_EXECUTION_REF } from '../../src/llm/generate-image.ts';
+import { fixtureImageModel, FIXTURE_IMAGE_MEDIA_TYPE } from '../../src/llm/image-fixture.ts';
+import { ImageProviderError, type ResolvedImageModel } from '../../src/llm/image.ts';
+import { singleModel } from '../../src/llm/model.ts';
+import type { Pipeline } from '../../src/pipelines/pipeline.ts';
+import { noStopNotice } from '../../src/productions/notify-stop.ts';
+import {
+  costCeilingExceeded,
+  runStage,
+  type RunStageDeps,
+} from '../../src/productions/run-stage.ts';
+import { startProduction } from '../../src/productions/start.ts';
+import { toRun } from '../../src/routes/runs.ts';
+import { createTempDatabase, type TempDatabase } from './helpers.ts';
+
+// Geração de imagem de uma etapa (platform#1195) no Postgres de verdade: a etapa que chama o
+// `generateImage` do contexto abre e fecha uma linha em generator.executions, ligada à etapa,
+// com o custo por imagem, que entra no teto de custo da produção. Pipeline de teste no lugar do
+// registro (nenhum pipeline real gera imagem ainda: platform#1201).
+
+const PRICED_MODEL = 'teste:imagem';
+const PRICE_PER_IMAGE = 0.6;
+
+vi.mock(import('../../src/pricing.ts'), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    IMAGE_PRICE_USD: { ...original.IMAGE_PRICE_USD, 'teste:imagem': 0.6 },
+  };
+});
+
+const IMAGE_PIPELINE_ID = 'imagem';
+const imagePipeline: Pipeline = {
+  id: IMAGE_PIPELINE_ID,
+  stages: [
+    {
+      id: 'cover',
+      run: async ({ generateImage }) => {
+        const image = await generateImage('Uma roseira podada no inverno');
+        return {
+          mediaType: image.mediaType,
+          signature: [...image.bytes.subarray(0, 8)],
+        };
+      },
+    },
+    { id: 'after', run: () => Promise.resolve({ ok: true }) },
+  ],
+};
+
+vi.mock('../../src/pipelines/registry.ts', () => ({
+  getPipeline: (pipelineId: string) =>
+    pipelineId === IMAGE_PIPELINE_ID
+      ? { ok: true, pipeline: imagePipeline }
+      : { ok: false, pipelineId },
+}));
+
+const logger = pino({ level: 'silent' });
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const CEILING_USD = 1;
+
+let temp: TempDatabase;
+let db: Db;
+beforeEach(async () => {
+  temp = await createTempDatabase();
+  db = createDb(temp.pool);
+  await migrateGenerator(db);
+  await migrateQueue(temp.pool, logger);
+});
+afterEach(async () => {
+  await temp.drop();
+});
+
+const request = ProduceArticleRequestSchema.parse({
+  siteId: 'jardim',
+  pipelineId: IMAGE_PIPELINE_ID,
+  brief: 'Como podar roseiras no inverno.',
+  attachments: [],
+  profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+  extraInstructions: 'Tom leve.',
+});
+
+function deps(imageModel: ResolvedImageModel): RunStageDeps {
+  return {
+    db,
+    models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
+    imageModel,
+    log: createExecutionLog(db),
+    logger,
+    maxAttempts: 3,
+    readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
+    deliverContent: () => Promise.reject(new Error('entrega inesperada')),
+    costCeilingUsd: CEILING_USD,
+    maxRunning: 2,
+    notifyStop: noStopNotice,
+    enqueue: () => Promise.resolve(),
+  };
+}
+
+/** Modelo de imagem cobrado, que devolve as imagens do fixture. */
+function pricedModel(images: number): ResolvedImageModel {
+  const fixture = fixtureImageModel();
+  return {
+    id: PRICED_MODEL,
+    provider: 'fixture',
+    generate: async (call) => {
+      const response = await fixture.generate(call);
+      const image = response.images[0];
+      if (image === undefined) throw new Error('fixture sem imagem');
+      return { images: Array.from({ length: images }, () => image), modelId: PRICED_MODEL };
+    },
+  };
+}
+
+async function start(): Promise<number> {
+  const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+  if (!started.ok) throw new Error('produção não iniciada');
+  return Number(started.productionId);
+}
+
+async function stepsOf(productionId: number) {
+  return db
+    .select()
+    .from(productionSteps)
+    .where(eq(productionSteps.productionId, productionId))
+    .orderBy(asc(productionSteps.id));
+}
+
+describe('geração de imagem de uma etapa', () => {
+  it('em fixture, devolve um PNG e grava a execução succeeded ligada à etapa, com custo zero', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const productionId = await start();
+
+    const outcome = await runStage(deps(fixtureImageModel()), { productionId, stage: 'cover' });
+
+    expect(outcome).toBe('completed_stage');
+    const [step] = await stepsOf(productionId);
+    expect(step?.result).toEqual({
+      mediaType: FIXTURE_IMAGE_MEDIA_TYPE,
+      signature: PNG_SIGNATURE,
+    });
+    const rows = await db.select().from(executions);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      stepId: step?.id,
+      siteId: 'jardim',
+      recipeId: IMAGE_EXECUTION_REF.id,
+      recipeVersion: IMAGE_EXECUTION_REF.version,
+      model: 'fixture',
+      inputTokens: null,
+      outputTokens: null,
+      outcome: 'succeeded',
+      costUsd: 0,
+    });
+    expect(rows[0]?.finishedAt).not.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it('a linha da execução de imagem passa pelo toRun da consulta de execuções', async () => {
+    const productionId = await start();
+    await runStage(deps(fixtureImageModel()), { productionId, stage: 'cover' });
+
+    const [row] = await db.select().from(executions);
+    if (row === undefined) throw new Error('execução ausente');
+
+    expect(toRun(row)).toMatchObject({
+      source: { siteId: 'jardim' },
+      recipe: IMAGE_EXECUTION_REF,
+      inputs: { mode: 'generate', extraInstructions: 'Tom leve.' },
+      model: 'fixture',
+      usage: { inputTokens: 0, outputTokens: 0 },
+      costUsd: 0,
+      outcome: { status: 'succeeded' },
+    });
+  });
+
+  it('o custo por imagem entra no teto: a produção que passou dele para antes da etapa seguinte', async () => {
+    const productionId = await start();
+
+    expect(await runStage(deps(pricedModel(2)), { productionId, stage: 'cover' })).toBe(
+      'completed_stage',
+    );
+
+    const [row] = await db.select().from(executions);
+    expect(row).toMatchObject({ model: PRICED_MODEL, costUsd: 2 * PRICE_PER_IMAGE });
+    expect(await costCeilingExceeded(db, productionId, CEILING_USD)).toBe(true);
+    expect(await runStage(deps(pricedModel(2)), { productionId, stage: 'after' })).toBe(
+      'stopped_cost_ceiling',
+    );
+    const [production] = await db
+      .select()
+      .from(productions)
+      .where(eq(productions.id, productionId));
+    expect(production).toMatchObject({ state: 'stopped', stopReason: 'cost_ceiling' });
+  });
+
+  it('falha do provedor falha a etapa e fecha a execução failed, ligada à etapa', async () => {
+    const productionId = await start();
+    const refusing: ResolvedImageModel = {
+      id: PRICED_MODEL,
+      provider: 'fixture',
+      generate: () => Promise.reject(new ImageProviderError(503)),
+    };
+
+    await expect(runStage(deps(refusing), { productionId, stage: 'cover' })).rejects.toThrow(
+      'Imagem: O provedor de imagem recusou a chamada (503)',
+    );
+
+    const [step] = await stepsOf(productionId);
+    expect(step?.finishedAt).toBeNull();
+    const rows = await db.select().from(executions);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      stepId: step?.id,
+      outcome: 'failed',
+      failureReason: 'provider_error',
+      costUsd: null,
+    });
+  });
+});

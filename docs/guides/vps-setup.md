@@ -832,6 +832,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `GENERATOR_SENTRY_DSN`              | Sentry, DSN do motor         | —        |
 | `HEARTBEAT_BASE_URL`                | Healthchecks.io, ping key    | —        |
 | `LLM_RECIPE_MODELS`                 | Vazio, ou JSON (motor)       | —        |
+| `IMAGE_MODEL`                       | Vazio, ou `fixture` (motor)  | —        |
 | `PRODUCTION_STALL_MINUTES`          | Vazio, ou minutos (motor)    | —        |
 | `PRODUCTION_COST_CEILING_USD`       | Vazio, ou dólares (motor)    | —        |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | Vazio, ou inteiro (motor)    | —        |
@@ -891,6 +892,9 @@ O que cada grupo exige:
   `{"example":"anthropic:claude-haiku-5-5"}`. Receita inexistente ou modelo inválido barra o
   deploy no `check-env`, que cita só o nome da variável. Modelo fora de `fixture` exige a
   `GENERATOR_LLM_API_KEY`.
+- **`IMAGE_MODEL` (motor):** vazia, `fixture`: a geração de imagem devolve um PNG fixo, sem
+  provedor e sem custo. Valor fora do formato barra o deploy no `check-env`. O provedor do
+  Google e a chave dele entram na platform#1196.
 - **`PRODUCTION_STALL_MINUTES` (motor):** vazia, 60. Minutos sem etapa concluída até o motor
   parar a produção com o motivo `stalled`. Valor provisório, até a rodada real; inteiro a partir
   de 1, senão o `check-env` barra o deploy.

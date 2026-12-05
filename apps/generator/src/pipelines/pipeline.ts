@@ -3,11 +3,14 @@
 // generator.production_steps; a seguinte recebe o pedido da produção e os resultados das
 // anteriores. A etapa não fala com o banco nem com o LLM direto: a chamada paga passa pelo
 // `callRecipe` do contexto, já registrada em generator.executions e ligada à etapa; a leitura da
-// web, pelo `callRecipeWithWeb`, só com as ferramentas de buscar e ler; a leitura do publicado, pelo `readPublished`, já presa ao site do pedido; a entrega do artigo, pelo `deliver`,
-// presa ao site e à chave de entrega da produção.
+// web, pelo `callRecipeWithWeb`, só com as ferramentas de buscar e ler; a imagem, pelo
+// `generateImage`, também registrada e ligada à etapa; a leitura do publicado, pelo
+// `readPublished`, já presa ao site do pedido; a entrega do artigo, pelo `deliver`, presa ao site
+// e à chave de entrega da produção.
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ProduceArticleRequest } from '@orakel/generator-contract';
 import type { DeliveredContent } from '../backoffice/contents.ts';
+import type { GeneratedImage } from '../llm/image.ts';
 import type { ConsultedPage } from '../llm/search.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
@@ -45,6 +48,13 @@ export type StageContext = {
     recipe: Recipe<Output>,
     prompt: RecipePrompt,
   ) => Promise<WebRead<Output>>;
+  /**
+   * Chamada paga de imagem (platform#1195): abre a execução ligada à etapa, pede a imagem ao
+   * provedor do IMAGE_MODEL e fecha a execução, com o custo por imagem — que entra no teto de
+   * custo da produção como o das receitas. Devolve os bytes e o tipo do arquivo; falha (registro,
+   * provedor, prazo) vira StageError, que a etapa pode tratar para seguir sem a imagem.
+   */
+  readonly generateImage: (prompt: string) => Promise<GeneratedImage>;
   /**
    * Snapshot publicado do site do pedido, pela API de exportação do Backoffice (só leitura). A
    * etapa não escolhe o site nem vê a credencial; Backoffice fora do ar vira StageError.
