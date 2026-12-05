@@ -84,7 +84,7 @@ describe('SideNav recolhida', () => {
     expect(autores.getAttribute('aria-current')).toBe('page');
     expect(autores.querySelector('.sr-only')?.textContent).toBe('Autores');
     expect(autores.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(within(areas()).getAllByRole('link')).toHaveLength(15);
+    expect(within(areas()).getAllByRole('link')).toHaveLength(16);
   });
 
   it('a dica com o nome aparece no hover e no foco, e descreve o link', async () => {
@@ -117,7 +117,7 @@ describe('SideNav recolhida', () => {
     const switcher = screen.getByRole('button', { name: /trocar de site/ });
     expect(switcher.querySelector('[aria-hidden="true"]')?.textContent).toBe('EA');
     expect(titles()).toEqual([]);
-    expect(within(areas()).getAllByRole('link')).toHaveLength(15);
+    expect(within(areas()).getAllByRole('link')).toHaveLength(16);
 
     await user.click(toggle);
     expect(screen.getByRole('button', { name: /trocar de site/ })).toBeTruthy();
