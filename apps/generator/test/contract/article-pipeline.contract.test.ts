@@ -10,6 +10,7 @@ import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue } from '../../src/jobs/runner.ts';
 import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
+import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import { FIXTURE_PAGE } from '../../src/llm/search.ts';
 import { ARTICLE_PIPELINE_ID, RESEARCH_STAGE_ID } from '../../src/pipelines/article.ts';
@@ -40,6 +41,7 @@ function deps(): RunStageDeps {
   return {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
+    imageModel: fixtureImageModel(),
     log: createExecutionLog(db),
     logger,
     maxAttempts: 3,

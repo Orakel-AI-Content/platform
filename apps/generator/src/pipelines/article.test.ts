@@ -35,6 +35,7 @@ function context(
     previous: {},
     callRecipe: vi.fn(() => Promise.reject(new Error('chamada sem web inesperada'))),
     callRecipeWithWeb,
+    generateImage: vi.fn(() => Promise.reject(new Error('imagem inesperada'))),
     readPublished: vi.fn(() => Promise.reject(new Error('leitura do publicado inesperada'))),
     deliver: vi.fn(() => Promise.reject(new Error('entrega inesperada'))),
     ...overrides,
