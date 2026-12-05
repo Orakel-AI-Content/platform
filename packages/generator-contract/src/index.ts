@@ -293,6 +293,13 @@ export type ResearchRecipeOutput = z.infer<typeof ResearchRecipeOutputSchema>;
  */
 export const WRITE_RECIPE_ID = 'article-write';
 
+/**
+ * Receita de correção do artigo (workspace#172, R4; platform#1188): a partir da versão devolvida
+ * e do comentário de quem revisou, o artigo corrigido. Como na escrita, o schema da saída fica no
+ * motor, derivado dos blocos do modelo de conteúdo; aqui fica só o id.
+ */
+export const CORRECT_RECIPE_ID = 'article-correct';
+
 /** Códigos estáveis: o Backoffice decide pelo código, nunca pelo texto da mensagem. */
 export const ERROR_CODES = [
   'bad_request',
@@ -435,32 +442,75 @@ export const StageIdSchema = z.string().min(1).max(100);
 /** Id opaco da produção registrada pelo motor; o Backoffice só o guarda e o devolve. */
 export const ProductionIdSchema = RunIdSchema;
 
-export const ProduceArticleRequestSchema = z.object({
-  siteId: RunSourceSchema.shape.siteId,
-  pipelineId: PipelineIdSchema,
-  /** Pauta do artigo, como texto; estruturá-la depois é mudança aditiva. */
-  brief: z.string().trim().min(1).max(BRIEF_MAX_LENGTH),
-  /** Anexos da pauta, como textos. */
-  attachments: z
-    .array(z.string().trim().min(1).max(ATTACHMENT_MAX_LENGTH))
-    .max(ATTACHMENTS_MAX_COUNT)
-    .optional(),
-  /** Id do autor do artigo no site; sem ele, o artigo é entregue sem autor. */
-  authorId: z.number().int().positive().optional(),
-  /**
-   * Tipos de bloco que o site exibe, da release registrada no Backoffice (workspace#171). Texto
-   * simples, não o enum do modelo de conteúdo: o contrato não depende dele, e quem confere o
-   * conteúdo contra a release é a validação na entrega. O pipeline `article` escreve só os tipos
-   * da lista que ele sabe escrever; sem a lista, ou sem nenhum desses tipos nela, a etapa de
-   * escrita falha (platform#1173). Opcional para os pipelines que não escrevem blocos.
-   */
-  blockTypes: z
-    .array(z.string().trim().min(1).max(BLOCK_TYPE_MAX_LENGTH))
-    .min(1)
-    .max(BLOCK_TYPES_MAX_COUNT)
-    .optional(),
-  ...inputFields,
+/**
+ * Pipeline de correção (workspace#172, R4; platform#1188): corrige a versão devolvida a partir do
+ * comentário de quem revisou. O pedido dele exige o bloco `correction`.
+ */
+export const CORRECTION_PIPELINE_ID = 'correction';
+
+/**
+ * Bloco de um artigo como o contrato o vê: o número e o tipo, com os demais campos como vieram. O
+ * contrato não depende do modelo de conteúdo; quem confere o bloco inteiro é o motor.
+ */
+export const CorrectionBlockSchema = z.looseObject({
+  n: z.number().int().positive(),
+  type: z.string().min(1).max(BLOCK_TYPE_MAX_LENGTH),
 });
+
+/**
+ * Dados da correção (aditivo na versão 1): a versão devolvida do artigo, opaca para o contrato
+ * (os dados da versão no Backoffice, sem o id, com ao menos um bloco), o comentário de quem
+ * revisou, o conteúdo e a versão-base da correção.
+ */
+export const CorrectionRequestSchema = z.object({
+  contentId: z.number().int().positive(),
+  baseVersion: z.number().int().positive(),
+  comment: z.string().trim().min(1).max(COMMENT_MAX_LENGTH),
+  version: z.looseObject({ blocks: z.array(CorrectionBlockSchema).min(1) }),
+});
+export type CorrectionRequest = z.infer<typeof CorrectionRequestSchema>;
+
+export const ProduceArticleRequestSchema = z
+  .object({
+    siteId: RunSourceSchema.shape.siteId,
+    pipelineId: PipelineIdSchema,
+    /** Pauta do artigo, como texto; estruturá-la depois é mudança aditiva. */
+    brief: z.string().trim().min(1).max(BRIEF_MAX_LENGTH),
+    /** Anexos da pauta, como textos. */
+    attachments: z
+      .array(z.string().trim().min(1).max(ATTACHMENT_MAX_LENGTH))
+      .max(ATTACHMENTS_MAX_COUNT)
+      .optional(),
+    /** Id do autor do artigo no site; sem ele, o artigo é entregue sem autor. */
+    authorId: z.number().int().positive().optional(),
+    /**
+     * Tipos de bloco que o site exibe, da release registrada no Backoffice (workspace#171). Texto
+     * simples, não o enum do modelo de conteúdo: o contrato não depende dele, e quem confere o
+     * conteúdo contra a release é a validação na entrega. O pipeline `article` escreve só os tipos
+     * da lista que ele sabe escrever; sem a lista, ou sem nenhum desses tipos nela, a etapa de
+     * escrita falha (platform#1173). Opcional para os pipelines que não escrevem blocos.
+     */
+    blockTypes: z
+      .array(z.string().trim().min(1).max(BLOCK_TYPE_MAX_LENGTH))
+      .min(1)
+      .max(BLOCK_TYPES_MAX_COUNT)
+      .optional(),
+    /**
+     * Dados da correção, exigidos no pipeline `correction` (o pedido sem eles é recusado antes de
+     * virar produção) e ignorados nos demais.
+     */
+    correction: CorrectionRequestSchema.optional(),
+    ...inputFields,
+  })
+  .superRefine((request, ctx) => {
+    if (request.pipelineId === CORRECTION_PIPELINE_ID && request.correction === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['correction'],
+        message: `O pipeline ${CORRECTION_PIPELINE_ID} exige os dados da correção`,
+      });
+    }
+  });
 export type ProduceArticleRequest = z.infer<typeof ProduceArticleRequestSchema>;
 
 export const ProduceArticleResponseSchema = z.object({
