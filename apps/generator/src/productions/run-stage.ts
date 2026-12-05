@@ -8,9 +8,10 @@
 // 3. Roda a etapa com o pedido da produção e os resultados das anteriores. A chamada paga passa
 //    pelo generateLogged, com a execução ligada à etapa (`executions.step_id`): sem a linha
 //    aberta, não há chamada. A leitura da web leva só as ferramentas de buscar e ler da busca do
-//    provedor do modelo (llm/search.ts). A leitura do publicado vai presa ao site do pedido; a entrega do
-//    artigo, ao site e à chave de entrega da produção (`production:<id>`, a mesma em toda
-//    tentativa), que torna a repetição da entrega idempotente no Backoffice (platform#1074).
+//    provedor do modelo (llm/search.ts) e devolve, com a saída, as páginas consultadas. A leitura
+//    do publicado vai presa ao site do pedido; a entrega do artigo, ao site e à chave de entrega
+//    da produção (`production:<id>`, a mesma em toda tentativa), que torna a repetição da entrega
+//    idempotente no Backoffice (platform#1074).
 // 4. Numa transação só: grava o resultado e o fim da etapa, marca o progresso da produção e
 //    enfileira a etapa seguinte — ou, na última, fecha a produção como `completed`, com o
 //    `contentId` que o resultado dela traz (o conteúdo entregue), e admite a mais antiga em
@@ -34,7 +35,7 @@ import type { ModelSet } from '../llm/model.ts';
 import { searchFor, type WebSearch } from '../llm/search.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
-import type { StageContext, StageResult } from '../pipelines/pipeline.ts';
+import type { StageContext, StageResult, WebRead } from '../pipelines/pipeline.ts';
 import { StageError } from '../pipelines/pipeline.ts';
 import { getPipeline } from '../pipelines/registry.ts';
 import { generateLogged } from '../recipes/generate.ts';
@@ -195,7 +196,7 @@ export async function runStage(
     recipe: Recipe<Output>,
     prompt: RecipePrompt,
     web: boolean,
-  ): Promise<Output> => {
+  ): Promise<WebRead<Output>> => {
     const ref = { id: recipe.id, version: recipe.version };
     const model = deps.models.forRecipe(recipe.id);
     const search: WebSearch | undefined = web ? searchFor(model.provider) : undefined;
@@ -226,14 +227,14 @@ export async function runStage(
       },
     );
     if (!result.ok) throw new StageError(`Receita ${recipe.id}: ${result.message}`);
-    return result.generated.output;
+    return { output: result.generated.output, pages: result.generated.pages };
   };
 
   const context: StageContext = {
     productionId,
     request,
     previous,
-    callRecipe: (recipe, prompt) => callPaid(recipe, prompt, false),
+    callRecipe: async (recipe, prompt) => (await callPaid(recipe, prompt, false)).output,
     callRecipeWithWeb: (recipe, prompt) => callPaid(recipe, prompt, true),
     readPublished: () => deps.readPublished(request.siteId),
     deliver: (content) =>

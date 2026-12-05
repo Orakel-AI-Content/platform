@@ -8,11 +8,18 @@
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ProduceArticleRequest } from '@orakel/generator-contract';
 import type { DeliveredContent } from '../backoffice/contents.ts';
+import type { ConsultedPage } from '../llm/search.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 
 /** Resultado de uma etapa: objeto JSON, gravado como veio. */
 export type StageResult = Readonly<Record<string, unknown>>;
+
+/** O que a leitura externa devolve à etapa: a saída da receita e as páginas consultadas. */
+export type WebRead<Output> = {
+  readonly output: Output;
+  readonly pages: readonly ConsultedPage[];
+};
 
 export type StageContext = {
   /** Id da produção: estável entre as tentativas (ex.: para derivar o slug do artigo). */
@@ -31,11 +38,13 @@ export type StageContext = {
    * Leitura externa (platform#1090): a mesma chamada paga, com o modelo podendo buscar e ler
    * páginas da web — e nada além disso. As ferramentas são as da busca do provedor do modelo
    * (llm/search.ts), fixas; quem chama não passa ferramenta. O custo das buscas entra na execução.
+   * Devolve a saída e as páginas que as ferramentas de fato buscaram ou leram, sem repetição
+   * (platform#1171) — nunca as que o modelo cita no texto.
    */
   readonly callRecipeWithWeb: <Output>(
     recipe: Recipe<Output>,
     prompt: RecipePrompt,
-  ) => Promise<Output>;
+  ) => Promise<WebRead<Output>>;
   /**
    * Snapshot publicado do site do pedido, pela API de exportação do Backoffice (só leitura). A
    * etapa não escolhe o site nem vê a credencial; Backoffice fora do ar vira StageError.
