@@ -1295,3 +1295,81 @@ describe('salvar e enviar para revisão (#780)', () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(BACK));
   });
 });
+
+describe('texto alternativo da capa (#1193)', () => {
+  const withCover = { ...meta, coverMediaId: 1, blocks: [toc(1, 'A')] };
+  const altField = () => screen.getByLabelText(fieldLabel('Texto alternativo da capa'));
+  const coverGroup = () => screen.getByRole('group', { name: 'Capa' });
+
+  it('o campo vem logo depois da capa, nos dados do conteúdo', () => {
+    renderEditor({ defaultValues: withCover });
+
+    const fields = within(screen.getByRole('region', { name: 'Dados do conteúdo' }));
+    const alt = fields.getByLabelText(fieldLabel('Texto alternativo da capa'));
+    expect(
+      coverGroup().compareDocumentPosition(alt) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(fields.getByLabelText(fieldLabel('Data de publicação'))).toBeTruthy();
+  });
+
+  it('preenchido, vai no envio; o valor salvo volta no campo', async () => {
+    const user = userEvent.setup();
+    const action = renderEditor({ defaultValues: withCover });
+
+    await user.type(altField(), 'Horta em vasos na varanda');
+    await save(user);
+
+    await waitFor(() => expect(action).toHaveBeenCalledOnce());
+    expect(action.mock.calls[0]?.[0]).toMatchObject({
+      coverMediaId: 1,
+      coverAlt: 'Horta em vasos na varanda',
+    });
+    cleanup();
+
+    renderEditor({ defaultValues: { ...withCover, coverAlt: 'Horta em vasos na varanda' } });
+    expect(altField()).toHaveProperty('value', 'Horta em vasos na varanda');
+  });
+
+  it('com capa e sem o texto, salvar é aceito e o envio vai sem ele', async () => {
+    const user = userEvent.setup();
+    const action = renderEditor({ defaultValues: withCover });
+
+    await touch(user);
+    await save(user);
+
+    await waitFor(() => expect(action).toHaveBeenCalledOnce());
+    expect(action.mock.calls[0]?.[0]?.coverMediaId).toBe(1);
+    expect(action.mock.calls[0]?.[0]?.coverAlt).toBeUndefined();
+  });
+
+  it('remover a capa e salvar envia a versão sem capa e sem o texto', async () => {
+    const user = userEvent.setup();
+    const action = renderEditor({
+      defaultValues: { ...withCover, coverAlt: 'Horta em vasos na varanda' },
+    });
+
+    await user.click(within(coverGroup()).getByRole('button', { name: 'Remover' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Remover' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await save(user);
+
+    await waitFor(() => expect(action).toHaveBeenCalledOnce());
+    expect(action.mock.calls[0]?.[0]?.coverMediaId).toBeUndefined();
+    expect(action.mock.calls[0]?.[0]?.coverAlt).toBeUndefined();
+  });
+
+  it('na correção, mudar só o texto habilita "Salvar correção" e o envia', async () => {
+    const user = userEvent.setup();
+    const action = renderEditor({
+      mode: 'amend',
+      defaultValues: { ...withCover, coverAlt: 'Horta' },
+    });
+
+    await user.type(altField(), ' em vasos');
+    await user.click(screen.getByRole('button', { name: 'Salvar correção' }));
+
+    await waitFor(() => expect(action).toHaveBeenCalledOnce());
+    expect(action.mock.calls[0]?.[0]).toMatchObject({ coverAlt: 'Horta em vasos' });
+  });
+});

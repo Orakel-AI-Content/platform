@@ -11,6 +11,7 @@ export const CONTENT_META_LABELS: Record<string, string> = {
   authorIds: 'Autores',
   taxonomyIds: 'Taxonomias',
   coverMediaId: 'Capa',
+  coverAlt: 'Texto alternativo da capa',
   publishedAt: 'Data de publicação',
   seo: 'SEO',
   'seo.title': 'Título para buscadores',

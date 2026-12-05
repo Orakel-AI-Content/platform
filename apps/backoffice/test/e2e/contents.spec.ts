@@ -72,7 +72,7 @@ test(
 
     // Sem texto alternativo nem decorativa: recusado com a mensagem junto do campo.
     await page.getByRole('button', { name: 'Criar', exact: true }).click();
-    const alt = page.getByRole('textbox', { name: 'Texto alternativo' });
+    const alt = page.getByRole('textbox', { name: 'Texto alternativo', exact: true });
     await expect(alt).toHaveAttribute('aria-invalid', 'true');
     await expect(alt).toHaveAccessibleDescription(
       'Informe o texto alternativo ou marque a imagem como decorativa',

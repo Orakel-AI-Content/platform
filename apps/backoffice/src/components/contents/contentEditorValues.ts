@@ -21,14 +21,15 @@ import type { FormActionResult } from '@/components/shared/actionResult.ts';
 /**
  * Metadados: o conteúdo sem ID e sem blocos. O título vem antes do slug (#590): a ordem das
  * chaves é a ordem da tela, e o slug nasce do título. Lê o `shape` porque o `ContentSchema` tem
- * refinamento e o Zod recusa `.omit()` nele. O texto alternativo da capa (`coverAlt`) ainda não
- * entra no editor.
+ * refinamento e o Zod recusa `.omit()` nele. O texto alternativo da capa (`coverAlt`, #1193) vem
+ * logo depois da capa; o refinamento que o liga à capa fica de fora e é tratado no envio
+ * (`ContentEditorSchema`).
  */
-const META_EXCLUDED = new Set(['id', 'blocks', 'coverAlt']);
+const META_EXCLUDED = new Set(['id', 'blocks']);
 const { kind, title, slug, ...rest } = ContentSchema.shape;
 const meta = Object.fromEntries(
   Object.entries(rest).filter(([key]) => !META_EXCLUDED.has(key)),
-) as Omit<typeof rest, 'id' | 'blocks' | 'coverAlt'>;
+) as Omit<typeof rest, 'id' | 'blocks'>;
 export const ContentMetaSchema = z.object({ kind, title, slug, ...meta });
 
 /**
@@ -71,14 +72,19 @@ const EditorBlockSchema = z.looseObject({ type: z.string() }).superRefine((block
   }
 });
 
-/** Schema do formulário inteiro (resolver do react-hook-form). */
+/**
+ * Schema do formulário inteiro (resolver do react-hook-form). Sem capa, o texto alternativo dela
+ * não vai (#1193): o `ContentSchema` o recusa sem capa, e tirar a capa limpa o texto.
+ */
 export const ContentEditorSchema = z
   .unknown()
   .transform((value) => {
     const record = (value ?? {}) as Raw;
     const blocks = Array.isArray(record.blocks) ? (record.blocks as Raw[]) : [];
+    const meta = clean(ContentMetaSchema, record) as Raw;
+    if (meta.coverMediaId === undefined) delete meta.coverAlt;
     return {
-      ...(clean(ContentMetaSchema, record) as Raw),
+      ...meta,
       blocks: blocks.map((block) =>
         isBlockType(block.type) ? clean(BLOCK_SCHEMAS[block.type], block) : block,
       ),
