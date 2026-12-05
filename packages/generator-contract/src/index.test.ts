@@ -14,6 +14,7 @@ import {
   RESEARCH_RECIPE_ID,
   RESEARCH_SECTIONS_MAX_COUNT,
   RESEARCH_TEXT_MAX_LENGTH,
+  WRITE_RECIPE_ID,
   ResearchRecipeOutputSchema,
   BriefSuggestionsRecipeOutputSchema,
   COMMENT_MAX_LENGTH,
@@ -1131,6 +1132,10 @@ describe('saída da receita de pesquisa do artigo', () => {
   it('tem id próprio', () => {
     expect(RESEARCH_RECIPE_ID).not.toBe(EXAMPLE_RECIPE_ID);
     expect(RESEARCH_RECIPE_ID).not.toBe(BRIEF_SUGGESTIONS_RECIPE_ID);
+  });
+
+  it('a receita de escrita tem id próprio, diferente do da pesquisa', () => {
+    expect(WRITE_RECIPE_ID).not.toBe(RESEARCH_RECIPE_ID);
   });
 
   it('aceita o ângulo e as seções com argumentos, sem espaços nas pontas', () => {

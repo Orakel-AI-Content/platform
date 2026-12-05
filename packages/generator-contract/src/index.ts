@@ -285,6 +285,14 @@ export const ResearchRecipeOutputSchema = z.object({
 });
 export type ResearchRecipeOutput = z.infer<typeof ResearchRecipeOutputSchema>;
 
+/**
+ * Receita de escrita do artigo (workspace#171, R2 e R3; platform#1173): a partir do roteiro e das
+ * fontes da pesquisa, do perfil e dos anexos, o título, a descrição e o corpo em blocos. O schema
+ * da saída fica no motor, derivado dos blocos do modelo de conteúdo, de que o contrato não
+ * depende; aqui fica só o id.
+ */
+export const WRITE_RECIPE_ID = 'article-write';
+
 /** Códigos estáveis: o Backoffice decide pelo código, nunca pelo texto da mensagem. */
 export const ERROR_CODES = [
   'bad_request',
@@ -442,7 +450,9 @@ export const ProduceArticleRequestSchema = z.object({
   /**
    * Tipos de bloco que o site exibe, da release registrada no Backoffice (workspace#171). Texto
    * simples, não o enum do modelo de conteúdo: o contrato não depende dele, e quem confere o
-   * conteúdo contra a release é a validação na entrega. Sem a lista, o motor não restringe.
+   * conteúdo contra a release é a validação na entrega. O pipeline `article` escreve só os tipos
+   * da lista que ele sabe escrever; sem a lista, ou sem nenhum desses tipos nela, a etapa de
+   * escrita falha (platform#1173). Opcional para os pipelines que não escrevem blocos.
    */
   blockTypes: z
     .array(z.string().trim().min(1).max(BLOCK_TYPE_MAX_LENGTH))
