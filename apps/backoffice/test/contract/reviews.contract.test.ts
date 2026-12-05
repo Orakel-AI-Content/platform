@@ -1,4 +1,5 @@
 import { RESOURCES, type Resources } from '@orakel/content-model/v1';
+import type { ArticleAssessment } from '@orakel/generator-contract';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -48,6 +49,7 @@ import {
   linkCheckFor,
   recordLinkCheck,
 } from '../../src/domain/reviews/link-checks.ts';
+import { recordAssessment } from '../../src/domain/reviews/assessments.ts';
 import type { Opinion, OpinionPoint } from '../../src/domain/reviews/opinion.ts';
 import {
   enqueueOpinion,
@@ -1675,6 +1677,130 @@ describe('aprovar e publicar em lote (#775)', () => {
     expect(await batch([])).toMatchObject({
       ok: false,
       issues: [{ code: 'review.empty_batch' }],
+    });
+  });
+
+  describe('com a avaliação automática da versão (workspace#172)', () => {
+    const atende: OpinionPoint = {
+      verdict: 'atende',
+      justification: 'Justificativa.',
+      excerpts: ['Trecho.'],
+    };
+
+    /** Avaliação do motor com a nota `score`; `manipulated` traz um sinal de manipulação. */
+    const assessed = (
+      score: number,
+      options: { manipulated?: boolean; opinion?: Partial<ArticleAssessment['opinion']> } = {},
+    ): ArticleAssessment => ({
+      score,
+      criteria: {
+        estrutura_blocos: 'Blocos variados.',
+        tamanho: 'Tamanho adequado.',
+        valor_original: 'Comparação própria.',
+        trechos_repetidos: 'Nenhum trecho repetido.',
+        links_internos: 'Links do próprio site.',
+      },
+      opinion: {
+        valor_original: atende,
+        politicas_anuncios_afiliados: atende,
+        linha_editorial: { verdict: 'nao_avaliado' },
+        ...options.opinion,
+      },
+      manipulationSignals:
+        options.manipulated === true
+          ? [{ description: 'Promoção fora de contexto.', excerpts: ['Trecho.'] }]
+          : [],
+    });
+
+    /** Versão limpa (`clean`) com a avaliação gravada. */
+    async function cleanAssessed(contentId: number, assessment: ArticleAssessment) {
+      const target = await clean(contentId);
+      await db.transaction((tx) => recordAssessment(tx, target, assessment));
+      return target;
+    }
+
+    it('a fila mostra a nota e o sinal, e tira do lote a nota abaixo de 4 e a manipulação', async () => {
+      const good = await cleanAssessed(1, assessed(4));
+      const low = await cleanAssessed(2, assessed(3));
+      const manipulated = await cleanAssessed(3, assessed(5, { manipulated: true }));
+
+      const queue = await reviewQueue(db, role('revisor'), SITE);
+      if (!queue.ok) throw new Error(JSON.stringify(queue.issues));
+      const byId = new Map(queue.value.map((entry) => [entry.id, entry]));
+
+      expect(byId.get(good.contentId)).toMatchObject({
+        opinion: 'favoravel',
+        assessment: { score: 4, low: false, manipulated: false },
+        batchBlockers: [],
+      });
+      expect(byId.get(low.contentId)).toMatchObject({
+        assessment: { score: 3, low: true, manipulated: false },
+        batchBlockers: [expect.stringMatching(/nota da avaliação é 3, abaixo de 4/)],
+      });
+      expect(byId.get(manipulated.contentId)).toMatchObject({
+        assessment: { score: 5, low: false, manipulated: true },
+        batchBlockers: [expect.stringMatching(/sinal de manipulação/)],
+      });
+    });
+
+    it('o lote recusa item a item a nota abaixo de 4 e a manipulação, e publica a nota 4 limpa', async () => {
+      const good = await cleanAssessed(1, assessed(4));
+      const low = await cleanAssessed(2, assessed(1));
+      const manipulated = await cleanAssessed(3, assessed(5, { manipulated: true }));
+
+      expect(await batch([item(good), item(low), item(manipulated)])).toMatchObject({
+        ok: true,
+        value: [
+          { ...item(good), outcome: 'published' },
+          { ...item(low), outcome: 'failed', issues: [ineligible(/abaixo de 4/)] },
+          { ...item(manipulated), outcome: 'failed', issues: [ineligible(/manipulação/)] },
+        ],
+      });
+      await untouched(low);
+      await untouched(manipulated);
+    });
+
+    it('o parecer da avaliação vale no lugar do antigo: ponto não atendido ou inconclusivo barra o lote', async () => {
+      const reserved = await cleanAssessed(
+        1,
+        assessed(5, {
+          opinion: {
+            valor_original: { ...atende, verdict: 'nao_atende' },
+            politicas_anuncios_afiliados: { ...atende, verdict: 'inconclusivo' },
+          },
+        }),
+      );
+
+      const queue = await reviewQueue(db, role('revisor'), SITE);
+      if (!queue.ok) throw new Error(JSON.stringify(queue.issues));
+      expect(queue.value.find((entry) => entry.id === reserved.contentId)).toMatchObject({
+        opinion: 'com_ressalvas',
+        batchBlockers: [expect.stringMatching(/com_ressalvas/)],
+      });
+      expect(await batch([item(reserved)])).toMatchObject({
+        ok: true,
+        value: [{ outcome: 'failed', issues: [ineligible(/com_ressalvas/)] }],
+      });
+    });
+
+    it('a versão sem avaliação segue o parecer antigo e não mostra nota', async () => {
+      const plain = await clean(1);
+
+      const queue = await reviewQueue(db, role('revisor'), SITE);
+      if (!queue.ok) throw new Error(JSON.stringify(queue.issues));
+      expect(queue.value.find((entry) => entry.id === plain.contentId)).toMatchObject({
+        opinion: 'favoravel',
+        assessment: null,
+        batchBlockers: [],
+      });
+    });
+
+    it('a versão com nota 1 continua aprovável individualmente', async () => {
+      const low = await cleanAssessed(1, assessed(1, { manipulated: true }));
+      await confirm(low.contentId, low.version);
+
+      expect(await approve(low.contentId, low.version)).toMatchObject({ ok: true });
+      expect(await statusOf(low)).toBe('aprovado');
     });
   });
 });

@@ -43,6 +43,7 @@ import {
   type SiteCheckContext,
 } from './checks.ts';
 import { linkCheckFor, type LinkCheckState } from './link-checks.ts';
+import { assessmentFor } from './assessments.ts';
 import { opinionFor, opinionOutlook, type OpinionOutlook } from './opinions.ts';
 import { compareVersions, type VersionChanges } from './changes.ts';
 import { setAllConfirmations } from './confirmations.ts';
@@ -178,6 +179,12 @@ export async function reviewChecks(
   };
 }
 
+/** Nota mínima da avaliação automática para a versão entrar no lote (workspace#172). */
+export const BATCH_MIN_SCORE = 4;
+
+/** Avaliação automática na fila: nota, nota abaixo do mínimo do lote e sinal de manipulação. */
+export type AssessmentOutlook = { score: number; low: boolean; manipulated: boolean };
+
 /** Item da fila de revisão com o que o revisor precisa ver antes de abrir o conteúdo (#772). */
 export type ReviewQueueEntry = ReviewQueueItem & {
   /**
@@ -197,8 +204,15 @@ export type ReviewQueueEntry = ReviewQueueItem & {
    */
   opinion: OpinionOutlook;
   /**
+   * Avaliação automática da versão (workspace#172), reduzida ao que a fila mostra e o lote exige:
+   * a nota, se ela está abaixo de `BATCH_MIN_SCORE` e se há sinal de manipulação. `null` quando a
+   * versão não tem avaliação do motor: aí valem o parecer antigo e a regra de antes.
+   */
+  assessment: AssessmentOutlook | null;
+  /**
    * Por que o item não entra no lote (#776): os mesmos motivos que `approveAndPublishBatch`
-   * recusa (pendência, links não conferidos, parecer não favorável); vazio quando é elegível.
+   * recusa (pendência, links não conferidos, parecer não favorável, nota abaixo de
+   * `BATCH_MIN_SCORE`, sinal de manipulação); vazio quando é elegível.
    * A tela só esconde a seleção com ele: o lote confere de novo, item a item.
    */
   batchBlockers: string[];
@@ -303,12 +317,17 @@ export async function reviewQueue(
   return { ok: true, value: entries };
 }
 
-/** O que a fila mostra de uma versão em revisão e o lote exige limpo: pendências, links, parecer. */
-type ReviewStanding = Pick<ReviewQueueEntry, 'pending' | 'links' | 'opinion'>;
+/**
+ * O que a fila mostra de uma versão em revisão e o lote exige limpo: pendências, links, parecer e
+ * avaliação.
+ */
+type ReviewStanding = Pick<ReviewQueueEntry, 'pending' | 'links' | 'opinion' | 'assessment'>;
 
 /**
- * Pendências, links e parecer da versão `target`, com os dados `data`, sobre o contexto do site
- * lido uma vez (`siteCheckContext`): o mesmo cálculo para a fila (#772, #774) e o lote (#775).
+ * Pendências, links, parecer e avaliação da versão `target`, com os dados `data`, sobre o contexto
+ * do site lido uma vez (`siteCheckContext`): o mesmo cálculo para a fila (#772, #774) e o lote
+ * (#775). Com avaliação do motor (workspace#172), o parecer sai dos pontos dela, que têm o formato
+ * do `Opinion`, e o parecer antigo não é lido; sem ela, vale o parecer antigo.
  */
 async function reviewStanding(
   db: Executor,
@@ -323,14 +342,34 @@ async function reviewStanding(
   // Em sequência: no lote, `db` é a conexão única da transação, que não aceita consulta paralela.
   const links = await linkCheckFor(db, actor, target);
   if (!links.ok) return links;
+  const assessment = await assessmentFor(db, actor, target);
+  if (!assessment.ok) return assessment;
+  const pending = pendingCount(checks, links.value);
+  if (assessment.value !== null) {
+    const { score, opinion, manipulationSignals } = assessment.value;
+    return {
+      ok: true,
+      value: {
+        pending,
+        links: links.value,
+        opinion: opinionOutlook({ state: 'pronto', opinion }),
+        assessment: {
+          score,
+          low: score < BATCH_MIN_SCORE,
+          manipulated: manipulationSignals.length > 0,
+        },
+      },
+    };
+  }
   const opinion = await opinionFor(db, actor, target);
   if (!opinion.ok) return opinion;
   return {
     ok: true,
     value: {
-      pending: pendingCount(checks, links.value),
+      pending,
       links: links.value,
       opinion: opinionOutlook(opinion.value),
+      assessment: null,
     },
   };
 }
@@ -523,7 +562,8 @@ const LINK_CHECK_DONE: readonly LinkCheckState['state'][] = ['verificado', 'sem_
 
 /**
  * Motivos de a versão travada não entrar no lote, pelo que a fila mostra (vazio: elegível):
- * pendência, checagem de links não concluída ou parecer que não é favorável.
+ * pendência, checagem de links não concluída, parecer que não é favorável e, com avaliação do
+ * motor, nota abaixo de `BATCH_MIN_SCORE` ou sinal de manipulação.
  */
 function ineligibility(standing: ReviewStanding): string[] {
   const reasons: string[] = [];
@@ -533,6 +573,14 @@ function ineligibility(standing: ReviewStanding): string[] {
   }
   if (standing.opinion !== 'favoravel') {
     reasons.push(`o parecer automático não é favorável (${standing.opinion})`);
+  }
+  if (standing.assessment?.low === true) {
+    reasons.push(
+      `a nota da avaliação é ${String(standing.assessment.score)}, abaixo de ${String(BATCH_MIN_SCORE)}`,
+    );
+  }
+  if (standing.assessment?.manipulated === true) {
+    reasons.push('a avaliação apontou sinal de manipulação');
   }
   return reasons;
 }
@@ -546,7 +594,8 @@ const ineligible = (contentId: number, reasons: readonly string[]): Issue => ({
 /**
  * Aprova e publica em lote os artigos limpos da fila (#775, ADR 0024). Cada artigo roda no
  * próprio savepoint: trava a versão, confere a elegibilidade (em revisão, sem pendência, links
- * conferidos e parecer favorável), grava as três confirmações do checklist em nome do revisor
+ * conferidos, parecer favorável e, com avaliação, nota 4 ou mais sem sinal de manipulação),
+ * grava as três confirmações do checklist em nome do revisor
  * (a confirmação de leitura feita no resumo) e chama `approveAndPublish`, que agenda na próxima
  * vaga quando o limite diário enche. A recusa de um artigo desfaz só ele, e os outros seguem: o
  * desfecho volta por artigo, na ordem recebida, que é a que ocupa as vagas do dia.
