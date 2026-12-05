@@ -103,14 +103,6 @@ export async function createBrief(
 export type BriefBatchInput = { topics: unknown; authorId: unknown };
 
 /**
- * Chave de comparação de temas: sem espaços nas pontas, espaços internos colapsados e sem
- * diferença de maiúsculas. Dois temas com a mesma chave são o mesmo tema.
- */
-export function topicKey(topic: string): string {
-  return topic.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
-}
-
-/**
  * Temas das pautas não descartadas do site, na ordem da fila, inclusive as já entregues (o
  * artigo em revisão ainda não está no publicado): o que a receita de sugestões não pode repetir.
  */

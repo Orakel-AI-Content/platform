@@ -10,7 +10,6 @@ import {
   isWaiting,
   listBriefs,
   reorderBriefs,
-  topicKey,
   updateBrief,
 } from './briefs.ts';
 
@@ -76,11 +75,6 @@ describe('fila de pautas', () => {
 });
 
 describe('sugestões aprovadas', () => {
-  it('compara temas sem diferenciar maiúsculas nem espaços', () => {
-    expect(topicKey('  Poda   de ROSEIRAS ')).toBe(topicKey('poda de roseiras'));
-    expect(topicKey('Poda de roseiras')).not.toBe(topicKey('Poda de rosas'));
-  });
-
   it('recusa sem content.write e sem site.read antes de consultar o banco', async () => {
     await expect(
       createBriefs(untouchable, revisor, 'exemplo-a', { topics: ['Poda'], authorId: 1 }),
