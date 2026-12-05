@@ -8,6 +8,7 @@
 // comentário, o nome leva o sufixo do ajuste, e a resposta é a mesma saída com um resumo fixo.
 import {
   BRIEF_SUGGESTIONS_RECIPE_ID,
+  CORRECT_RECIPE_ID,
   EXAMPLE_RECIPE_ID,
   SUGGESTIONS_MAX_COUNT,
   type BriefSuggestionsRecipeOutput,
@@ -21,6 +22,7 @@ import {
   WRITE_RECIPE_ID,
 } from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
+import type { ArticleCorrectOutput } from '../recipes/article-correct.ts';
 import type { ArticleWriteOutput } from '../recipes/article-write.ts';
 import { ADJUST_OUTPUT_SUFFIX, type AdjustOutput } from '../recipes/recipe.ts';
 import { FIXTURE_PAGE } from './search.ts';
@@ -95,6 +97,24 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
       },
     ],
   } satisfies ArticleWriteOutput,
+  // Só o bloco 1, de texto e sem link: corrige o primeiro bloco da versão devolvida, que precisa
+  // ser de texto; os demais blocos escritos são removidos e os não escritos (imagens) voltam.
+  [CORRECT_RECIPE_ID]: {
+    title: 'Título corrigido de teste do modo fixture',
+    description: 'Descrição corrigida de teste do modo fixture.',
+    blocks: [
+      {
+        n: 1,
+        type: 'text',
+        content: [
+          {
+            type: 'paragraph',
+            children: [{ type: 'text', text: 'Parágrafo corrigido de teste do modo fixture.' }],
+          },
+        ],
+      },
+    ],
+  } satisfies ArticleCorrectOutput,
 };
 
 /** Resumo fixo que o fixture devolve em todo ajuste. */
