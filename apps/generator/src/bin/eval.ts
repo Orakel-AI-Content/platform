@@ -12,16 +12,25 @@
 // mesmas saídas gravam o mesmo arquivo. A chave não vai para o resultado nem para o log, que só
 // leva nomes, códigos e mensagens do contrato (sem a mensagem do provedor).
 //
+// Receita que lê o publicado (platform#1145): a avaliação não fala com o Backoffice. O caso
+// declara os títulos publicados (`publishedTitles`, vazio quando ausente), servidos por um leitor
+// fixo, com uma origem fixa só para a rota aceitar o pedido. Quantidade e temas existentes vão
+// como no pedido de executar receita.
+//
 //   pnpm eval <receita>   0 ok · 1 ambiente ou casos inválidos, ou passo com falha · 2 uso
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  BRIEF_MAX_LENGTH,
   COMMENT_MAX_LENGTH,
+  EXISTING_TOPICS_MAX_COUNT,
   EXTRA_INSTRUCTIONS_MAX_LENGTH,
   ProfileSchema,
   REFERENCE_MAX_LENGTH,
   REFERENCES_MAX_COUNT,
   REQUEST_MAX_LENGTH,
+  SUGGESTIONS_MAX_COUNT,
+  SUGGESTIONS_MIN_COUNT,
   type Profile,
   type ProfileSectionId,
   type RecipeRef,
@@ -33,7 +42,7 @@ import type { ExecutionLog } from '../executions.ts';
 import { resolveModel, singleModel, type ResolvedModel } from '../llm/model.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import { getRecipe, RECIPES } from '../recipes/registry.ts';
-import { runRecipe, type RunRecipeResult } from '../routes/run-recipe.ts';
+import { runRecipe, type ReadPublishedTitles, type RunRecipeResult } from '../routes/run-recipe.ts';
 
 export const EXIT_OK = 0;
 export const EXIT_INVALID = 1;
@@ -60,6 +69,16 @@ export const EvalCaseSchema = z.strictObject({
     .optional(),
   /** Pedido livre (a descrição curta, na receita do perfil), como no pedido de executar receita. */
   request: z.string().trim().min(1).max(REQUEST_MAX_LENGTH).optional(),
+  /** Quantidade do lote, na receita que propõe um lote. */
+  quantity: z.number().int().min(SUGGESTIONS_MIN_COUNT).max(SUGGESTIONS_MAX_COUNT).optional(),
+  /** Temas existentes que o lote não repete, como os manda o Backoffice. */
+  existingTopics: z
+    .array(z.string().trim().min(1).max(BRIEF_MAX_LENGTH))
+    .min(1)
+    .max(EXISTING_TOPICS_MAX_COUNT)
+    .optional(),
+  /** Títulos publicados que o leitor fixo serve à receita que lê o publicado. */
+  publishedTitles: z.array(z.string().trim().min(1)).min(1).optional(),
   /** Comentários de ajuste, aplicados em ordem sobre a proposta anterior. */
   adjustments: z.array(z.string().trim().min(1).max(COMMENT_MAX_LENGTH)).default([]),
 });
@@ -99,6 +118,9 @@ export type EvalCaseResult = {
     extraInstructions?: string;
     references?: string[];
     request?: string;
+    quantity?: number;
+    existingTopics?: string[];
+    publishedTitles?: string[];
   };
   steps: EvalStep[];
 };
@@ -158,6 +180,14 @@ const discardExecutions: ExecutionLog = {
   close: () => Promise.resolve(),
 };
 
+/** Origem fixa da avaliação: a rota exige uma para a receita que lê o publicado. */
+export const EVAL_SITE_ID = 'eval';
+
+/** Leitor do publicado que serve só os títulos do caso, como artigos. */
+function fixedTitles(titles: readonly string[]): ReadPublishedTitles {
+  return () => Promise.resolve({ contents: titles.map((title) => ({ kind: 'article', title })) });
+}
+
 export type RunCasesOptions = {
   timeoutMs?: number;
   log?: (line: string) => void;
@@ -171,16 +201,30 @@ export async function runCases(
   { timeoutMs, log = () => undefined }: RunCasesOptions = {},
 ): Promise<EvalResult> {
   const models = singleModel(model);
-  const options = timeoutMs === undefined ? {} : { timeoutMs };
   const results: EvalCaseResult[] = [];
   for (const evalCase of cases) {
-    const input: EvalCaseResult['input'] = { profile: evalCase.profile };
+    const options = {
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      readPublished: fixedTitles(evalCase.publishedTitles ?? []),
+    };
+    // O que vai no pedido, como na rota; os títulos vão só ao leitor e à entrada gravada.
+    const asked: Omit<EvalCaseResult['input'], 'publishedTitles'> = { profile: evalCase.profile };
     if (evalCase.extraInstructions !== undefined) {
-      input.extraInstructions = evalCase.extraInstructions;
+      asked.extraInstructions = evalCase.extraInstructions;
     }
-    if (evalCase.references !== undefined) input.references = evalCase.references;
-    if (evalCase.request !== undefined) input.request = evalCase.request;
-    const base = { recipeId: recipe.id, ...input };
+    if (evalCase.references !== undefined) asked.references = evalCase.references;
+    if (evalCase.request !== undefined) asked.request = evalCase.request;
+    if (evalCase.quantity !== undefined) asked.quantity = evalCase.quantity;
+    if (evalCase.existingTopics !== undefined) asked.existingTopics = evalCase.existingTopics;
+    const input: EvalCaseResult['input'] =
+      evalCase.publishedTitles === undefined
+        ? asked
+        : { ...asked, publishedTitles: evalCase.publishedTitles };
+    const base = {
+      recipeId: recipe.id,
+      ...asked,
+      ...(recipe.readsPublishedTitles === true ? { source: { siteId: EVAL_SITE_ID } } : {}),
+    };
     let previous = await runRecipe(
       models,
       discardExecutions,

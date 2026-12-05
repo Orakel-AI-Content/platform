@@ -42,16 +42,17 @@ const { output, recipe, summary } = RunRecipeResponseSchema.parse(body);
 const { text } = ExampleRecipeOutputSchema.parse(output); // recipe.id === EXAMPLE_RECIPE_ID
 ```
 
-| Schema                            | Sentido            | Conteúdo                                                                                                                                                                                                                      |
-| --------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RunRecipeRequestSchema`          | Backoffice → motor | `mode` (`generate` ou `adjust`), `recipeId`, `profile`, `extraInstructions`, `references` (material de consulta) e `request` (pedido livre) opcionais; no ajuste, também `currentOutput`, `comment` (obrigatório) e `summary` |
-| `RunRecipeResponseSchema`         | motor → Backoffice | `output`, `recipe` (`id`, `version`), `model`, `usage` e `summary` (pode vir vazio numa geração)                                                                                                                              |
-| `RunRecipeErrorResponseSchema`    | motor → Backoffice | um erro do `ErrorResponseSchema` ou o `MissingSectionsErrorSchema`                                                                                                                                                            |
-| `MissingSectionsErrorSchema`      | motor → Backoffice | `error.code: 'missing_profile_sections'`, `error.message` e `error.missingSections` (ao menos uma seção)                                                                                                                      |
-| `ProfileSchema`                   | dentro do pedido   | mapa seção → texto; seção ausente ou vazia não é erro de contrato, id fora de `PROFILE_SECTION_IDS` é                                                                                                                         |
-| `ExampleRecipeOutputSchema`       | saída da receita   | `text` não vazio, para a receita `EXAMPLE_RECIPE_ID`                                                                                                                                                                          |
-| `ReferenceTestRecipeOutputSchema` | saída da receita   | `text` não vazio, para a receita de teste do material de consulta `REFERENCE_TEST_RECIPE_ID`                                                                                                                                  |
-| `SiteProfileRecipeOutputSchema`   | saída da receita   | um texto não vazio por seção de `PROPOSED_PROFILE_SECTION_IDS` (todas obrigatórias, nenhuma outra chave), para a receita do perfil do site `SITE_PROFILE_RECIPE_ID`                                                           |
+| Schema                               | Sentido            | Conteúdo                                                                                                                                                                                                                                                                                         |
+| ------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `RunRecipeRequestSchema`             | Backoffice → motor | `mode` (`generate` ou `adjust`), `recipeId`, `profile`, `extraInstructions`, `references` (material de consulta), `request` (pedido livre), `quantity` (lote) e `existingTopics` (temas que o lote não repete) opcionais; no ajuste, também `currentOutput`, `comment` (obrigatório) e `summary` |
+| `RunRecipeResponseSchema`            | motor → Backoffice | `output`, `recipe` (`id`, `version`), `model`, `usage` e `summary` (pode vir vazio numa geração)                                                                                                                                                                                                 |
+| `RunRecipeErrorResponseSchema`       | motor → Backoffice | um erro do `ErrorResponseSchema` ou o `MissingSectionsErrorSchema`                                                                                                                                                                                                                               |
+| `MissingSectionsErrorSchema`         | motor → Backoffice | `error.code: 'missing_profile_sections'`, `error.message` e `error.missingSections` (ao menos uma seção)                                                                                                                                                                                         |
+| `ProfileSchema`                      | dentro do pedido   | mapa seção → texto; seção ausente ou vazia não é erro de contrato, id fora de `PROFILE_SECTION_IDS` é                                                                                                                                                                                            |
+| `ExampleRecipeOutputSchema`          | saída da receita   | `text` não vazio, para a receita `EXAMPLE_RECIPE_ID`                                                                                                                                                                                                                                             |
+| `ReferenceTestRecipeOutputSchema`    | saída da receita   | `text` não vazio, para a receita de teste do material de consulta `REFERENCE_TEST_RECIPE_ID`                                                                                                                                                                                                     |
+| `SiteProfileRecipeOutputSchema`      | saída da receita   | um texto não vazio por seção de `PROPOSED_PROFILE_SECTION_IDS` (todas obrigatórias, nenhuma outra chave), para a receita do perfil do site `SITE_PROFILE_RECIPE_ID`                                                                                                                              |
+| `BriefSuggestionsRecipeOutputSchema` | saída da receita   | `topics`: de `SUGGESTIONS_MIN_COUNT` a `SUGGESTIONS_MAX_COUNT` temas não vazios de até `BRIEF_MAX_LENGTH`, para a receita de sugestões de pauta `BRIEF_SUGGESTIONS_RECIPE_ID`                                                                                                                    |
 
 Seções do perfil (`PROFILE_SECTION_IDS`): `theme_audience` (tema e público), `editorial_style`
 (linha editorial e estilo), `seo`, `monetization`, `visual_style` e `fact_sheet` (ficha de
@@ -67,6 +68,16 @@ instruções extras do site; a execução registrada também o guarda nas entrad
 perfil propõe de uma vez as seções de `PROPOSED_PROFILE_SECTION_IDS`, que são as de
 `PROFILE_SECTION_IDS` sem `fact_sheet`: a ficha de fatos só a pessoa preenche. O erro de seção
 ausente fica fora de `ERROR_CODES` para o erro comum seguir sem a lista.
+
+Lote de sugestões (workspace#169, R3; platform#1145): `quantity` é o tamanho do lote, inteiro de
+`SUGGESTIONS_MIN_COUNT` (1) a `SUGGESTIONS_MAX_COUNT` (20), e `existingTopics` são os temas que o
+lote não repete (as pautas do site, mandadas pelo Backoffice), até `EXISTING_TOPICS_MAX_COUNT`
+itens de até `BRIEF_MAX_LENGTH` caracteres e no máximo `EXISTING_TOPICS_MAX_TOTAL_LENGTH`
+somados; acima disso, escolher o que mandar é do Backoffice. Os dois são opcionais no contrato
+e a execução registrada os guarda nas entradas. A receita de sugestões de pauta
+(`BRIEF_SUGGESTIONS_RECIPE_ID`) exige `quantity` e devolve exatamente essa quantidade de temas;
+a orientação de quem opera o site vai em `request`, e os títulos já publicados o motor lê
+sozinho (pede `source`). Outras receitas ignoram os dois campos.
 
 ## Execuções e custo
 

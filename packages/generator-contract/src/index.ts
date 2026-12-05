@@ -74,6 +74,18 @@ export const REFERENCE_MAX_LENGTH = 20_000;
 export const REFERENCES_MAX_COUNT = 10;
 /** Pedido livre da pessoa (uma descrição de poucas linhas, workspace#165). */
 export const REQUEST_MAX_LENGTH = 4000;
+/** Teto do tema da pauta, no pedido de produzir artigo e nas sugestões de pauta. */
+export const BRIEF_MAX_LENGTH = 4000;
+/** Lote de sugestões de pauta (workspace#169, R3): quantidade de temas pedida de uma vez. */
+export const SUGGESTIONS_MIN_COUNT = 1;
+export const SUGGESTIONS_MAX_COUNT = 20;
+/**
+ * Temas existentes que as sugestões não repetem: as pautas do site, mandadas pelo Backoffice.
+ * Teto de itens e da soma dos caracteres (≈ 25 mil tokens), porque a fila cresce com as pautas
+ * já entregues; escolher o que mandar acima dele é do Backoffice.
+ */
+export const EXISTING_TOPICS_MAX_COUNT = 1000;
+export const EXISTING_TOPICS_MAX_TOTAL_LENGTH = 100_000;
 
 /**
  * Perfil como mapa seção → texto. Seção ausente ou vazia não é erro de contrato: quem decide
@@ -131,11 +143,31 @@ const requestFields = {
   request: z.string().trim().min(1).max(REQUEST_MAX_LENGTH).optional(),
 };
 
+/**
+ * Lote de sugestões (workspace#169, R3; platform#1145): a quantidade de temas pedida e os temas
+ * existentes que não podem se repetir. Opcionais para o contrato seguir aditivo na versão 1;
+ * a receita que precisa da quantidade a exige.
+ */
+const suggestionFields = {
+  quantity: z.number().int().min(SUGGESTIONS_MIN_COUNT).max(SUGGESTIONS_MAX_COUNT).optional(),
+  existingTopics: z
+    .array(z.string().trim().min(1).max(BRIEF_MAX_LENGTH))
+    .max(EXISTING_TOPICS_MAX_COUNT)
+    .refine(
+      (topics) =>
+        topics.reduce((total, topic) => total + topic.length, 0) <=
+        EXISTING_TOPICS_MAX_TOTAL_LENGTH,
+      `Os temas existentes passam de ${String(EXISTING_TOPICS_MAX_TOTAL_LENGTH)} caracteres somados`,
+    )
+    .optional(),
+};
+
 const runRecipeBase = {
   recipeId: z.string().min(1).max(100),
   ...inputFields,
   ...referenceFields,
   ...requestFields,
+  ...suggestionFields,
 };
 
 const adjustFields = {
@@ -209,6 +241,20 @@ export const ReferenceTestRecipeOutputSchema = z.object({
 });
 export type ReferenceTestRecipeOutput = z.infer<typeof ReferenceTestRecipeOutputSchema>;
 
+/**
+ * Receita de sugestões de pauta (workspace#169, R3; platform#1145): um lote de temas a partir do
+ * perfil, dos títulos publicados e dos temas existentes, sem repeti-los. A saída é só o tema; o
+ * motor devolve exatamente a `quantity` pedida.
+ */
+export const BRIEF_SUGGESTIONS_RECIPE_ID = 'brief-suggestions';
+export const BriefSuggestionsRecipeOutputSchema = z.object({
+  topics: z
+    .array(z.string().trim().min(1).max(BRIEF_MAX_LENGTH))
+    .min(SUGGESTIONS_MIN_COUNT)
+    .max(SUGGESTIONS_MAX_COUNT),
+});
+export type BriefSuggestionsRecipeOutput = z.infer<typeof BriefSuggestionsRecipeOutputSchema>;
+
 /** Códigos estáveis: o Backoffice decide pelo código, nunca pelo texto da mensagem. */
 export const ERROR_CODES = [
   'bad_request',
@@ -256,12 +302,19 @@ export const CostUsdSchema = z.number().nonnegative().nullable();
 
 /** O que a execução recebeu, como veio no pedido (sem receita e sem origem, que têm campo próprio). */
 export const RunInputsSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('generate'), ...inputFields, ...referenceFields, ...requestFields }),
+  z.object({
+    mode: z.literal('generate'),
+    ...inputFields,
+    ...referenceFields,
+    ...requestFields,
+    ...suggestionFields,
+  }),
   z.object({
     mode: z.literal('adjust'),
     ...inputFields,
     ...referenceFields,
     ...requestFields,
+    ...suggestionFields,
     ...adjustFields,
   }),
 ]);
@@ -330,8 +383,7 @@ export type SiteCost = z.infer<typeof SiteCostSchema>;
 // responde na hora com o id; o andamento é consultado depois. Os estados e os motivos de
 // parada já cobrem a espera por vaga, as tentativas, o teto de custo e o prazo sem progresso.
 
-/** Tetos da pauta e dos anexos, no formato mínimo do pipeline de exemplo. */
-export const BRIEF_MAX_LENGTH = 4000;
+/** Tetos dos anexos da pauta, no formato mínimo do pipeline de exemplo (o da pauta fica acima). */
 export const ATTACHMENT_MAX_LENGTH = 20_000;
 export const ATTACHMENTS_MAX_COUNT = 10;
 

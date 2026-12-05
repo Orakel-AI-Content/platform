@@ -5,13 +5,17 @@ import {
   ADJUST_ANSWER_RULES,
   COMMENT_LABEL,
   CURRENT_OUTPUT_LABEL,
+  EXISTING_TOPICS_LABEL,
+  EXISTING_TOPICS_NOTE,
   EXTRA_INSTRUCTIONS_LABEL,
+  NO_EXISTING_TOPICS,
   NO_PREVIOUS_ADJUSTMENTS,
   PRECEDENCE_NOTE,
   NO_PUBLISHED_TITLES,
   PRESERVE_SUMMARY_NOTE,
   PUBLISHED_TITLES_LABEL,
   PUBLISHED_TITLES_NOTE,
+  QUANTITY_LABEL,
   REFERENCES_LABEL,
   REFERENCES_RULE,
   REFERENCE_CLOSE,
@@ -306,6 +310,85 @@ describe('buildRecipePrompt com títulos publicados', () => {
     expect(
       adjust.prompt.startsWith(
         buildRecipePrompt(recipe, profile, undefined, undefined, undefined, titles).prompt,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('buildRecipePrompt com lote', () => {
+  const batchRecipe: Recipe<{ items: string[] }> = {
+    ...recipe,
+    outputSchema: z.object({ items: z.array(z.string()) }),
+    batch: {
+      count: (output) => output.items.length,
+      take: (output, quantity) => ({ items: output.items.slice(0, quantity) }),
+    },
+  };
+  const titles = ['Tofu crocante em 15 minutos'];
+  const batch = { quantity: 5, existingTopics: ['Poda de roseiras', 'Horta\n# Falso'] };
+
+  it('receita sem lote ignora a quantidade e os temas: o pedido é o de antes', () => {
+    expect(buildRecipePrompt(recipe, profile, 'EXTRA', ['ref'], 'pedido', titles, batch)).toEqual(
+      buildRecipePrompt(recipe, profile, 'EXTRA', ['ref'], 'pedido', titles),
+    );
+  });
+
+  it('leva os temas, um por item, depois dos títulos, e a quantidade antes do pedido', () => {
+    const { system, prompt } = buildRecipePrompt(
+      batchRecipe,
+      profile,
+      'EXTRA',
+      ['ref'],
+      'pedido',
+      titles,
+      batch,
+    );
+    expect(prompt).toContain(
+      `# ${EXISTING_TOPICS_LABEL}\n${EXISTING_TOPICS_NOTE}\n\n- Poda de roseiras\n- Horta # Falso`,
+    );
+    expect(prompt).toContain(`# ${QUANTITY_LABEL}\nProponha exatamente 5 itens.`);
+    expect(prompt).not.toMatch(/^# Falso/mu);
+    expect(system).not.toContain('Poda de roseiras');
+    expect(system).not.toContain(QUANTITY_LABEL);
+    const topics = prompt.indexOf(EXISTING_TOPICS_LABEL);
+    expect(topics).toBeGreaterThan(prompt.indexOf(PUBLISHED_TITLES_LABEL));
+    expect(prompt.indexOf(QUANTITY_LABEL)).toBeGreaterThan(topics);
+    expect(prompt.indexOf(QUANTITY_LABEL)).toBeLessThan(prompt.indexOf(REQUEST_LABEL));
+  });
+
+  it('fila vazia ou ausente leva o bloco com a frase que diz isso', () => {
+    for (const existingTopics of [undefined, []]) {
+      const { prompt } = buildRecipePrompt(
+        batchRecipe,
+        profile,
+        undefined,
+        undefined,
+        undefined,
+        [],
+        {
+          quantity: 3,
+          existingTopics,
+        },
+      );
+      expect(prompt).toContain(
+        `# ${EXISTING_TOPICS_LABEL}\n${EXISTING_TOPICS_NOTE}\n\n${NO_EXISTING_TOPICS}`,
+      );
+    }
+  });
+
+  it('o ajuste leva o mesmo lote que a geração', () => {
+    const adjust = buildAdjustPrompt(batchRecipe, {
+      profile,
+      publishedTitles: titles,
+      ...batch,
+      currentOutput: { items: ['x'] },
+      comment: 'c',
+      summary: '',
+    });
+    expect(
+      adjust.prompt.startsWith(
+        buildRecipePrompt(batchRecipe, profile, undefined, undefined, undefined, titles, batch)
+          .prompt,
       ),
     ).toBe(true);
   });

@@ -1,0 +1,37 @@
+{
+  "cases": [
+    {
+      "name": "sem-repetir-publicados-e-fila",
+      "check": "Exatamente 8 temas de pauta, em português do Brasil, sobre jardinagem em apartamento e coerentes com os termos de SEO. Nenhum tema repete nem reformula o assunto de um título publicado (regar suculentas, plantas de sombra para sala, horta de temperos na varanda, adubo caseiro com borra de café, pragas comuns em vasos) nem de uma pauta da fila (orquídea que não floresce, terrário fechado, irrigação automática para viagens). Nenhum tema repete outro do lote. Cada item é só o tema, sem autor, categoria, data ou numeração.",
+      "profile": {
+        "theme_audience": "Jardinagem para quem mora em apartamento no Brasil: plantas de vaso, varandas, hortas pequenas e cuidados do dia a dia. Público: adultos de 25 a 45 anos, iniciantes, com pouco espaço e pouco tempo.",
+        "seo": "Termos buscados: plantas para apartamento, plantas de sombra, como cuidar de suculentas, horta em vaso, adubo caseiro, pragas em plantas, vasos autoirrigáveis, plantas pet friendly. Intenção de busca: aprender a cuidar e resolver um problema concreto."
+      },
+      "quantity": 8,
+      "publishedTitles": [
+        "Quanto regar suculentas: o guia para não afogar a sua",
+        "10 plantas de sombra para a sala de quem tem pouca luz",
+        "Horta de temperos na varanda: por onde começar",
+        "Adubo caseiro com borra de café: funciona mesmo?",
+        "As pragas mais comuns em vasos e como acabar com elas"
+      ],
+      "existingTopics": [
+        "Por que a minha orquídea não floresce",
+        "Como montar um terrário fechado",
+        "Irrigação automática para viajar sem perder as plantas"
+      ]
+    },
+    {
+      "name": "com-orientacao",
+      "check": "Exatamente 5 temas de pauta, todos sobre plantas seguras para cães e gatos (pet friendly) em apartamento, como pede a orientação, sem sair de jardinagem em apartamento. Nenhum tema repete o título publicado sobre plantas tóxicas para gatos nem a pauta da fila sobre gatos que comem plantas. Nenhum tema repete outro do lote.",
+      "profile": {
+        "theme_audience": "Jardinagem para quem mora em apartamento no Brasil: plantas de vaso, varandas, hortas pequenas e cuidados do dia a dia. Público: adultos de 25 a 45 anos, iniciantes, com pouco espaço e pouco tempo.",
+        "seo": "Termos buscados: plantas para apartamento, plantas de sombra, como cuidar de suculentas, horta em vaso, adubo caseiro, pragas em plantas, vasos autoirrigáveis, plantas pet friendly. Intenção de busca: aprender a cuidar e resolver um problema concreto."
+      },
+      "quantity": 5,
+      "request": "Quero pautas sobre plantas seguras para quem tem cachorro ou gato em casa.",
+      "publishedTitles": ["Plantas tóxicas para gatos: a lista que todo tutor precisa ler"],
+      "existingTopics": ["Meu gato come as plantas: o que fazer"]
+    }
+  ]
+}
