@@ -4,6 +4,8 @@ import {
   addBriefAttachmentAction,
   createBriefAction,
   deleteBriefAction,
+  produceBriefAction,
+  produceNewBriefAction,
   removeBriefAttachmentAction,
   reorderBriefsAction,
   updateBriefAction,
@@ -22,6 +24,9 @@ const mocks = vi.hoisted(() => ({
   reorderBriefs: vi.fn(),
   addBriefAttachment: vi.fn(),
   removeBriefAttachment: vi.fn(),
+  dispatchBrief: vi.fn(),
+  produceArticle: vi.fn(),
+  env: {},
 }));
 
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
@@ -36,6 +41,10 @@ vi.mock('@/domain/briefs/briefs.ts', () => ({
   reorderBriefs: mocks.reorderBriefs,
 }));
 
+vi.mock('@/domain/briefs/dispatch.ts', () => ({ dispatchBrief: mocks.dispatchBrief }));
+vi.mock('@/domain/generator/client.ts', () => ({ produceArticle: mocks.produceArticle }));
+vi.mock('@/env.ts', () => ({ getEnv: () => mocks.env }));
+
 vi.mock('@/domain/briefs/attachments.ts', () => ({
   addBriefAttachment: mocks.addBriefAttachment,
   removeBriefAttachment: mocks.removeBriefAttachment,
@@ -46,6 +55,11 @@ const editor = { email: 'editor@orakel.local', roles: ['editor'] };
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.currentActor.mockResolvedValue({ ok: true, value: editor });
+  mocks.env = {
+    GENERATOR_SERVICE_URL: 'http://motor:8080',
+    GENERATOR_SERVICE_TOKEN: 'token-de-teste',
+    GENERATOR_ARTICLE_PIPELINE: 'example',
+  };
 });
 
 describe('createBriefAction', () => {
@@ -246,5 +260,141 @@ describe('removeBriefAttachmentAction', () => {
       message: 'A pauta já não aguarda',
     });
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+const notWaiting = {
+  ok: false,
+  issues: [{ code: 'brief.not_waiting', message: 'A pauta já entrou em produção', path: [] }],
+};
+
+describe('produceBriefAction', () => {
+  it('dispara pelo domínio com o motor e o pipeline da configuração e revalida a tela', async () => {
+    mocks.dispatchBrief.mockResolvedValue({ ok: true, value: { id: 5 } });
+    mocks.produceArticle.mockResolvedValue({ ok: true, value: { productionId: 'p-1' } });
+
+    const result = await produceBriefAction('exemplo-a', 5);
+
+    expect(mocks.dispatchBrief).toHaveBeenCalledWith('tx', editor, 'exemplo-a', 5, {
+      produce: expect.any(Function) as unknown,
+      pipelineId: 'example',
+    });
+    const { produce } = mocks.dispatchBrief.mock.calls[0]?.[4] as {
+      produce: (request: unknown) => Promise<unknown>;
+    };
+    await produce({ siteId: 'exemplo-a' });
+    expect(mocks.produceArticle).toHaveBeenCalledWith(
+      { baseUrl: 'http://motor:8080', token: 'token-de-teste' },
+      { siteId: 'exemplo-a' },
+    );
+    expect(result).toEqual({ ok: true, message: 'Produção da pauta disparada.' });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/pautas');
+  });
+
+  it('sem o motor configurado, passa `produce` nulo e o domínio recusa', async () => {
+    mocks.env = { GENERATOR_ARTICLE_PIPELINE: 'example' };
+    mocks.dispatchBrief.mockResolvedValue({
+      ok: false,
+      issues: [
+        {
+          code: 'brief.generator_not_configured',
+          message: 'O motor de geração não está configurado no Backoffice',
+          path: [],
+        },
+      ],
+    });
+
+    const result = await produceBriefAction('exemplo-a', 5);
+
+    expect(mocks.dispatchBrief).toHaveBeenCalledWith('tx', editor, 'exemplo-a', 5, {
+      produce: null,
+      pipelineId: 'example',
+    });
+    expect(result).toEqual({
+      ok: false,
+      message: 'O motor de geração não está configurado no Backoffice',
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('pauta que já não aguarda (ou sem content.write): a recusa do domínio vira a mensagem', async () => {
+    mocks.dispatchBrief.mockResolvedValue(notWaiting);
+
+    const result = await produceBriefAction('exemplo-a', 5);
+
+    expect(result).toEqual({ ok: false, message: 'A pauta já entrou em produção' });
+  });
+
+  it('sem sessão, recusa sem chamar o domínio', async () => {
+    mocks.currentActor.mockResolvedValue({ ok: false, issues: [] });
+
+    const result = await produceBriefAction('exemplo-a', 5);
+
+    expect(result).toEqual({ ok: false, message: 'Sessão inválida; entre de novo.' });
+    expect(mocks.dispatchBrief).not.toHaveBeenCalled();
+  });
+});
+
+describe('produceNewBriefAction', () => {
+  it('cadastra a pauta com tema e autor e dispara a pauta criada', async () => {
+    mocks.createBrief.mockResolvedValue({ ok: true, value: { id: 9 } });
+    mocks.dispatchBrief.mockResolvedValue({ ok: true, value: { id: 9 } });
+
+    const result = await produceNewBriefAction('exemplo-a', { topic: 'Café', authorId: 3 });
+
+    expect(mocks.createBrief).toHaveBeenCalledWith('tx', editor, 'exemplo-a', {
+      topic: 'Café',
+      authorId: 3,
+    });
+    expect(mocks.dispatchBrief).toHaveBeenCalledWith('tx', editor, 'exemplo-a', 9, {
+      produce: expect.any(Function) as unknown,
+      pipelineId: 'example',
+    });
+    expect(result).toEqual({ ok: true, message: 'Pauta cadastrada e produção disparada.' });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/pautas');
+  });
+
+  it('tema vazio: a recusa do cadastro volta no campo, sem disparar', async () => {
+    mocks.createBrief.mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'brief.topic_required', message: 'Informe o tema', path: ['topic'] }],
+    });
+
+    const result = await produceNewBriefAction('exemplo-a', { topic: '', authorId: 3 });
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Não foi possível cadastrar a pauta.',
+      issues: [{ path: ['topic'], message: 'Informe o tema' }],
+    });
+    expect(mocks.dispatchBrief).not.toHaveBeenCalled();
+  });
+
+  it('falha do motor: a pauta fica cadastrada, a tela revalida e o motivo volta', async () => {
+    mocks.createBrief.mockResolvedValue({ ok: true, value: { id: 9 } });
+    mocks.dispatchBrief.mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'brief.generator_unreachable', message: 'O motor não respondeu', path: [] }],
+    });
+
+    const result = await produceNewBriefAction('exemplo-a', { topic: 'Café', authorId: 3 });
+
+    expect(result).toEqual({
+      ok: false,
+      created: true,
+      message:
+        'A pauta foi cadastrada e continua aguardando na fila, mas a produção não foi disparada: O motor não respondeu',
+      issues: [],
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/pautas');
+  });
+
+  it('sem sessão, recusa sem cadastrar', async () => {
+    mocks.currentActor.mockResolvedValue({ ok: false, issues: [] });
+
+    const result = await produceNewBriefAction('exemplo-a', { topic: 'Café', authorId: 3 });
+
+    expect(result).toEqual({ ok: false, message: 'Sessão inválida; entre de novo.', issues: [] });
+    expect(mocks.createBrief).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,9 @@ import {
   updateBrief,
   type BriefInput,
 } from '@/domain/briefs/briefs.ts';
+import { dispatchBrief, type DispatchOptions } from '@/domain/briefs/dispatch.ts';
+import { produceArticle } from '@/domain/generator/client.ts';
+import { getEnv } from '@/env.ts';
 
 // Ações da tela Pautas (workspace#169, R1 e R2): permissão (content.write), tema vazio, autor de
 // outro site, pauta que já não aguarda e fila velha ficam no domínio, numa transação; aqui só a
@@ -148,4 +151,82 @@ export async function removeBriefAttachmentAction(
   }
   revalidatePath(briefPath(siteId, briefId));
   return { ok: true, message: 'Anexo removido.' };
+}
+
+/** Motor e pipeline do disparo; `produce` nulo sem endereço ou credencial do motor. */
+function dispatchOptions(): DispatchOptions {
+  const {
+    GENERATOR_SERVICE_URL: baseUrl,
+    GENERATOR_SERVICE_TOKEN: token,
+    GENERATOR_ARTICLE_PIPELINE: pipelineId,
+  } = getEnv();
+  return {
+    produce:
+      baseUrl === undefined || token === undefined
+        ? null
+        : (request) => produceArticle({ baseUrl, token }, request),
+    pipelineId,
+  };
+}
+
+// Disparo avulso (workspace#170, R4): fora da rodada diária, sem conferir a pausa nem o teto da
+// fila de revisão (a tela só avisa do teto). Permissão, pauta que já não aguarda e motor ausente
+// ou com falha ficam no domínio (`dispatchBrief`), que não grava nada quando recusa.
+
+/** Dispara agora a produção de uma pauta que aguarda. */
+export async function produceBriefAction(siteId: string, briefId: number): Promise<ActionResult> {
+  const options = dispatchOptions();
+  const result = await inTransaction((tx, actor) =>
+    dispatchBrief(tx, actor, siteId, briefId, options),
+  );
+  if (result === null) return { ok: false, message: NO_SESSION };
+  if (!result.ok) {
+    return {
+      ok: false,
+      message: firstIssue('Não foi possível disparar a produção.', result.issues),
+    };
+  }
+  revalidatePath(queuePath(siteId));
+  return { ok: true, message: 'Produção da pauta disparada.' };
+}
+
+/**
+ * Resultado do "Produzir tema novo": o do formulário, mais a falha do disparo depois de a pauta
+ * já estar cadastrada (`created`), que fecha o diálogo e mostra o motivo junto da fila.
+ */
+export type NewBriefProductionResult =
+  EntityFormResult | { ok: false; created: true; message: string; issues: [] };
+
+/**
+ * Cadastra a pauta do tema novo e a dispara. Duas transações: a pauta fica cadastrada mesmo se
+ * o disparo for recusado, e segue aguardando na fila.
+ */
+export async function produceNewBriefAction(
+  siteId: string,
+  value: unknown,
+): Promise<NewBriefProductionResult> {
+  const created = await inTransaction((tx, actor) =>
+    createBrief(tx, actor, siteId, briefInput(value)),
+  );
+  if (created === null) return { ok: false, message: NO_SESSION, issues: [] };
+  if (!created.ok) return refused('Não foi possível cadastrar a pauta.', created.issues);
+  revalidatePath(queuePath(siteId));
+
+  const options = dispatchOptions();
+  const dispatched = await inTransaction((tx, actor) =>
+    dispatchBrief(tx, actor, siteId, created.value.id, options),
+  );
+  if (dispatched === null || !dispatched.ok) {
+    const reason =
+      dispatched === null
+        ? NO_SESSION
+        : firstIssue('Não foi possível disparar a produção.', dispatched.issues);
+    return {
+      ok: false,
+      created: true,
+      message: `A pauta foi cadastrada e continua aguardando na fila, mas a produção não foi disparada: ${reason}`,
+      issues: [],
+    };
+  }
+  return { ok: true, message: 'Pauta cadastrada e produção disparada.' };
 }
