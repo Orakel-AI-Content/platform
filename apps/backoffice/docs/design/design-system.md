@@ -838,6 +838,16 @@ domínio e não mudam com os rótulos.
   Ecme: `Button` `plain`, `circle`, `xs` (32 px) com os três pontos do `react-icons/pi`,
   `aria-hidden`. O tipo exige o nome: `aria-label` quando é só o ícone ("Mais ações do
   formulário"), ou texto visível nos filhos. Sem dica; quando ela for necessária, `IconButton`.
+- **Lista ordenável:** `DraggableTable` (`src/components/shared/DraggableTable.tsx`), o
+  `DragAndDrop` do Ecme sobre o `Table` e o `@hello-pangea/dnd`, para listas cuja ordem a pessoa
+  define (a fila de pautas). Recebe `data`, `columns` (`DraggableTableColumnDef`), `getRowId`,
+  `getRowLabel` (o nome do item na alça e nos anúncios) e `onReorder`, que recebe a lista inteira
+  na nova ordem; a peça não grava, quem a usa grava. A primeira coluna é a alça (ícone
+  `MdDragIndicator`, 32 px), com o nome "Mover <item>, posição N de T": arrastar com o mouse, ou
+  pelo teclado com espaço para pegar, setas para mover, espaço para soltar e Esc para cancelar.
+  Instruções e anúncios ao leitor de tela em pt-BR. Sem `onReorder`, ou com `readOnly` (por
+  exemplo, enquanto a nova ordem é gravada), a coluna da alça some e nada se move. Sem paginação
+  nem ordenação por coluna: para isso, `DataTable`.
 - **Geração assistida:** `GenerationDrawer` (`src/components/generation/GenerationDrawer.tsx`),
   o painel comum de toda tela que gera texto com a IA (workspace#184): o `Drawer` do Ecme à
   direita, sem design de referência próprio. A tela abre o painel por um botão seu (o foco volta
