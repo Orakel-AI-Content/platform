@@ -60,6 +60,40 @@ const valid = JSON.stringify({
   content: { kind: 'article', blocks: [] },
 });
 
+/** Avaliação dentro do `ArticleAssessmentSchema` do contrato do motor. */
+const assessment = {
+  score: 3,
+  criteria: {
+    estrutura_blocos: 'Blocos bem divididos.',
+    tamanho: 'Dentro da faixa pedida.',
+    valor_original: 'Pouco dado próprio.',
+    trechos_repetidos: 'Nenhum trecho repetido.',
+    links_internos: 'Só links do próprio site.',
+  },
+  opinion: {
+    valor_original: {
+      verdict: 'nao_atende',
+      justification: 'Repete o que já se acha.',
+      excerpts: ['Os três modelos são bons.'],
+    },
+    politicas_anuncios_afiliados: {
+      verdict: 'atende',
+      justification: 'Sem promoção.',
+      excerpts: ['Os três modelos são bons.'],
+    },
+    linha_editorial: { verdict: 'nao_avaliado' },
+  },
+  manipulationSignals: [],
+};
+
+const withAssessment = (value: unknown) =>
+  JSON.stringify({
+    siteId: 'exemplo-a',
+    baseVersion: 1,
+    content: { kind: 'article', blocks: [] },
+    assessment: value,
+  });
+
 describe('POST /api/internal/v1/contents/[id]/versions', () => {
   it.each([
     ['sem token', undefined],
@@ -82,6 +116,12 @@ describe('POST /api/internal/v1/contents/[id]/versions', () => {
     ],
     ['sem blocos', JSON.stringify({ siteId: 'exemplo-a', baseVersion: 1, content: {} }), '7'],
     ['com id não numérico', valid, 'abc'],
+    ['com avaliação de nota 0', withAssessment({ ...assessment, score: 0 }), '7'],
+    [
+      'com avaliação sem os sinais',
+      withAssessment({ ...assessment, manipulationSignals: undefined }),
+      '7',
+    ],
   ])('corpo %s responde 400 com problem()', async (_name, body, id) => {
     const response = await call(body, GENERATOR_TOKEN, id);
     expect(response.status).toBe(400);
@@ -119,6 +159,16 @@ describe('POST /api/internal/v1/contents/[id]/versions', () => {
       7,
       1,
       { kind: 'article', blocks: [] },
+      undefined,
     );
+  });
+
+  it('repassa a avaliação da versão corrigida ao domínio', async () => {
+    correctForReview.mockResolvedValue({ ok: true, value: { id: 7, version: 2 } });
+
+    const response = await call(withAssessment(assessment), GENERATOR_TOKEN);
+
+    expect(response.status).toBe(201);
+    expect(correctForReview.mock.calls[0]?.[6]).toEqual(assessment);
   });
 });
