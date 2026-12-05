@@ -157,7 +157,13 @@ anexos pelo material de consulta, não lê a web e usa como fato o que está no 
 (`factsFromSources`). Devolve `title`, `description` e `blocks`, com os blocos `text`, `toc`,
 `quote` e `faq` do `@orakel/content-model/v1` sem o número (`n`). É a única receita com schema de
 saída no motor, e não no contrato, porque o contrato não depende do modelo de conteúdo; a etapa
-pede ao modelo o schema estreitado aos tipos do pedido (`articleWriteSchema`).
+pede ao modelo o schema estreitado aos tipos do pedido (`articleWriteSchema`). A receita de
+correção do artigo (`CORRECT_RECIPE_ID`, `src/recipes/article-correct.ts`; workspace#172,
+platform#1188) segue o mesmo molde: exige as mesmas duas seções e recebe pelo pedido livre o
+comentário de quem revisou (numa linha), o artigo atual em JSON (título, descrição, SEO e só os
+blocos dos tipos permitidos, cada um com o seu `n`) e os tipos permitidos. Devolve `title`,
+`description`, `seo` opcional e `blocks` com `n` opcional: com ele, o bloco é mantido ou alterado;
+sem ele, é novo; o que não volta é removido (`articleCorrectSchema` estreita aos tipos do pedido).
 
 - **Registro** (`registry.ts`): `getRecipe(id)` devolve `{ ok: true, recipe }` ou, para id
   desconhecido, `{ ok: false }`, sem lançar.
@@ -448,6 +454,18 @@ estreitado e confere todo link do corpo (`href` dos links e `sourceUrl` das cita
 fontes, pelo endereço normalizado: qualquer endereço fora delas, inclusive caminho do site, faz a
 etapa falhar e tentar de novo. Grava `{ title, description, blocks }`, com os blocos numerados a
 partir de 1.
+
+O pipeline de correção (`correction`, `src/pipelines/correction.ts`; workspace#172, R4) corrige a
+versão devolvida na revisão. O pedido traz `correction` (`contentId`, `baseVersion`, `comment` e
+`version`); pedido `correction` sem ele é recusado pelo contrato, antes de gravar a produção. Por
+ora tem só a etapa `correct` (avaliação e entrega chegam na platform#1189): com as seções exigidas
+e os tipos de `blockTypes` que o motor escreve (sem eles, falha antes da chamada paga), confere a
+versão pelo `ContentSchema` e chama a receita de correção pelo `callRecipe`. Os blocos que o motor
+não escreve (como as imagens) não vão ao modelo e voltam depois do último bloco escrito que os
+precedia e sobreviveu (no início, se nenhum); bloco novo ganha o número seguinte ao maior da
+versão. Número de bloco que não é de bloco escrito da versão, ou repetido, faz a etapa falhar e
+tentar de novo. Grava o artigo corrigido inteiro, no formato da versão (o conteúdo sem o id), com
+slug, autores, taxonomias, capa e datas da versão devolvida.
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
   senão, grava a produção como `queued` e a admite, na mesma transação.
