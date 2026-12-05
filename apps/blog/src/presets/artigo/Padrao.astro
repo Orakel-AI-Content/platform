@@ -24,7 +24,7 @@ const authors = content.authorIds.flatMap(
       class="cover"
       media={cover}
       config={ctx.site.config}
-      alt=""
+      alt={content.coverAlt ?? ''}
       sizes="(min-width: 48rem) 45rem, 100vw"
       priority
     />
