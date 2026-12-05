@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { currentActor } from '@/auth/request-actor.ts';
 import type { Actor } from '@/domain/access/rbac.ts';
 import type { EntityFormResult } from '@/components/editorial/EntityForms';
+import type { NewBriefProductionResult } from '@/components/briefs/ProduceNewBrief.tsx';
 import type { ActionResult } from '@/components/shared/actionResult.ts';
 import { getDb, type Executor } from '@/db/client.ts';
 import {
@@ -191,15 +192,9 @@ export async function produceBriefAction(siteId: string, briefId: number): Promi
 }
 
 /**
- * Resultado do "Produzir tema novo": o do formulário, mais a falha do disparo depois de a pauta
- * já estar cadastrada (`created`), que fecha o diálogo e mostra o motivo junto da fila.
- */
-export type NewBriefProductionResult =
-  EntityFormResult | { ok: false; created: true; message: string; issues: [] };
-
-/**
- * Cadastra a pauta do tema novo e a dispara. Duas transações: a pauta fica cadastrada mesmo se
- * o disparo for recusado, e segue aguardando na fila.
+ * Cadastra a pauta do tema novo e a dispara ("Produzir tema novo"). Duas transações: a pauta
+ * fica cadastrada mesmo se o disparo for recusado, e segue aguardando na fila; aí a resposta
+ * leva `created`, e o diálogo fecha com o motivo junto da fila.
  */
 export async function produceNewBriefAction(
   siteId: string,

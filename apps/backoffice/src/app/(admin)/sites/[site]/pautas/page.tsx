@@ -1,6 +1,7 @@
 import { TbPlus } from 'react-icons/tb';
 
 import { BriefSuggestions } from '@/components/briefs/BriefSuggestions';
+import { ProduceNewBrief } from '@/components/briefs/ProduceNewBrief';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
 import AdaptiveCard from '@/components/shared/AdaptiveCard';
 import { noRead } from '@/components/shared/ForbiddenScreen';
@@ -10,11 +11,18 @@ import Alert from '@/components/ui/Alert';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
 import { listBriefQueue, type ProgressReader } from '@/domain/briefs/brief-state.ts';
 import { isWaiting } from '@/domain/briefs/briefs.ts';
+import { getPace } from '@/domain/briefs/pace.ts';
+import { countReviewQueues } from '@/domain/content/contents.ts';
 import { getProductionProgress } from '@/domain/generator/client.ts';
 import { getEnv } from '@/env.ts';
 
 import { readAuthors, sitePageContext } from '../editorial-page.tsx';
-import { deleteBriefAction, produceBriefAction, reorderBriefsAction } from './actions.ts';
+import {
+  deleteBriefAction,
+  produceBriefAction,
+  produceNewBriefAction,
+  reorderBriefsAction,
+} from './actions.ts';
 import { approveBriefSuggestionsAction, suggestBriefsAction } from './suggestion-actions.ts';
 
 export const dynamic = 'force-dynamic';
@@ -32,8 +40,10 @@ function progressReader(): ProgressReader | null {
  * Fila de pautas do site (workspace#169, R1, R2 e R4), no padrão de lista: a trilha acima do
  * cartão, o título com "Sugerir pautas" e "Nova pauta" e a fila na ordem definida pela pessoa,
  * com a situação de cada pauta (o andamento das que estão em produção vem do motor; sem ele, o
- * aviso). Ver exige site.read; sugerir, cadastrar, editar, excluir e arrastar, content.write (as
- * ações só aparecem com ela, e a ação e o domínio conferem de novo). A fila não vai para o site:
+ * aviso). "Produzir tema novo" no cabeçalho e "Produzir agora" em cada pauta que aguarda
+ * disparam fora da rodada diária (workspace#170, R4); com a fila de revisão no teto do ritmo, a
+ * confirmação avisa. Ver exige site.read; sugerir, cadastrar, editar, excluir, arrastar e
+ * produzir, content.write (as ações só aparecem com ela, e a ação e o domínio conferem de novo). A fila não vai para o site:
  * nada aqui gera mudança pendente.
  */
 export default async function BriefsPage({ params }: { params: Promise<{ site: string }> }) {
@@ -41,11 +51,16 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
   const context = await sitePageContext(siteId);
   if (!context.ok) return context.render;
   const { actor, db, site, canWrite } = context.value;
-  const [briefs, authors] = await Promise.all([
+  const [briefs, authors, pace, reviewQueues] = await Promise.all([
     listBriefQueue(db, actor, site.id, progressReader()),
     readAuthors(site.id),
+    getPace(db, actor, site.id),
+    countReviewQueues(db, actor),
   ]);
-  if (!briefs.ok || !authors?.ok) return noRead;
+  if (!briefs.ok || !authors?.ok || !pace.ok || !reviewQueues.ok) return noRead;
+  // O avulso não respeita o teto: a tela só avisa quando a fila de revisão já chegou nele.
+  const atCeiling = (reviewQueues.value[site.id] ?? 0) >= pace.value.reviewQueueLimit;
+  const authorOptions = authors.value.map((author) => ({ id: author.id, label: author.name }));
 
   const authorName = new Map(authors.value.map((author) => [author.id, author.name]));
   const { briefs: queue, progressUnavailable } = briefs.value;
@@ -71,11 +86,17 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
     <div className="flex flex-wrap items-center gap-2">
       <BriefSuggestions
         siteId={site.id}
-        authors={authors.value.map((author) => ({ id: author.id, label: author.name }))}
+        authors={authorOptions}
         actions={{
           suggest: suggestBriefsAction.bind(null, site.id),
           approve: approveBriefSuggestionsAction.bind(null, site.id),
         }}
+      />
+      <ProduceNewBrief
+        siteId={site.id}
+        authors={authorOptions}
+        atCeiling={atCeiling}
+        action={produceNewBriefAction.bind(null, site.id)}
       />
       {create}
     </div>
@@ -100,6 +121,7 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
             reorder={reorderBriefsAction.bind(null, site.id)}
             remove={deleteBriefAction.bind(null, site.id)}
             produce={produceBriefAction.bind(null, site.id)}
+            atCeiling={atCeiling}
             emptyAction={create}
             labelledBy="briefs-title"
           />

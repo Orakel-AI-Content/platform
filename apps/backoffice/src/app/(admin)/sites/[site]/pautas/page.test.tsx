@@ -5,6 +5,7 @@ import { BriefAttachments } from '@/components/briefs/BriefAttachments';
 import { BriefForm } from '@/components/briefs/BriefForm';
 import { BriefSuggestions } from '@/components/briefs/BriefSuggestions';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
+import { ProduceNewBrief } from '@/components/briefs/ProduceNewBrief';
 import { ListHeader } from '@/components/shared/PageHeader';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
 import Alert from '@/components/ui/Alert';
@@ -12,6 +13,8 @@ import Alert from '@/components/ui/Alert';
 // Tela Pautas (workspace#169): a fila do site da URL, com o nome do autor; "Nova pauta" e as
 // ações só com content.write. A página da pauta abre em qualquer situação: na que aguarda, com
 // content.write, a edição e os anexos com ações; nas demais, ou só com site.read, a leitura.
+// Disparo avulso (workspace#170, R4): "Produzir tema novo" no cabeçalho e "Produzir agora" na
+// fila, com o aviso do teto quando a fila de revisão chegou ao teto do ritmo.
 
 const state = vi.hoisted(() => ({
   canWrite: true,
@@ -21,6 +24,8 @@ const state = vi.hoisted(() => ({
   queue: vi.fn(),
   env: {},
   progress: vi.fn(),
+  reviewQueues: {},
+  reviewQueueLimit: 5,
   notFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -53,6 +58,8 @@ vi.mock('./actions.ts', () => ({
   updateBriefAction: vi.fn(),
   deleteBriefAction: vi.fn(),
   reorderBriefsAction: vi.fn(),
+  produceBriefAction: vi.fn(),
+  produceNewBriefAction: vi.fn(),
   addBriefAttachmentAction: vi.fn(),
   removeBriefAttachmentAction: vi.fn(),
 }));
@@ -67,6 +74,16 @@ vi.mock('@/domain/briefs/briefs.ts', () => ({
     brief.productionId === null && brief.discardedAt === null,
 }));
 
+vi.mock('@/domain/briefs/pace.ts', () => ({
+  getPace: () =>
+    Promise.resolve({
+      ok: true,
+      value: { dailyCount: 1, reviewQueueLimit: state.reviewQueueLimit, paused: true },
+    }),
+}));
+vi.mock('@/domain/content/contents.ts', () => ({
+  countReviewQueues: () => Promise.resolve({ ok: true, value: state.reviewQueues }),
+}));
 vi.mock('@/domain/briefs/brief-state.ts', () => ({ listBriefQueue: state.queue }));
 vi.mock('@/domain/generator/client.ts', () => ({ getProductionProgress: state.progress }));
 vi.mock('@/env.ts', () => ({ getEnv: () => state.env }));
@@ -120,6 +137,8 @@ beforeEach(() => {
   state.attachments.mockReset();
   state.attachments.mockResolvedValue({ ok: true, value: ATTACHMENTS });
   state.env = {};
+  state.reviewQueues = {};
+  state.reviewQueueLimit = 5;
   state.progress.mockReset();
   state.queue.mockReset();
   state.queue.mockImplementation(() =>
@@ -224,12 +243,43 @@ describe('lista de pautas', () => {
     ]);
   });
 
+  it('com content.write, "Produzir tema novo" no cabeçalho, com o site e os autores', async () => {
+    const tree = await render();
+    const produce = find(find(tree, ListHeader)?.props.action as ReactNode, ProduceNewBrief);
+
+    expect(produce?.props.siteId).toBe('exemplo-a');
+    expect(produce?.props.authors).toEqual([
+      { id: 3, label: 'Ana Souza' },
+      { id: 5, label: 'Bruno Lima' },
+    ]);
+    expect(produce?.props.atCeiling).toBe(false);
+    expect(find(tree, BriefsTable)?.props.atCeiling).toBe(false);
+  });
+
+  it('com a fila de revisão do site no teto, os dois disparos avisam, mesmo com a geração pausada', async () => {
+    state.reviewQueues = { 'exemplo-a': 5, 'exemplo-b': 0 };
+    const tree = await render();
+
+    expect(
+      find(find(tree, ListHeader)?.props.action as ReactNode, ProduceNewBrief)?.props.atCeiling,
+    ).toBe(true);
+    expect(find(tree, BriefsTable)?.props.atCeiling).toBe(true);
+  });
+
+  it('abaixo do teto, sem aviso (a fila de outro site não conta)', async () => {
+    state.reviewQueues = { 'exemplo-a': 4, 'exemplo-b': 9 };
+    const tree = await render();
+
+    expect(find(tree, BriefsTable)?.props.atCeiling).toBe(false);
+  });
+
   it('só com site.read, a fila sem "Nova pauta" e sem ações', async () => {
     state.canWrite = false;
     const tree = await render();
 
     expect(find(tree, ListHeader)?.props.action).toBeUndefined();
     expect(find(tree, BriefSuggestions)).toBeUndefined();
+    expect(find(tree, ProduceNewBrief)).toBeUndefined();
     expect(find(tree, BriefsTable)?.props.canWrite).toBe(false);
     expect(find(tree, BriefsTable)?.props.emptyAction).toBeUndefined();
   });
