@@ -21,12 +21,12 @@ flowchart LR
 
 ## Processos (uma imagem)
 
-| Processo             | Comando                                           | Faz                                                                                                                         |
-| -------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `backoffice-web`     | `node .next/standalone/apps/backoffice/server.js` | UI e route handlers (API de exportação, saúde)                                                                              |
-| `backoffice-worker`  | `node src/bin/worker.ts`                          | Jobs gerais (imagens, publicação agendada, geração de artigos pela rota interna do gerador, ADR 0019) e agregador pelo cron |
-| `build-runner`       | `node src/bin/build-runner.ts`                    | Tasks `build` e `rollback` (fila `build:<site>`), concorrência 2 (ADR 0008)                                                 |
-| `backoffice-migrate` | `node src/bin/migrate.ts`                         | Migrações do Drizzle e do Graphile Worker; sai ao terminar                                                                  |
+| Processo             | Comando                                           | Faz                                                                                                                                                      |
+| -------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backoffice-web`     | `node .next/standalone/apps/backoffice/server.js` | UI e route handlers (API de exportação, saúde)                                                                                                           |
+| `backoffice-worker`  | `node src/bin/worker.ts`                          | Jobs gerais (imagens, publicação agendada, geração de artigos pela rota interna do gerador, ADR 0019) e, pelo cron, agregador e rodada diária da geração |
+| `build-runner`       | `node src/bin/build-runner.ts`                    | Tasks `build` e `rollback` (fila `build:<site>`), concorrência 2 (ADR 0008)                                                                              |
+| `backoffice-migrate` | `node src/bin/migrate.ts`                         | Migrações do Drizzle e do Graphile Worker; sai ao terminar                                                                                               |
 
 ## Fluxo gerado: Sites → exportação
 
@@ -54,6 +54,16 @@ flowchart LR
 ```
 
 Transitória → o Graphile Worker repete (até 5); permanente → site pausado com o motivo.
+
+## Rodada diária da geração (workspace#170)
+
+A task `daily-generation` roda pelo cron do `backoffice-worker` no horário de
+`GENERATION_ROUND_CRON` (padrão 6h de São Paulo) e delega a `runDailyRound`
+(`src/domain/briefs/daily-round.ts`). Para cada site, com o ritmo lido na hora: geração
+pausada, fila de revisão no teto ou fila de pautas vazia não disparam; senão as primeiras
+pautas que aguardam vão ao motor por `dispatchBrief`, até a quantidade diária. O desfecho fica
+em `generation_rounds`, uma linha por site e dia de São Paulo, reivindicada antes do disparo:
+a segunda rodada do mesmo dia pula o site. A falha de um site não para os outros.
 
 ## Regras
 
