@@ -81,6 +81,17 @@ const EnvObjectSchema = z.object({
    * `generator` (ADR 0034). O compose a monta a partir de POSTGRES_USER e POSTGRES_PASSWORD.
    */
   DATABASE_URL: blankAsUndefined(z.url()),
+  /**
+   * Armazenamento de mídia (S3: SeaweedFS no local, R2 em produção), onde o motor só grava envios
+   * novos em `media-originals/uploads/` (ADR 0036). Mesmo endpoint do Backoffice, credencial
+   * própria: no R2, um token Object Read & Write restrito ao bucket `media-originals` (o R2 não
+   * restringe por prefixo; quem restringe é o src/storage/uploads.ts). O compose de produção
+   * monta a chave e o segredo a partir de GENERATOR_S3_ACCESS_KEY_ID e
+   * GENERATOR_S3_SECRET_ACCESS_KEY. Nenhum dos dois vai para log, erro, resposta nem banco.
+   */
+  S3_ENDPOINT: blankAsUndefined(z.url('Use a URL do armazenamento S3')),
+  S3_ACCESS_KEY_ID: blankAsUndefined(z.string({ error: 'Defina a chave de acesso do S3' })),
+  S3_SECRET_ACCESS_KEY: blankAsUndefined(z.string({ error: 'Defina o segredo do S3' })),
   /** Modelo padrão do motor; `fixture` responde sem chamar o provedor. */
   LLM_MODEL: blankAsUndefined(llmModel.default(DEFAULT_LLM_MODEL)),
   /** Modelo por receita (workspace#184); a receita que ele não cita usa o LLM_MODEL. */

@@ -15,6 +15,9 @@ const generator = {
   DATABASE_URL: 'postgres://orakel:senha-do-banco@postgres:5432/orakel',
   LLM_MODEL: 'anthropic:claude-haiku-5-5',
   LLM_API_KEY: 'sk-ant-chave-do-motor-de-teste',
+  S3_ENDPOINT: 'https://conta.r2.cloudflarestorage.com',
+  S3_ACCESS_KEY_ID: 'chave-de-acesso-do-motor',
+  S3_SECRET_ACCESS_KEY: 'segredo-do-armazenamento-do-motor',
 };
 
 describe('checkEnv: ambiente do motor com o schema do boot', () => {
@@ -62,6 +65,28 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
       }
     },
   );
+
+  it('sem as variáveis do armazenamento, nomeia as três, sem o valor das outras', () => {
+    for (const value of [undefined, '']) {
+      const result = checkEnv('generator', {
+        ...generator,
+        S3_ENDPOINT: value,
+        S3_ACCESS_KEY_ID: value,
+        S3_SECRET_ACCESS_KEY: value,
+      });
+      expect(result).toEqual({
+        kind: 'invalid',
+        lines: [
+          expect.stringMatching(/^- S3_ENDPOINT: /),
+          expect.stringMatching(/^- S3_ACCESS_KEY_ID: /),
+          expect.stringMatching(/^- S3_SECRET_ACCESS_KEY: /),
+        ],
+      });
+    }
+    const onlySecret = linesOf({ ...generator, S3_SECRET_ACCESS_KEY: '' });
+    expect(onlySecret).toMatch(/^- S3_SECRET_ACCESS_KEY: /);
+    expect(onlySecret).not.toContain(generator.S3_ACCESS_KEY_ID);
+  });
 
   // O vazio é o que o compose repassa para uma variável não definida.
   it.each(['generator', 'generator-migrate'])(
