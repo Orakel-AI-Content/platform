@@ -20,7 +20,14 @@ const authors = content.authorIds.flatMap(
 
 <article class="article" data-pagefind-body>
   {cover && (
-    <Image class="cover" media={cover} config={ctx.site.config} alt="" sizes="100vw" priority />
+    <Image
+      class="cover"
+      media={cover}
+      config={ctx.site.config}
+      alt={content.coverAlt ?? ''}
+      sizes="100vw"
+      priority
+    />
   )}
   <div class="layout">
     <div class="main prose">
