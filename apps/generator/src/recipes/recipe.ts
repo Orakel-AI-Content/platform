@@ -15,7 +15,10 @@ export type Recipe<Output = unknown> = {
   readonly version: number;
   /** Seções do perfil sem as quais a receita não roda, na ordem em que vão ao modelo. */
   readonly requiredSections: readonly ProfileSectionId[];
-  /** Schema da saída, o mesmo que o Backoffice usa (fica no pacote de contrato). */
+  /**
+   * Schema da saída, o mesmo que o Backoffice usa (fica no pacote de contrato). A exceção é a
+   * receita de escrita do artigo, cujo schema deriva do modelo de conteúdo e fica no motor.
+   */
   readonly outputSchema: z.ZodType<Output>;
   /** Instruções de base: o que escrever e como, sem o perfil nem a instrução extra. */
   readonly instructions: string;
