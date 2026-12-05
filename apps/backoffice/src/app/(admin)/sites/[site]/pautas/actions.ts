@@ -9,6 +9,11 @@ import type { EntityFormResult } from '@/components/editorial/EntityForms';
 import type { ActionResult } from '@/components/shared/actionResult.ts';
 import { getDb, type Executor } from '@/db/client.ts';
 import {
+  addBriefAttachment,
+  removeBriefAttachment,
+  type BriefAttachmentInput,
+} from '@/domain/briefs/attachments.ts';
+import {
   createBrief,
   deleteBrief,
   reorderBriefs,
@@ -24,6 +29,8 @@ import {
 const NO_SESSION = 'Sessão inválida; entre de novo.';
 
 const queuePath = (siteId: string) => `/sites/${siteId}/pautas`;
+
+const briefPath = (siteId: string, briefId: number) => `${queuePath(siteId)}/${briefId}`;
 
 function refused(message: string, issues: readonly Issue[]): EntityFormResult {
   return {
@@ -104,4 +111,41 @@ export async function reorderBriefsAction(
   }
   revalidatePath(queuePath(siteId));
   return { ok: true, message: 'Ordem da fila salva.' };
+}
+
+function attachmentInput(value: unknown): BriefAttachmentInput {
+  const record = (value ?? {}) as Partial<Record<keyof BriefAttachmentInput, unknown>>;
+  return { kind: record.kind, value: record.value, fileName: record.fileName };
+}
+
+/** Acrescenta à pauta que aguarda uma anotação, um link ou um texto de referência (de arquivo ou não). */
+export async function addBriefAttachmentAction(
+  siteId: string,
+  briefId: number,
+  value: unknown,
+): Promise<EntityFormResult> {
+  const result = await inTransaction((tx, actor) =>
+    addBriefAttachment(tx, actor, siteId, briefId, attachmentInput(value)),
+  );
+  if (result === null) return { ok: false, message: NO_SESSION, issues: [] };
+  if (!result.ok) return refused('Não foi possível acrescentar o anexo.', result.issues);
+  revalidatePath(briefPath(siteId, briefId));
+  return { ok: true, message: 'Anexo acrescentado.' };
+}
+
+/** Remove um anexo da pauta que aguarda. */
+export async function removeBriefAttachmentAction(
+  siteId: string,
+  briefId: number,
+  attachmentId: number,
+): Promise<ActionResult> {
+  const result = await inTransaction((tx, actor) =>
+    removeBriefAttachment(tx, actor, siteId, briefId, attachmentId),
+  );
+  if (result === null) return { ok: false, message: NO_SESSION };
+  if (!result.ok) {
+    return { ok: false, message: firstIssue('Não foi possível remover o anexo.', result.issues) };
+  }
+  revalidatePath(briefPath(siteId, briefId));
+  return { ok: true, message: 'Anexo removido.' };
 }

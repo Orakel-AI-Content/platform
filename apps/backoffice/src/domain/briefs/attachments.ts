@@ -5,13 +5,19 @@ import { and, asc, count, eq } from 'drizzle-orm';
 import type { Executor } from '../../db/client.ts';
 import { BRIEF_ATTACHMENT_KINDS, briefAttachments, briefs } from '../../db/schema/index.ts';
 import { requireRole, type Actor } from '../access/rbac.ts';
+import {
+  ATTACHMENT_FILE_EXTENSIONS,
+  ATTACHMENT_FILE_NAME_MAX_LENGTH,
+  hasAttachmentFileExtension,
+} from './attachment-files.ts';
 import { lockSite, waitingBrief } from './briefs.ts';
 
 // Anexos da pauta (workspace#169, R2): anotação, link ou texto de referência, sempre texto,
 // que depois pautam a pesquisa do artigo. Os tetos são os do contrato com o motor, para o
 // pedido de produção nunca estourar. Listar exige `site.read` e vale para a pauta em qualquer
 // situação; acrescentar e remover exigem `content.write` e a pauta aguardando. Não vão para o
-// site: gravar não registra mudança pendente.
+// site: gravar não registra mudança pendente. O texto de referência lido de um arquivo `.txt` ou
+// `.md` guarda o nome do arquivo (`attachment-files.ts`); o arquivo em si não é guardado.
 
 export type BriefAttachmentKind = (typeof BRIEF_ATTACHMENT_KINDS)[number];
 
@@ -19,16 +25,19 @@ export type BriefAttachment = {
   id: number;
   kind: BriefAttachmentKind;
   value: string;
+  /** Nome do arquivo de onde veio o texto de referência, quando enviado como arquivo. */
+  fileName: string | null;
   createdBy: string;
   createdAt: Date;
 };
 
-export type BriefAttachmentInput = { kind: unknown; value: unknown };
+export type BriefAttachmentInput = { kind: unknown; value: unknown; fileName?: unknown };
 
 const COLUMNS = {
   id: briefAttachments.id,
   kind: briefAttachments.kind,
   value: briefAttachments.value,
+  fileName: briefAttachments.fileName,
   createdBy: briefAttachments.createdBy,
   createdAt: briefAttachments.createdAt,
 };
@@ -136,7 +145,7 @@ export async function removeBriefAttachment(
 
 function parseInput(
   input: BriefAttachmentInput,
-): Result<{ kind: BriefAttachmentKind; value: string }> {
+): Result<{ kind: BriefAttachmentKind; value: string; fileName: string | null }> {
   const issues: Issue[] = [];
   const kind = BRIEF_ATTACHMENT_KINDS.find((candidate) => candidate === input.kind);
   if (kind === undefined) {
@@ -166,8 +175,42 @@ function parseInput(
       path: ['value'],
     });
   }
+  const fileName = parseFileName(input.fileName, kind, issues);
   if (issues.length > 0 || kind === undefined) return { ok: false, issues };
-  return { ok: true, value: { kind, value } };
+  return { ok: true, value: { kind, value, fileName } };
+}
+
+/** Nome do arquivo, só para texto de referência e só `.txt`/`.md`; ausente vira `null`. */
+function parseFileName(
+  input: unknown,
+  kind: BriefAttachmentKind | undefined,
+  issues: Issue[],
+): string | null {
+  if (input === undefined || input === null) return null;
+  const name = typeof input === 'string' ? input.trim() : '';
+  const reject = (code: string, message: string) => {
+    issues.push({ code, message, path: ['fileName'] });
+    return null;
+  };
+  if (kind !== undefined && kind !== 'reference') {
+    return reject(
+      'brief.attachment_file_kind_invalid',
+      'Só o texto de referência vem de um arquivo',
+    );
+  }
+  if (name.length > ATTACHMENT_FILE_NAME_MAX_LENGTH) {
+    return reject(
+      'brief.attachment_file_name_too_long',
+      `O nome do arquivo passa de ${ATTACHMENT_FILE_NAME_MAX_LENGTH} caracteres`,
+    );
+  }
+  if (!hasAttachmentFileExtension(name)) {
+    return reject(
+      'brief.attachment_file_type_invalid',
+      `Envie um arquivo ${ATTACHMENT_FILE_EXTENSIONS.join(' ou ')}`,
+    );
+  }
+  return name;
 }
 
 function isHttpUrl(value: string): boolean {

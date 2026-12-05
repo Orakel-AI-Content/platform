@@ -854,15 +854,16 @@ domínio e não mudam com os rótulos.
   nem ordenação por coluna: para isso, `DataTable`.
   Usada na tela Pautas (`sites/[site]/pautas/page.tsx`, workspace#169) pela `BriefsTable`
   (`src/components/briefs/`): no padrão de Lista (trilha, `ListHeader` com "Nova pauta",
-  `EmptyState` "Nenhuma pauta na fila."), sem toolbar nem paginação, com tema, autor e situação
-  (`BriefSituation`: a `StateTag` e, abaixo em `text-xs`, o motivo da parada ou o link "Ver
-  artigo" para `revisao/<id>`, no molde da coluna "Estado" do custo da geração) e, com `content.write`, editar (`IconButton` como link para `pautas/<id>`, o
-  formulário de tela `BriefForm`, também em `pautas/nova`) e excluir (`IconButton` que abre o
-  `ConfirmDialog type="danger"`). A nova ordem aparece ao soltar e vai ao domínio com a fila
-  inteira das que aguardam, com a alça desligada (`readOnly`) enquanto grava; recusada, a lista
-  volta à ordem anterior e o motivo vai para o `ActionAlert` acima dela. Com o motor fora do ar,
-  o `Alert type="warning"` "Andamento indisponível" fica entre o cabeçalho e a fila, como o
-  "Custo indisponível" da tela de custo.
+  `EmptyState` "Nenhuma pauta na fila."), sem toolbar nem paginação, com tema (link de linha,
+  `ROW_LINK_CLASS`, para a página da pauta, `pautas/<id>`, em qualquer situação), autor e
+  situação (`BriefSituation`: a `StateTag` e, abaixo em `text-xs`, o motivo da parada ou o link
+  "Ver artigo" para `revisao/<id>`, no molde da coluna "Estado" do custo da geração) e, com
+  `content.write`, editar (`IconButton` como link para `pautas/<id>`) e excluir (`IconButton`
+  que abre o `ConfirmDialog type="danger"`). A nova ordem aparece ao soltar e vai ao domínio com
+  a fila inteira das que aguardam, com a alça desligada (`readOnly`) enquanto grava; recusada, a
+  lista volta à ordem anterior e o motivo vai para o `ActionAlert` acima dela. Com o motor fora
+  do ar, o `Alert type="warning"` "Andamento indisponível" fica entre o cabeçalho e a fila, como
+  o "Custo indisponível" da tela de custo.
   Com `content.write`, o
   cabeçalho também traz "Sugerir pautas" (`BriefSuggestions`), que abre o `GenerationDrawer`
   com a quantidade (`Radio.Group` com 5, 10 ou 20; padrão 10) e a orientação opcional antes de
@@ -871,6 +872,22 @@ domínio e não mudam com os rótulos.
   quando o site tem um autor só; sem autores, o aviso com o link para Autores). "Adicionar à
   fila" fica desligado sem marcada ou sem autor; grava as marcadas no fim da fila, com o toast
   de sucesso, ou mantém o painel aberto com o motivo da recusa.
+- **Página da pauta e anexos:** `sites/[site]/pautas/[id]/page.tsx` (workspace#169, R2), aberta
+  com `site.read`, na coluna `form-width`. Na pauta que aguarda, com `content.write`: o título
+  "Editar “<tema>”", a `BriefAttachments` (`src/components/briefs/`) e, por último, o formulário
+  de tela `BriefForm` (também em `pautas/nova`), cuja barra fixa fica no rodapé. Na pauta em
+  produção ou descartada, ou só com `site.read`: o tema como título, um `Card` com `InfoList`
+  (tema e autor) e os anexos sem ações. A `BriefAttachments` é um `Card` "Anexos" (`h2`, contagem
+  "N de 10") com a lista de anexos: `Tag` do tipo (Anotação, Link, Texto de referência), o nome
+  do arquivo quando veio de um, e o conteúdo (link sublinhado que abre em outra aba; texto com
+  quebras preservadas), e "Remover <anexo>" (`IconButton` com `ConfirmDialog type="danger"`; o
+  foco volta à lista). Abaixo, o `SchemaForm` em cartão "Acrescentar anotação, link ou texto"
+  (tipo no `Select`, conteúdo no `Input textArea`) e o cartão "Enviar arquivo" com o `Upload`
+  arrastável (`.txt` ou `.md`): o arquivo é lido no navegador e vai como texto de referência com
+  o nome dele. Extensão, arquivo vazio e teto de caracteres são recusados antes do envio, com o
+  motivo no `ActionAlert` do cartão; a recusa do domínio vai para o mesmo lugar (ou para o campo,
+  no formulário). No máximo de anexos, os dois cartões dão lugar a um `Alert type="info"` com o
+  motivo. Sem anexos, o `EmptyState` "Nenhum anexo nesta pauta."
 - **Geração assistida:** `GenerationDrawer` (`src/components/generation/GenerationDrawer.tsx`),
   o painel comum de toda tela que gera texto com a IA (workspace#184): o `Drawer` do Ecme à
   direita, sem design de referência próprio. A tela abre o painel por um botão seu (o foco volta

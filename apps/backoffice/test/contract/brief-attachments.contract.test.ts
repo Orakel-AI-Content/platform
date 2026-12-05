@@ -107,6 +107,33 @@ describe('anexos da pauta', () => {
     });
   });
 
+  it('guarda o nome do arquivo do texto de referência e recusa arquivo de outra extensão', async () => {
+    const briefId = await createBriefOk('Adubação');
+    await addOk(briefId, { kind: 'reference', value: '# Notas\n\nTexto.', fileName: ' notas.MD ' });
+    await addOk(briefId, { kind: 'reference', value: 'Colado.' });
+    expect(
+      await add(briefId, { kind: 'reference', value: 'PDF', fileName: 'a.pdf' }),
+    ).toMatchObject({ ok: false, issues: [{ code: 'brief.attachment_file_type_invalid' }] });
+    const listed = await listBriefAttachments(db, editor, 'exemplo-a', briefId);
+    expect(listed).toMatchObject({
+      ok: true,
+      value: [
+        { kind: 'reference', value: '# Notas\n\nTexto.', fileName: 'notas.MD' },
+        { kind: 'reference', value: 'Colado.', fileName: null },
+      ],
+    });
+    // A restrição do banco segura nome de arquivo em anexo que não é texto de referência.
+    await expect(
+      db.insert(briefAttachments).values({
+        briefId,
+        kind: 'note',
+        value: 'x',
+        fileName: 'x.md',
+        createdBy: 'editor@exemplo.com',
+      }),
+    ).rejects.toThrow();
+  });
+
   it('recusa link que não é URL http(s)', async () => {
     const briefId = await createBriefOk('Rega');
     for (const value of ['exemplo.com/rega', 'ftp://exemplo.com/rega', 'javascript:alert(1)']) {

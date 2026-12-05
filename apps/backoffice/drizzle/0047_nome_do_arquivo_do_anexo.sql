@@ -1,0 +1,2 @@
+ALTER TABLE "brief_attachments" ADD COLUMN "file_name" text;--> statement-breakpoint
+ALTER TABLE "brief_attachments" ADD CONSTRAINT "brief_attachments_file_name_check" CHECK ("brief_attachments"."file_name" is null or "brief_attachments"."kind" = 'reference');
