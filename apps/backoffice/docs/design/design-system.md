@@ -459,6 +459,11 @@ usa o gerador, #47).
     `2xl`) à direita. Abaixo de `xl`, empilha com os dados primeiro. Os dados vêm primeiro no
     DOM e o `flex-row-reverse` os põe à direita: a ordem de leitura e de Tab é a mesma em
     todas as larguras.
+  - **Capa e texto alternativo** (#1193): em "Dados do conteúdo", o campo "Texto alternativo
+    da capa" vem logo depois da capa (`mediaField` com "Remover"). É texto simples desenhado
+    pelo `SchemaFields`, como o "Texto alternativo" do bloco de imagem, sempre visível e
+    opcional. Sem capa, o envio descarta o texto (`ContentEditorSchema`): remover a capa e
+    salvar grava a versão sem ele.
   - **SEO recolhível:** cartão próprio, fechado ao abrir a tela. Abre e fecha pelo
     `IconButton` "Campos de SEO" (`aria-expanded`, `aria-controls`) ao lado do título. Abre
     sozinho quando a validação ou o servidor recusa um campo dele, antes de o foco ir ao
