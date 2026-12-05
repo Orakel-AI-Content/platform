@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { closeRound, planRound, roundDay } from './daily-round.ts';
+import type { Executor } from '../../db/client.ts';
+import { closeRound, getLastRound, planRound, roundDay } from './daily-round.ts';
 import { DEFAULT_PACE } from './pace.ts';
 
 const pace = { dailyCount: 3, reviewQueueLimit: 5, paused: false };
@@ -50,5 +51,21 @@ describe('dia da rodada', () => {
   it('é o dia de São Paulo, não o de UTC', () => {
     expect(roundDay(new Date('2026-12-06T02:00:00Z'))).toBe('2026-12-05');
     expect(roundDay(new Date('2026-12-06T09:00:00Z'))).toBe('2026-12-06');
+  });
+});
+
+describe('última rodada do site', () => {
+  it('recusa ler sem site.read, antes de consultar o banco', async () => {
+    const untouchable = new Proxy({} as Executor, {
+      get() {
+        throw new Error('o domínio não deveria consultar o banco');
+      },
+    });
+    await expect(
+      getLastRound(untouchable, { email: 'ninguem@exemplo.com', roles: [] }, 'exemplo-a'),
+    ).resolves.toEqual({
+      ok: false,
+      issues: [{ code: 'forbidden', message: 'Sem permissão para site.read', path: [] }],
+    });
   });
 });

@@ -5,6 +5,7 @@ import { BriefAttachments } from '@/components/briefs/BriefAttachments';
 import { BriefForm } from '@/components/briefs/BriefForm';
 import { BriefSuggestions } from '@/components/briefs/BriefSuggestions';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
+import { DailyGenerationCard } from '@/components/briefs/DailyGenerationCard';
 import { ProduceNewBrief } from '@/components/briefs/ProduceNewBrief';
 import { ListHeader } from '@/components/shared/PageHeader';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
@@ -14,7 +15,8 @@ import Alert from '@/components/ui/Alert';
 // ações só com content.write. A página da pauta abre em qualquer situação: na que aguarda, com
 // content.write, a edição e os anexos com ações; nas demais, ou só com site.read, a leitura.
 // Disparo avulso (workspace#170, R4): "Produzir tema novo" no cabeçalho e "Produzir agora" na
-// fila, com o aviso do teto quando a fila de revisão chegou ao teto do ritmo.
+// fila, com o aviso do teto quando a fila de revisão chegou ao teto do ritmo. Cartão "Geração
+// diária" (workspace#170, R1 e R3): ritmo e última rodada do site, com as ações só com content.write.
 
 const state = vi.hoisted(() => ({
   canWrite: true,
@@ -26,6 +28,7 @@ const state = vi.hoisted(() => ({
   progress: vi.fn(),
   reviewQueues: {},
   reviewQueueLimit: 5,
+  lastRound: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -64,6 +67,11 @@ vi.mock('./actions.ts', () => ({
   removeBriefAttachmentAction: vi.fn(),
 }));
 vi.mock('@/domain/briefs/attachments.ts', () => ({ listBriefAttachments: state.attachments }));
+vi.mock('./pace-actions.ts', () => ({
+  savePaceAction: vi.fn(),
+  setGenerationPausedAction: vi.fn(),
+}));
+vi.mock('@/domain/briefs/daily-round.ts', () => ({ getLastRound: state.lastRound }));
 vi.mock('./suggestion-actions.ts', () => ({
   suggestBriefsAction: vi.fn(),
   approveBriefSuggestionsAction: vi.fn(),
@@ -140,6 +148,11 @@ beforeEach(() => {
   state.reviewQueues = {};
   state.reviewQueueLimit = 5;
   state.progress.mockReset();
+  state.lastRound.mockReset();
+  state.lastRound.mockResolvedValue({
+    ok: true,
+    value: { day: '2026-12-05', result: 'teto', dispatchedCount: 0 },
+  });
   state.queue.mockReset();
   state.queue.mockImplementation(() =>
     Promise.resolve({
@@ -271,6 +284,28 @@ describe('lista de pautas', () => {
     const tree = await render();
 
     expect(find(tree, BriefsTable)?.props.atCeiling).toBe(false);
+  });
+
+  it('o cartão "Geração diária" recebe o ritmo e a última rodada do site, com as ações', async () => {
+    const card = find(await render('exemplo-b'), DailyGenerationCard);
+
+    expect(state.lastRound).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'exemplo-b');
+    expect(card?.props).toMatchObject({
+      pace: { dailyCount: 1, reviewQueueLimit: 5, paused: true },
+      lastRound: { day: '2026-12-05', result: 'teto', dispatchedCount: 0 },
+      canWrite: true,
+    });
+    const actions = card?.props.actions as Record<string, unknown> | undefined;
+    expect(typeof actions?.save).toBe('function');
+    expect(typeof actions?.setPaused).toBe('function');
+  });
+
+  it('só com site.read, o cartão "Geração diária" sem ações', async () => {
+    state.canWrite = false;
+    const card = find(await render(), DailyGenerationCard);
+
+    expect(card?.props.canWrite).toBe(false);
+    expect(card?.props.actions).toBeUndefined();
   });
 
   it('só com site.read, a fila sem "Nova pauta" e sem ações', async () => {

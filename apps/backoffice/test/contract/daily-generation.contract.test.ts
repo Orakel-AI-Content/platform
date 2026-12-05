@@ -8,7 +8,7 @@ import { readFixture } from '../../src/bin/seed.ts';
 import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import { createBrief } from '../../src/domain/briefs/briefs.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
-import { runDailyRound } from '../../src/domain/briefs/daily-round.ts';
+import { getLastRound, runDailyRound } from '../../src/domain/briefs/daily-round.ts';
 import type { ArticleProducer } from '../../src/domain/briefs/dispatch.ts';
 import { savePace, setPaused } from '../../src/domain/briefs/pace.ts';
 import { resetDatabase, setupDatabase } from './helpers.ts';
@@ -252,5 +252,26 @@ describe('rodada diária da geração', () => {
       .where(inArray(briefs.id, [first]));
     await run();
     expect(await dispatched(A)).toEqual([second]);
+  });
+});
+
+describe('última rodada do site', () => {
+  it('sem rodada, não há última', async () => {
+    await expect(getLastRound(db, editor, A)).resolves.toEqual({ ok: true, value: null });
+  });
+
+  it('é a do dia mais recente do próprio site', async () => {
+    await newBriefs(A, ['Primeira', 'Segunda']);
+    await run(accepting(), new Date('2026-12-05T09:00:00Z'));
+    await pace(A, 3, 5);
+    await run(accepting(), NOW);
+    await expect(getLastRound(db, editor, A)).resolves.toEqual({
+      ok: true,
+      value: { day: '2026-12-06', result: 'pautas_insuficientes', dispatchedCount: 1 },
+    });
+    await expect(getLastRound(db, editor, B)).resolves.toEqual({
+      ok: true,
+      value: { day: '2026-12-06', result: 'pausada', dispatchedCount: 0 },
+    });
   });
 });

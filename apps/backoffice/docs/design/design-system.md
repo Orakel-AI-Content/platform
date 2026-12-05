@@ -885,6 +885,18 @@ domínio e não mudam com os rótulos.
   diálogo e vai para o `ActionAlert` sob o botão. Com a fila de revisão do site no teto do
   ritmo, os dois diálogos trazem o `ReviewCeilingWarning` (`Alert type="warning"`): o avulso não
   respeita o teto nem a pausa da geração, só avisa.
+  Ritmo (workspace#170, R1 e R3): entre a trilha e o cartão da fila, o cartão "Geração diária"
+  (`DailyGenerationCard`, `src/components/briefs/`, uma `section` nomeada pelo `h2`), no molde
+  dos cartões de configuração da página do site (limite diário de publicações). No `intro`: uma
+  frase do que a rodada faz, o estado ("Ativa" ou "Pausada") e a última rodada ("Última rodada,
+  em DD/MM/AAAA:" e o desfecho: "N pautas disparadas", "Nada gerado: fila de revisão no teto",
+  "faltam pautas", "geração pausada" ou "o motor não respondeu", "Rodada em andamento"); sem
+  rodada, "Nenhuma rodada aconteceu ainda.". Com `content.write`, é o `SchemaForm` em cartão
+  (`card`) com "Artigos por dia" e "Teto da fila de revisão" lado a lado (números inteiros, zero
+  ou mais; o erro fica no campo) e, no rodapé, "Pausar geração" ou "Retomar geração" (a `extra`)
+  antes de "Salvar"; o resultado vai para o resumo do formulário e a tela relê. Só com
+  `site.read`, o `AdaptiveCard` com o mesmo texto e os dois números, sem campos nem botões. Sem
+  polling: a rodada é diária.
 - **Página da pauta e anexos:** `sites/[site]/pautas/[id]/page.tsx` (workspace#169, R2), aberta
   com `site.read`, na coluna `form-width`. Na pauta que aguarda, com `content.write`: o título
   "Editar “<tema>”", a `BriefAttachments` (`src/components/briefs/`) e, por último, o formulário

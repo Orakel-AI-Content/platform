@@ -1,8 +1,9 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { Result } from '@orakel/content-model';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 
 import type { Db, Executor } from '../../db/client.ts';
 import { briefs, generationRounds, sites } from '../../db/schema/index.ts';
-import { SYSTEM_ACTOR } from '../access/rbac.ts';
+import { requireRole, SYSTEM_ACTOR, type Actor } from '../access/rbac.ts';
 import { listReviewQueue } from '../content/contents.ts';
 import { dispatchBrief, type DispatchOptions } from './dispatch.ts';
 import { getPace, type Pace } from './pace.ts';
@@ -47,6 +48,14 @@ export type DailyRoundReport = {
   errors: { siteId: string; error: unknown }[];
 };
 
+/** Rodada de um site como o cartão "Geração diária" a mostra; `em_andamento` enquanto dispara. */
+export type LastRound = {
+  /** Dia `AAAA-MM-DD` da rodada em America/Sao_Paulo. */
+  day: string;
+  result: RoundResult | 'em_andamento';
+  dispatchedCount: number;
+};
+
 export type DailyRoundOptions = DispatchOptions & { now?: Date };
 
 const localDay = new Intl.DateTimeFormat('en-CA', {
@@ -81,6 +90,27 @@ export function closeRound(
 ): 'gerou' | 'pautas_insuficientes' | 'falha_motor' {
   if (failure !== null) return 'falha_motor';
   return dispatched < target ? 'pautas_insuficientes' : 'gerou';
+}
+
+/** A rodada mais recente do site, ou `null` se nenhuma passou por ele. Exige `site.read`. */
+export async function getLastRound(
+  db: Executor,
+  actor: Actor,
+  siteId: string,
+): Promise<Result<LastRound | null>> {
+  const allowed = requireRole(actor, 'site.read');
+  if (!allowed.ok) return allowed;
+  const [row] = await db
+    .select({
+      day: generationRounds.day,
+      result: generationRounds.result,
+      dispatchedCount: generationRounds.dispatchedCount,
+    })
+    .from(generationRounds)
+    .where(eq(generationRounds.siteId, siteId))
+    .orderBy(desc(generationRounds.day))
+    .limit(1);
+  return { ok: true, value: row ?? null };
 }
 
 /** Roda a geração diária em todos os sites, em série. */
