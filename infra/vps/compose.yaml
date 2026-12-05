@@ -164,6 +164,13 @@ services:
       BACKOFFICE_URL: http://backoffice-web:3000
       GENERATOR_TOKEN: ${GENERATOR_TOKEN:?defina GENERATOR_TOKEN}
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orakel}
+      # Armazenamento de mídia (ADR 0036): o motor só grava envios em media-originals/uploads/.
+      # Mesmo endpoint do Backoffice, credencial própria (token R2 Object Read & Write restrito ao
+      # bucket media-originals; o prefixo quem restringe é o cliente do motor), para trocar ou
+      # revogar uma sem a outra.
+      S3_ENDPOINT: ${S3_ENDPOINT:?defina S3_ENDPOINT}
+      S3_ACCESS_KEY_ID: ${GENERATOR_S3_ACCESS_KEY_ID:?defina GENERATOR_S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${GENERATOR_S3_SECRET_ACCESS_KEY:?defina GENERATOR_S3_SECRET_ACCESS_KEY}
       LLM_MODEL: ${LLM_MODEL:-anthropic:claude-haiku-5-5}
       # Modelo por receita, em JSON {"<receita>":"<modelo>"}; vazio, toda receita usa o LLM_MODEL.
       LLM_RECIPE_MODELS: ${LLM_RECIPE_MODELS:-}

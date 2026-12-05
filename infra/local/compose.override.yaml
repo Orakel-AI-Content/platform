@@ -169,8 +169,14 @@ services:
       BACKOFFICE_URL: http://${BACKOFFICE_UPSTREAM:-backoffice-web:3000}
       # Aviso da produção parada: só com LOCAL_SLACK_WEBHOOK_URL no shell (ver backoffice-worker).
       SLACK_WEBHOOK_URL: ${LOCAL_SLACK_WEBHOOK_URL:-}
+      # Envios ao SeaweedFS, com a identidade generator (só Write no media-originals; ver
+      # configs.s3-identities).
+      S3_ENDPOINT: http://s3:8333
     extra_hosts:
       - 'host.docker.internal:host-gateway'
+    depends_on:
+      s3-init:
+        condition: service_completed_successfully
 
   build-runner:
     environment:
@@ -233,6 +239,13 @@ configs:
               { "accessKey": "${S3_ACCESS_KEY_ID:?defina S3_ACCESS_KEY_ID}", "secretKey": "${S3_SECRET_ACCESS_KEY:?defina S3_SECRET_ACCESS_KEY}" }
             ],
             "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+          },
+          {
+            "name": "generator",
+            "credentials": [
+              { "accessKey": "${GENERATOR_S3_ACCESS_KEY_ID:?defina GENERATOR_S3_ACCESS_KEY_ID}", "secretKey": "${GENERATOR_S3_SECRET_ACCESS_KEY:?defina GENERATOR_S3_SECRET_ACCESS_KEY}" }
+            ],
+            "actions": ["Write:media-originals"]
           }
         ]
       }
