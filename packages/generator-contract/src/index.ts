@@ -256,6 +256,35 @@ export const BriefSuggestionsRecipeOutputSchema = z.object({
 });
 export type BriefSuggestionsRecipeOutput = z.infer<typeof BriefSuggestionsRecipeOutputSchema>;
 
+/**
+ * Receita de pesquisa do artigo (workspace#171, R1 e R2; platform#1172): a partir da pauta, do
+ * perfil, dos anexos e das páginas que lê na web, um roteiro do artigo, sem prosa final: o ângulo
+ * e as seções, cada uma com os argumentos que ela cobre. As fontes não vêm daqui: são as páginas
+ * que as ferramentas consultaram, guardadas pelo motor no resultado da etapa.
+ */
+export const RESEARCH_RECIPE_ID = 'article-research';
+export const RESEARCH_TEXT_MAX_LENGTH = 1000;
+export const RESEARCH_SECTIONS_MAX_COUNT = 12;
+export const RESEARCH_POINTS_MAX_COUNT = 10;
+export const ResearchRecipeOutputSchema = z.object({
+  /** O recorte do artigo: o que ele defende ou explica, em uma ou duas frases. */
+  angle: z.string().trim().min(1).max(RESEARCH_TEXT_MAX_LENGTH),
+  sections: z
+    .array(
+      z.object({
+        heading: z.string().trim().min(1).max(RESEARCH_TEXT_MAX_LENGTH),
+        /** Argumentos e fatos que a seção cobre, um por item. */
+        points: z
+          .array(z.string().trim().min(1).max(RESEARCH_TEXT_MAX_LENGTH))
+          .min(1)
+          .max(RESEARCH_POINTS_MAX_COUNT),
+      }),
+    )
+    .min(1)
+    .max(RESEARCH_SECTIONS_MAX_COUNT),
+});
+export type ResearchRecipeOutput = z.infer<typeof ResearchRecipeOutputSchema>;
+
 /** Códigos estáveis: o Backoffice decide pelo código, nunca pelo texto da mensagem. */
 export const ERROR_CODES = [
   'bad_request',

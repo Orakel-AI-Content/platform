@@ -22,6 +22,7 @@ import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_ADJUST_SUMMARY, FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE } from '../llm/fixture.ts';
 import { resolveModel, singleModel, type ModelSet, type ResolvedModel } from '../llm/model.ts';
+import { FIXTURE_PAGE, fixtureSearch } from '../llm/search.ts';
 import { briefSuggestionsRecipe } from '../recipes/brief-suggestions.ts';
 import { exampleRecipe } from '../recipes/example.ts';
 import {
@@ -212,6 +213,36 @@ describe('runRecipe', () => {
 
     expect(doGenerate).not.toHaveBeenCalled();
     expect(result).toMatchObject({ ok: true, value: { model: 'fixture' } });
+  });
+
+  it('com a busca nas opções (só a avaliação a passa), devolve as páginas consultadas', async () => {
+    const fixture = resolveModel('fixture');
+    const generate = await run(singleModel(fixture), GENERATE, { search: fixtureSearch() });
+    const adjust = await run(singleModel(fixture), ADJUST, { search: fixtureSearch() });
+
+    const pages = [{ url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title }];
+    expect(generate).toMatchObject({ ok: true, pages });
+    expect(adjust).toMatchObject({ ok: true, pages });
+  });
+
+  it('sem a busca nas opções (a rota), a chamada não leva ferramenta nem devolve páginas', async () => {
+    const doGenerate = vi.fn<DoGenerate>(() =>
+      Promise.resolve({
+        content: [{ type: 'text', text: JSON.stringify({ text: 'ok' }) }],
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 1, text: 1, reasoning: undefined },
+        },
+        warnings: [],
+      }),
+    );
+
+    const result = await run(singleModel(anthropicLike(doGenerate)), GENERATE);
+
+    expect(doGenerate.mock.calls[0]?.[0].tools ?? []).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(result).not.toHaveProperty('pages');
   });
 
   it('com seção exigida vazia, devolve as seções que faltam sem chamar o modelo', async () => {

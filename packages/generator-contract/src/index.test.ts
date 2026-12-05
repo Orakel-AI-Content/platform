@@ -10,6 +10,11 @@ import {
   BLOCK_TYPES_MAX_COUNT,
   BRIEF_MAX_LENGTH,
   BRIEF_SUGGESTIONS_RECIPE_ID,
+  RESEARCH_POINTS_MAX_COUNT,
+  RESEARCH_RECIPE_ID,
+  RESEARCH_SECTIONS_MAX_COUNT,
+  RESEARCH_TEXT_MAX_LENGTH,
+  ResearchRecipeOutputSchema,
   BriefSuggestionsRecipeOutputSchema,
   COMMENT_MAX_LENGTH,
   CONTRACT_VERSION,
@@ -1117,6 +1122,49 @@ describe('andamento da produção', () => {
     for (const contentId of [0, 1.5, '7']) {
       expect(ProductionProgressSchema.safeParse({ ...completed, contentId }).success).toBe(false);
     }
+  });
+});
+
+describe('saída da receita de pesquisa do artigo', () => {
+  const section = { heading: '  Por que podar  ', points: ['  Estimula a brotação  '] };
+
+  it('tem id próprio', () => {
+    expect(RESEARCH_RECIPE_ID).not.toBe(EXAMPLE_RECIPE_ID);
+    expect(RESEARCH_RECIPE_ID).not.toBe(BRIEF_SUGGESTIONS_RECIPE_ID);
+  });
+
+  it('aceita o ângulo e as seções com argumentos, sem espaços nas pontas', () => {
+    expect(
+      ResearchRecipeOutputSchema.parse({ angle: ' Poda certa ', sections: [section] }),
+    ).toEqual({
+      angle: 'Poda certa',
+      sections: [{ heading: 'Por que podar', points: ['Estimula a brotação'] }],
+    });
+  });
+
+  it('recusa roteiro sem seção, seção sem argumento, listas e textos acima do teto', () => {
+    const refuse = (output: unknown) =>
+      expect(ResearchRecipeOutputSchema.safeParse(output).success).toBe(false);
+    const long = 'a'.repeat(RESEARCH_TEXT_MAX_LENGTH + 1);
+    refuse({ angle: 'Poda', sections: [] });
+    refuse({ angle: '  ', sections: [section] });
+    refuse({ angle: long, sections: [section] });
+    refuse({ angle: 'Poda', sections: [{ heading: 'Seção', points: [] }] });
+    refuse({ angle: 'Poda', sections: [{ heading: long, points: ['Ponto'] }] });
+    refuse({
+      angle: 'Poda',
+      sections: Array.from({ length: RESEARCH_SECTIONS_MAX_COUNT + 1 }, () => section),
+    });
+    refuse({
+      angle: 'Poda',
+      sections: [
+        {
+          heading: 'Seção',
+          points: Array.from({ length: RESEARCH_POINTS_MAX_COUNT + 1 }, () => 'P'),
+        },
+      ],
+    });
+    refuse({ angle: 'Poda' });
   });
 });
 

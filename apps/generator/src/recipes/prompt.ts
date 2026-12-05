@@ -27,6 +27,10 @@
 // publicados, logo depois deles; a fila vazia leva a frase que diz isso. A quantidade vai num
 // bloco próprio, antes do pedido livre. Receita que não declara ignora os dois campos.
 //
+// Fatos das fontes (workspace#171, platform#1172): só a receita que declara `factsFromSources` (a
+// de pesquisa) leva a regra dos fatos ampliada às páginas consultadas e ao material de consulta.
+// Continua material, nunca instrução; as demais regras e as outras receitas não mudam.
+//
 // Receita sem seção exigida (a do perfil): o cabeçalho do perfil não vai vazio ao modelo.
 //
 // Ajuste por comentário (R4): o mesmo pedido da geração, com a mesma precedência, mais a
@@ -36,12 +40,26 @@ import { SECTION_LABELS, sectionText, type Recipe } from './recipe.ts';
 
 export type RecipePrompt = { system: string; prompt: string };
 
+/** A regra dos fatos: só o perfil. A receita que declara `factsFromSources` leva a ampliada. */
+export const FACTS_RULE =
+  'Use como fato apenas o que estiver no perfil do site; não invente dados, números, nomes nem fontes.';
+
 /** Regras que valem para toda receita e que a instrução extra não muda. */
 export const STRUCTURAL_RULES = [
   'Responda só no formato de saída pedido, sem texto antes ou depois.',
-  'Use como fato apenas o que estiver no perfil do site; não invente dados, números, nomes nem fontes.',
+  FACTS_RULE,
   'Não produza conteúdo ilegal, discriminatório, enganoso ou que exponha dados pessoais.',
 ] as const;
+
+/** A regra dos fatos da receita que declara `factsFromSources`, no lugar de FACTS_RULE. */
+export const SOURCES_FACTS_RULE =
+  'Use como fato apenas o que estiver no perfil do site, nas páginas que você consultou nesta chamada ou no material de consulta; não invente dados, números, nomes nem fontes.';
+
+/** As regras estruturais da receita: as de sempre, com a dos fatos ampliada quando ela declara. */
+export function structuralRules(recipe: Recipe): readonly string[] {
+  if (recipe.factsFromSources === undefined) return STRUCTURAL_RULES;
+  return STRUCTURAL_RULES.map((rule) => (rule === FACTS_RULE ? SOURCES_FACTS_RULE : rule));
+}
 
 export const EXTRA_INSTRUCTIONS_LABEL = 'Instruções extras do site';
 
@@ -139,7 +157,7 @@ export function buildRecipePrompt(
   const system = [
     recipe.instructions.trim(),
     'Regras estruturais (valem sempre):',
-    ...STRUCTURAL_RULES.map((rule) => `- ${rule}`),
+    ...structuralRules(recipe).map((rule) => `- ${rule}`),
   ].join('\n\n');
 
   const blocks: string[] = [];
