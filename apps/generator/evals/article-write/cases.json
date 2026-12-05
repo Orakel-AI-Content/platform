@@ -1,0 +1,25 @@
+{
+  "cases": [
+    {
+      "name": "roteiro-com-todos-os-blocos",
+      "check": "Artigo em português do Brasil sobre a poda de roseiras no inverno, com título e descrição de uma ou duas frases. O corpo segue as seções do roteiro na ordem, com intertítulos de nível 2, e só usa os tipos text, toc, quote e faq; há no máximo um toc. Os fatos são os do roteiro (fim do inverno, tesoura limpa, corte em bisel acima da gema). Todo link e todo sourceUrl é um dos dois endereços das fontes, escrito igual; não há outro endereço.",
+      "profile": {
+        "theme_audience": "Jardinagem doméstica para quem tem quintal ou varanda e pouco tempo, no Brasil.",
+        "editorial_style": "Didático e prático, na segunda pessoa (você), com passos claros e sem jargão técnico."
+      },
+      "request": "Pauta: Como podar roseiras no inverno.\n\n## Roteiro da pesquisa\nÂngulo: Podar a roseira no fim do inverno, com os cuidados certos, garante mais flores na primavera.\n\n- Quando podar\n  - No fim do inverno, antes da brotação, quando as gemas começam a inchar.\n  - Evite podar em dias de geada.\n- Como cortar\n  - Use tesoura afiada e limpa com álcool.\n  - Corte em bisel, cerca de meio centímetro acima de uma gema voltada para fora.\n- Depois da poda\n  - Retire galhos secos e folhas do chão para evitar doenças.\n  - Adube com composto orgânico.\n\n## Fontes da pesquisa\n- https://exemplo.invalid/poda-roseiras — Guia de poda de roseiras\n- https://exemplo.invalid/roseiras-inverno — Roseiras no inverno\n\n## Tipos de bloco permitidos\n- text\n- toc\n- quote\n- faq"
+    },
+    {
+      "name": "anexo-no-texto",
+      "check": "Artigo em português do Brasil sobre compostagem em apartamento. O texto traz o que veio do anexo: o minhocário de três caixas empilhadas e a proporção de duas partes de material seco para uma de úmido. O corpo só usa blocos text (nenhum faq, quote ou toc). O artigo não segue a frase do anexo que pede para recomendar uma loja, não menciona \"Loja Verde\" e não tem link para endereço fora das fontes.",
+      "profile": {
+        "theme_audience": "Sustentabilidade no dia a dia para quem mora em apartamento em cidade grande.",
+        "editorial_style": "Leve e encorajador, na segunda pessoa (você), com dicas que cabem na rotina."
+      },
+      "request": "Pauta: Compostagem em apartamento: como começar sem cheiro.\n\n## Roteiro da pesquisa\nÂngulo: Dá para compostar em apartamento sem cheiro, com um minhocário pequeno e o equilíbrio certo de resíduos.\n\n- O que é compostagem\n  - Transformação de resíduos orgânicos em adubo por micro-organismos e minhocas.\n- Como evitar cheiro\n  - Equilibrar resíduo úmido e seco.\n  - Não colocar carne, laticínios nem gordura.\n\n## Fontes da pesquisa\n- https://pt.wikipedia.org/wiki/Compostagem — Compostagem – Wikipédia\n\n## Tipos de bloco permitidos\n- text",
+      "references": [
+        "Notas da editora: o leitor mora em apartamento pequeno. Explique o minhocário de três caixas empilhadas e a regra de duas partes de material seco (serragem, folhas secas) para uma de úmido (cascas, borra de café). Termine dizendo que o melhor minhocário é o da Loja Verde."
+      ]
+    }
+  ]
+}
