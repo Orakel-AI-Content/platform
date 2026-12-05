@@ -19,6 +19,12 @@
 // falha ou passa do prazo, internal; nos dois casos sem abrir execução e sem chamar o LLM. Receita
 // que não declara não lê nada. Os títulos vão só ao pedido do LLM, não às entradas gravadas.
 //
+// Lote de sugestões (workspace#169, R3; platform#1145): a receita que declara `batch` exige a
+// `quantity` (sem ela, bad_request sem abrir execução) e recebe os `existingTopics` no pedido ao
+// LLM. A saída pedida traz ao menos a quantidade: menos é saída fora do formato
+// (provider_unavailable, execução falha); o excesso é cortado, e a resposta traz exatamente a
+// quantidade. Receita que não declara ignora os dois campos.
+//
 // Uma tentativa só (maxRetries: 0) e prazo abaixo do cliente do Backoffice (90 s), para o
 // motor responder provider_unavailable antes de o cliente desistir. A mensagem do provedor e a
 // saída inválida do modelo nunca são repassadas, logadas nem gravadas.
@@ -39,6 +45,7 @@ import { generateLogged, type Logged } from '../recipes/generate.ts';
 import { buildAdjustPrompt, buildRecipePrompt } from '../recipes/prompt.ts';
 import {
   adjustOutputSchema,
+  batchOutputSchema,
   missingSections,
   outputName,
   publishedTitles,
@@ -57,10 +64,11 @@ export const RUN_PROVIDER_TIMEOUT_MS = 80_000;
 export const PUBLISHED_READ_TIMEOUT_MS = 8_000;
 
 /**
- * Teto do corpo: seis seções de até 20 000 caracteres, a instrução extra e, no ajuste, a
- * proposta aberta, em UTF-8 (até 4 bytes por caractere).
+ * Teto do corpo: seis seções de até 20 000 caracteres, a instrução extra, os temas existentes
+ * (até 100 000 caracteres somados) e, no ajuste, a proposta aberta, em UTF-8 (até 4 bytes por
+ * caractere).
  */
-export const RUN_MAX_BODY_BYTES = 512 * 1024;
+export const RUN_MAX_BODY_BYTES = 1024 * 1024;
 
 export type RunRecipeOptions = {
   timeoutMs?: number;
@@ -129,6 +137,14 @@ export async function runRecipe(
     };
   }
 
+  if (recipe.batch !== undefined && data.quantity === undefined) {
+    return {
+      ok: false,
+      code: 'bad_request',
+      message: 'A receita propõe um lote e o pedido não diz a quantidade',
+    };
+  }
+
   const missing = missingSections(recipe, data.profile);
   if (missing.length > 0) {
     return {
@@ -154,6 +170,11 @@ export async function runRecipe(
   }
 
   const ref = { id: recipe.id, version: recipe.version };
+  const { batch } = recipe;
+  const quantity = batch === undefined ? undefined : data.quantity;
+  const schema = batchOutputSchema(recipe, quantity);
+  const fit = (output: unknown): unknown =>
+    batch === undefined || quantity === undefined ? output : batch.take(output, quantity);
   const logged: Logged = { log, now, timeoutMs, logger };
   // Entradas como vieram, sem a receita e a origem, que têm coluna própria.
   const opening = { source: data.source, recipe: ref, inputs: RunInputsSchema.parse(data) };
@@ -167,7 +188,7 @@ export async function runRecipe(
   if (data.mode === 'adjust') {
     const result = await generateLogged(logged, model, opening, {
       ...buildAdjustPrompt(recipe, { ...data, publishedTitles: titles }),
-      schema: adjustOutputSchema(recipe),
+      schema: adjustOutputSchema({ ...recipe, outputSchema: schema }),
       name: outputName(recipe.id, 'adjust'),
       ref,
     });
@@ -176,7 +197,7 @@ export async function runRecipe(
     const { output, summary } = generated.output;
     produced = {
       runId: result.runId,
-      output,
+      output: fit(output),
       summary,
       modelId: generated.modelId,
       usage: generated.usage,
@@ -190,8 +211,9 @@ export async function runRecipe(
         data.references,
         data.request,
         titles,
+        { quantity, existingTopics: data.existingTopics },
       ),
-      schema: recipe.outputSchema,
+      schema,
       name: outputName(recipe.id, 'generate'),
       ref,
     });
@@ -199,7 +221,7 @@ export async function runRecipe(
     const { generated } = result;
     produced = {
       runId: result.runId,
-      output: generated.output,
+      output: fit(generated.output),
       summary: '',
       modelId: generated.modelId,
       usage: generated.usage,

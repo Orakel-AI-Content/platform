@@ -1,7 +1,17 @@
 import { Writable } from 'node:stream';
 import {
+  BRIEF_MAX_LENGTH,
+  BRIEF_SUGGESTIONS_RECIPE_ID,
+  BriefSuggestionsRecipeOutputSchema,
   EXAMPLE_RECIPE_ID,
+  EXISTING_TOPICS_MAX_COUNT,
+  EXISTING_TOPICS_MAX_TOTAL_LENGTH,
+  EXTRA_INSTRUCTIONS_MAX_LENGTH,
+  PROFILE_SECTION_IDS,
+  PROFILE_SECTION_MAX_LENGTH,
   PROPOSED_PROFILE_SECTION_IDS,
+  REQUEST_MAX_LENGTH,
+  RunRecipeRequestSchema,
   RunRecipeResponseSchema,
   SITE_PROFILE_RECIPE_ID,
   SUMMARY_MAX_LENGTH,
@@ -12,8 +22,10 @@ import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_ADJUST_SUMMARY, FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE } from '../llm/fixture.ts';
 import { resolveModel, singleModel, type ModelSet, type ResolvedModel } from '../llm/model.ts';
+import { briefSuggestionsRecipe } from '../recipes/brief-suggestions.ts';
 import { exampleRecipe } from '../recipes/example.ts';
 import {
+  EXISTING_TOPICS_LABEL,
   PRECEDENCE_NOTE,
   PRESERVE_SUMMARY_NOTE,
   PUBLISHED_TITLES_LABEL,
@@ -28,6 +40,7 @@ import type { ReadPublished } from '../backoffice/published.ts';
 import { TITLES_RECIPE_ID, titlesRecipe } from '../testing/titles-recipe.ts';
 import {
   PUBLISHED_READ_TIMEOUT_MS,
+  RUN_MAX_BODY_BYTES,
   RUN_PROVIDER_TIMEOUT_MS,
   runRecipe,
   type RunRecipeOptions,
@@ -911,5 +924,202 @@ describe('runRecipe', () => {
         GENERATOR_RUN_CLIENT_TIMEOUT_MS,
       );
     });
+  });
+});
+
+describe('receita de sugestões de pauta', () => {
+  const PROFILE_SUGGESTIONS = { ...PROFILE, seo: 'Tofu, marmita, receitas em 30 minutos.' };
+  const SUGGEST = {
+    mode: 'generate',
+    recipeId: BRIEF_SUGGESTIONS_RECIPE_ID,
+    profile: PROFILE_SUGGESTIONS,
+    source: { siteId: 'jardim' },
+    quantity: 3,
+    existingTopics: ['Feijoada vegana de panela de pressão'],
+    request: 'Pautas para o inverno.',
+  };
+  const SNAPSHOT = { contents: [{ kind: 'article', title: 'Tofu crocante em 15 minutos' }] };
+  const readPublished = () =>
+    vi.fn<ReadPublished>(() => Promise.resolve(SNAPSHOT as unknown as ReadSnapshot));
+  const topics = (count: number) =>
+    Array.from({ length: count }, (_, index) => `Tema ${String(index + 1)}`);
+  const answering = (count: number) =>
+    vi.fn<DoGenerate>(() => Promise.resolve(answer(JSON.stringify({ topics: topics(count) }))));
+
+  it.each([1, 3, 20])(
+    'em fixture, devolve exatamente %i temas, no formato do contrato',
+    async (quantity) => {
+      const result = await run(
+        singleModel(resolveModel('fixture')),
+        { ...SUGGEST, quantity },
+        { readPublished: readPublished() },
+      );
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: { recipe: { id: BRIEF_SUGGESTIONS_RECIPE_ID, version: 1 } },
+      });
+      const output = BriefSuggestionsRecipeOutputSchema.parse(result.ok && result.value.output);
+      expect(output.topics).toHaveLength(quantity);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([0, 21])('quantidade %i: bad_request sem abrir execução', async (quantity) => {
+    const doGenerate = answering(3);
+    const result = await run(
+      singleModel(anthropicLike(doGenerate)),
+      { ...SUGGEST, quantity },
+      { readPublished: readPublished() },
+    );
+    expect(result).toMatchObject({ ok: false, code: 'bad_request' });
+    expect(doGenerate).not.toHaveBeenCalled();
+    expect(log.rows).toHaveLength(0);
+  });
+
+  it('sem quantidade: bad_request sem ler o publicado, abrir execução nem chamar o LLM', async () => {
+    const doGenerate = answering(3);
+    const reader = readPublished();
+    const withoutQuantity: Partial<typeof SUGGEST> = { ...SUGGEST };
+    delete withoutQuantity.quantity;
+
+    const result = await run(singleModel(anthropicLike(doGenerate)), withoutQuantity, {
+      readPublished: reader,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'bad_request',
+      message: 'A receita propõe um lote e o pedido não diz a quantidade',
+    });
+    expect(reader).not.toHaveBeenCalled();
+    expect(doGenerate).not.toHaveBeenCalled();
+    expect(log.rows).toHaveLength(0);
+  });
+
+  it('leva ao LLM os temas existentes e os títulos como o que não repetir, e a orientação como pedido', async () => {
+    const doGenerate = answering(3);
+
+    await run(singleModel(anthropicLike(doGenerate)), SUGGEST, {
+      readPublished: readPublished(),
+    });
+
+    const { system, prompt } = buildRecipePrompt(
+      briefSuggestionsRecipe,
+      PROFILE_SUGGESTIONS,
+      undefined,
+      undefined,
+      'Pautas para o inverno.',
+      ['Tofu crocante em 15 minutos'],
+      { quantity: 3, existingTopics: ['Feijoada vegana de panela de pressão'] },
+    );
+    expect(doGenerate.mock.calls[0]?.[0].prompt).toEqual([
+      { role: 'system', content: system },
+      { role: 'user', content: [{ type: 'text', text: prompt }] },
+    ]);
+    expect(prompt).toContain(`# ${PUBLISHED_TITLES_LABEL}`);
+    expect(prompt).toContain('- Tofu crocante em 15 minutos');
+    expect(prompt).toContain(`# ${EXISTING_TOPICS_LABEL}`);
+    expect(prompt).toContain('- Feijoada vegana de panela de pressão');
+    expect(prompt).toContain(`# ${REQUEST_LABEL}\nPautas para o inverno.`);
+    expect(system).toContain('Não repita nem reformule');
+  });
+
+  it.each([
+    [{ seo: '' }, ['seo']],
+    [{ theme_audience: '  ' }, ['theme_audience']],
+    [{ theme_audience: '', seo: '' }, ['theme_audience', 'seo']],
+  ])('perfil com %o: missing_profile_sections %o', async (override, missing) => {
+    const doGenerate = answering(3);
+    const result = await run(
+      singleModel(anthropicLike(doGenerate)),
+      { ...SUGGEST, profile: { ...PROFILE_SUGGESTIONS, ...override } },
+      { readPublished: readPublished() },
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'missing_profile_sections',
+      missingSections: missing,
+    });
+    expect(doGenerate).not.toHaveBeenCalled();
+  });
+
+  it('modelo com temas a mais: a resposta traz só os primeiros, na quantidade pedida', async () => {
+    const result = await run(singleModel(anthropicLike(answering(5))), SUGGEST, {
+      readPublished: readPublished(),
+    });
+    expect(result).toMatchObject({ ok: true, value: { output: { topics: topics(3) } } });
+  });
+
+  it('modelo com temas a menos: provider_unavailable e execução falha por saída inválida', async () => {
+    const result = await run(singleModel(anthropicLike(answering(2))), SUGGEST, {
+      readPublished: readPublished(),
+    });
+    expect(result).toMatchObject({ ok: false, code: 'provider_unavailable' });
+    expect(log.rows[0]?.close).toMatchObject({ outcome: 'failed', reason: 'invalid_output' });
+  });
+
+  it('no ajuste, a nova proposta também sai com exatamente a quantidade', async () => {
+    const doGenerate = vi.fn<DoGenerate>(() =>
+      Promise.resolve(answer(JSON.stringify({ output: { topics: topics(4) }, summary: 'r' }))),
+    );
+    const adjust = {
+      ...SUGGEST,
+      mode: 'adjust',
+      currentOutput: { topics: topics(3) },
+      comment: 'Mais curtos.',
+      summary: '',
+    };
+    const result = await run(singleModel(anthropicLike(doGenerate)), adjust, {
+      readPublished: readPublished(),
+    });
+    expect(result).toMatchObject({ ok: true, value: { output: { topics: topics(3) } } });
+  });
+
+  it('as entradas da execução guardam a quantidade e os temas, sem os títulos', async () => {
+    await run(singleModel(anthropicLike(answering(3))), SUGGEST, {
+      readPublished: readPublished(),
+    });
+    expect(log.rows[0]?.open.inputs).toMatchObject({
+      quantity: 3,
+      existingTopics: ['Feijoada vegana de panela de pressão'],
+    });
+    expect(JSON.stringify(log.rows[0]?.open.inputs)).not.toContain('crocante');
+  });
+
+  it('outra receita ignora a quantidade e os temas: mesmo pedido e mesma saída', async () => {
+    const plain = vi.fn<DoGenerate>(() =>
+      Promise.resolve(answer(JSON.stringify({ text: 'Um site.' }))),
+    );
+    const extra = vi.fn<DoGenerate>(() =>
+      Promise.resolve(answer(JSON.stringify({ text: 'Um site.' }))),
+    );
+    const before = await run(singleModel(anthropicLike(plain)), GENERATE);
+    const after = await run(singleModel(anthropicLike(extra)), {
+      ...GENERATE,
+      quantity: 2,
+      existingTopics: ['Feijoada'],
+    });
+    expect(after).toMatchObject({ ok: true, value: { output: { text: 'Um site.' } } });
+    expect(before.ok && before.value.output).toEqual(after.ok && after.value.output);
+    expect(extra.mock.calls[0]?.[0].prompt).toEqual(plain.mock.calls[0]?.[0].prompt);
+  });
+
+  it('um pedido com os temas existentes no teto cabe no teto do corpo, em UTF-8', () => {
+    // Caractere de 3 bytes em UTF-8 e 1 unidade no tamanho da string: o pior caso por caractere.
+    const wide = (length: number) => '中'.repeat(length);
+    const size = EXISTING_TOPICS_MAX_TOTAL_LENGTH / EXISTING_TOPICS_MAX_COUNT;
+    expect(size).toBeLessThanOrEqual(BRIEF_MAX_LENGTH);
+    const body = {
+      ...SUGGEST,
+      profile: Object.fromEntries(
+        PROFILE_SECTION_IDS.map((id) => [id, wide(PROFILE_SECTION_MAX_LENGTH)]),
+      ),
+      extraInstructions: wide(EXTRA_INSTRUCTIONS_MAX_LENGTH),
+      request: wide(REQUEST_MAX_LENGTH),
+      existingTopics: Array.from({ length: EXISTING_TOPICS_MAX_COUNT }, () => wide(size)),
+    };
+    expect(RunRecipeRequestSchema.safeParse(body).success).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThanOrEqual(RUN_MAX_BODY_BYTES);
   });
 });
