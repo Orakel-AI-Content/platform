@@ -1,4 +1,5 @@
 import {
+  BRIEF_SUGGESTIONS_RECIPE_ID,
   EXAMPLE_RECIPE_ID,
   REFERENCE_TEST_RECIPE_ID,
   SITE_PROFILE_RECIPE_ID,
@@ -27,6 +28,7 @@ export const OTHER_KIND = 'Outros';
  */
 export const RECIPE_KINDS: Readonly<Record<string, string>> = {
   [SITE_PROFILE_RECIPE_ID]: 'Perfil do site',
+  [BRIEF_SUGGESTIONS_RECIPE_ID]: 'Pautas',
   [EXAMPLE_RECIPE_ID]: OTHER_KIND,
   [REFERENCE_TEST_RECIPE_ID]: OTHER_KIND,
 };

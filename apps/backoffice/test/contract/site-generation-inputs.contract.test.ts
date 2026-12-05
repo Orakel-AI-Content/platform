@@ -6,6 +6,7 @@ import { pendingChanges } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
+  EXTRA_INSTRUCTION_KINDS,
   saveExtraInstruction,
   type ExtraInstructionKind,
 } from '../../src/domain/generation/extra-instructions.ts';
@@ -111,6 +112,16 @@ describe('entradas de geração de um site', () => {
 
     await instruct('exemplo-a', 'seo', '');
     expect('extraInstructions' in (await siteGenerationInputs(db, 'exemplo-a', 'seo'))).toBe(false);
+  });
+
+  it('sem tipo de instrução extra, só perfil e origem, mesmo com instruções salvas', async () => {
+    await profile('exemplo-a', { themeAudience: 'Jardinagem.' });
+    for (const kind of EXTRA_INSTRUCTION_KINDS) await instruct('exemplo-a', kind, 'Instrução.');
+
+    expect(await siteGenerationInputs(db, 'exemplo-a')).toEqual({
+      profile: { theme_audience: 'Jardinagem.' },
+      source: { siteId: 'exemplo-a' },
+    });
   });
 
   it('funciona dentro de uma transação', async () => {

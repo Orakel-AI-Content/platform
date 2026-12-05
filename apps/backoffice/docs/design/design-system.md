@@ -864,6 +864,14 @@ domínio e não mudam com os rótulos.
   lista volta à ordem anterior e o motivo vai para o `ActionAlert` acima dela. Com o motor fora
   do ar, o `Alert type="warning"` "Andamento indisponível" fica entre o cabeçalho e a fila, como
   o "Custo indisponível" da tela de custo.
+  Com `content.write`, o
+  cabeçalho também traz "Sugerir pautas" (`BriefSuggestions`), que abre o `GenerationDrawer`
+  com a quantidade (`Radio.Group` com 5, 10 ou 20; padrão 10) e a orientação opcional antes de
+  pedir, sem ajuste por comentário. O lote volta como lista de `Checkbox` (nenhuma marcada), já
+  sem os temas iguais aos de uma pauta do site, com o `Select` "Autor das pautas" (já escolhido
+  quando o site tem um autor só; sem autores, o aviso com o link para Autores). "Adicionar à
+  fila" fica desligado sem marcada ou sem autor; grava as marcadas no fim da fila, com o toast
+  de sucesso, ou mantém o painel aberto com o motivo da recusa.
 - **Página da pauta e anexos:** `sites/[site]/pautas/[id]/page.tsx` (workspace#169, R2), aberta
   com `site.read`, na coluna `form-width`. Na pauta que aguarda, com `content.write`: o título
   "Editar “<tema>”", a `BriefAttachments` (`src/components/briefs/`) e, por último, o formulário
@@ -893,7 +901,11 @@ domínio e não mudam com os rótulos.
   perfil, e sem ele (tela que não pertence a site) fica só o nome; qualquer outra falha vai para o `ActionAlert`, com "Tentar de
   novo". O painel não grava: proposta e resumo dos ajustes vivem só enquanto ele está aberto, o
   resumo de cada resposta volta no ajuste seguinte, e a tela salva o texto aceito pelo próprio
-  formulário.
+  formulário. Opcionais, para quem escolhe do lote em vez de preencher um formulário: `inputs`
+  (campos do pedido, mostrados antes de gerar), `generateLabel` e `acceptLabel` (os textos dos
+  botões), `acceptDisabled`, `adjust` ausente (sem comentário nem "Pedir ajuste") e `onAccept`
+  que devolve a promessa de um `AcceptResult`: o aceite espera (`loading`), fecha se der certo e,
+  recusado, deixa o painel aberto com o motivo no `ActionAlert`.
 
 ## Testes
 

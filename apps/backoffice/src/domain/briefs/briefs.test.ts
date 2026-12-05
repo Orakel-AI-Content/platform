@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { Executor } from '../../db/client.ts';
 import type { Actor } from '../access/rbac.ts';
 import {
+  activeBriefTopics,
   createBrief,
+  createBriefs,
   deleteBrief,
   isWaiting,
   listBriefs,
@@ -69,5 +71,32 @@ describe('fila de pautas', () => {
     await expect(
       updateBrief(untouchable, editor, 'exemplo-a', 1, { topic: 'Poda', authorId: '1' }),
     ).resolves.toMatchObject({ ok: false, issues: [{ code: 'brief.author_required' }] });
+  });
+});
+
+describe('sugestões aprovadas', () => {
+  it('recusa sem content.write e sem site.read antes de consultar o banco', async () => {
+    await expect(
+      createBriefs(untouchable, revisor, 'exemplo-a', { topics: ['Poda'], authorId: 1 }),
+    ).resolves.toEqual(forbidden('content.write'));
+    await expect(activeBriefTopics(untouchable, nobody, 'exemplo-a')).resolves.toEqual(
+      forbidden('site.read'),
+    );
+  });
+
+  const tooMany = Array.from({ length: 21 }, (_, index) => `Tema ${String(index)}`);
+
+  it.each([
+    [{ topics: [], authorId: 1 }, 'brief.topics_required'],
+    [{ topics: 'Poda', authorId: 1 }, 'brief.topics_required'],
+    [{ topics: tooMany, authorId: 1 }, 'brief.topics_too_many'],
+    [{ topics: ['Poda', ' '], authorId: 1 }, 'brief.topic_required'],
+    [{ topics: ['Poda', 3], authorId: 1 }, 'brief.topic_required'],
+    [{ topics: ['Poda'], authorId: undefined }, 'brief.author_required'],
+  ])('recusa o lote %j sem consultar o banco', async (input, code) => {
+    await expect(createBriefs(untouchable, editor, 'exemplo-a', input)).resolves.toMatchObject({
+      ok: false,
+      issues: [{ code }],
+    });
   });
 });
