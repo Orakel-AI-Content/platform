@@ -1,7 +1,12 @@
 import { SlugSchema } from '@orakel/content-model/v1';
 import { describe, expect, it } from 'vitest';
 
-import { ContentMetaSchema, savedFormValues, slugFromTitle } from './contentEditorValues.ts';
+import {
+  ContentEditorSchema,
+  ContentMetaSchema,
+  savedFormValues,
+  slugFromTitle,
+} from './contentEditorValues.ts';
 
 // Reiniciar o editor com a versão salva (#110): os vazios do envio ficam, o resto vem do
 // servidor.
@@ -97,7 +102,7 @@ describe('ContentMetaSchema (#590)', () => {
     expect(keys).not.toContain('blocks');
   });
 
-  it('tem as chaves dos metadados do editor, sem o texto alternativo da capa', () => {
+  it('tem as chaves dos metadados do editor, com o texto alternativo logo depois da capa', () => {
     expect(Object.keys(ContentMetaSchema.shape)).toEqual([
       'kind',
       'title',
@@ -106,9 +111,45 @@ describe('ContentMetaSchema (#590)', () => {
       'authorIds',
       'taxonomyIds',
       'coverMediaId',
+      'coverAlt',
       'publishedAt',
       'updatedAt',
       'seo',
     ]);
+  });
+});
+
+// Texto alternativo da capa (#1193): vai com a capa; sem ela, o envio o descarta.
+describe('ContentEditorSchema, texto alternativo da capa', () => {
+  const form = (meta: Record<string, unknown>) => ({
+    kind: 'article',
+    title: 'Título',
+    slug: 'titulo',
+    description: '',
+    authorIds: [],
+    taxonomyIds: [],
+    publishedAt: '2026-12-05T12:00:00-03:00',
+    blocks: [{ type: 'toc', title: 'Sumário', new: true }],
+    ...meta,
+  });
+  const parse = (meta: Record<string, unknown>) => ContentEditorSchema.parse(form(meta));
+
+  it('com capa, o texto vai no envio', () => {
+    expect(parse({ coverMediaId: 7, coverAlt: 'Mesa posta' })).toMatchObject({
+      coverMediaId: 7,
+      coverAlt: 'Mesa posta',
+    });
+  });
+
+  it('com capa e sem texto, o envio é aceito sem o campo', () => {
+    const value = parse({ coverMediaId: 7, coverAlt: '' });
+    expect(value.coverMediaId).toBe(7);
+    expect(value.coverAlt).toBeUndefined();
+  });
+
+  it('sem capa, o texto preenchido é descartado', () => {
+    const value = parse({ coverMediaId: undefined, coverAlt: 'Mesa posta' });
+    expect(value.coverAlt).toBeUndefined();
+    expect(value.coverMediaId).toBeUndefined();
   });
 });
