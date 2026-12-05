@@ -740,6 +740,8 @@ em dólares, sem conversão, com o custo não calculado como "custo desconhecido
   - "Remover link" do rich text: o popover fecha antes de abrir o diálogo;
   - "Descartar" do formulário de tela na criação (ver "Formulário");
   - "Excluir <tema>" da fila de pautas;
+  - "Produzir agora <tema>" da fila de pautas (`type="info"`; `type="warning"` com o aviso do
+    teto da fila de revisão);
   - **ações que afetam o site publicado:** "Publicar agora" (lista e etapa Build da página do
     site), que muda o site no ar sem esperar a janela de agrupamento; "Atualizar para a mais
     recente" (etapa Versão, #690), que diz a versão de destino e, pausado, que o site sai da
@@ -872,6 +874,17 @@ domínio e não mudam com os rótulos.
   quando o site tem um autor só; sem autores, o aviso com o link para Autores). "Adicionar à
   fila" fica desligado sem marcada ou sem autor; grava as marcadas no fim da fila, com o toast
   de sucesso, ou mantém o painel aberto com o motivo da recusa.
+  Disparo avulso (workspace#170, R4), também com `content.write`: em cada pauta que aguarda,
+  "Produzir agora <tema>" (`IconButton` `TbPlayerPlay`, antes de editar e excluir) abre o
+  `ConfirmDialog` "Produzir agora a pauta “<tema>”?"; confirmar dispara, o foco vai à lista e a
+  pauta deixa de aguardar (sem as ações e sem a alça). No cabeçalho, entre "Sugerir pautas" e
+  "Nova pauta", "Produzir tema novo" (`ProduceNewBrief`) abre o `Dialog` do Ecme, no molde do
+  `NewReleaseDialog`, com tema (`Input`) e autor (`Select`) em `FormItem` (sem autores, o aviso
+  com o link para Autores); a pauta entra no fim da fila e é disparada. Recusa do cadastro fica
+  no campo ou no `ActionAlert` do diálogo; recusa do disparo com a pauta já cadastrada fecha o
+  diálogo e vai para o `ActionAlert` sob o botão. Com a fila de revisão do site no teto do
+  ritmo, os dois diálogos trazem o `ReviewCeilingWarning` (`Alert type="warning"`): o avulso não
+  respeita o teto nem a pausa da geração, só avisa.
 - **Página da pauta e anexos:** `sites/[site]/pautas/[id]/page.tsx` (workspace#169, R2), aberta
   com `site.read`, na coluna `form-width`. Na pauta que aguarda, com `content.write`: o título
   "Editar “<tema>”", a `BriefAttachments` (`src/components/briefs/`) e, por último, o formulário
