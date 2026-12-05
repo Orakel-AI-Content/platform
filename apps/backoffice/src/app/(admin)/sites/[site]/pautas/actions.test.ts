@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  addBriefAttachmentAction,
   createBriefAction,
   deleteBriefAction,
+  removeBriefAttachmentAction,
   reorderBriefsAction,
   updateBriefAction,
 } from './actions.ts';
@@ -18,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   updateBrief: vi.fn(),
   deleteBrief: vi.fn(),
   reorderBriefs: vi.fn(),
+  addBriefAttachment: vi.fn(),
+  removeBriefAttachment: vi.fn(),
 }));
 
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
@@ -30,6 +34,11 @@ vi.mock('@/domain/briefs/briefs.ts', () => ({
   updateBrief: mocks.updateBrief,
   deleteBrief: mocks.deleteBrief,
   reorderBriefs: mocks.reorderBriefs,
+}));
+
+vi.mock('@/domain/briefs/attachments.ts', () => ({
+  addBriefAttachment: mocks.addBriefAttachment,
+  removeBriefAttachment: mocks.removeBriefAttachment,
 }));
 
 const editor = { email: 'editor@orakel.local', roles: ['editor'] };
@@ -163,5 +172,79 @@ describe('reorderBriefsAction', () => {
 
     expect(result).toEqual({ ok: false, message: 'Sessão inválida; entre de novo.' });
     expect(mocks.reorderBriefs).not.toHaveBeenCalled();
+  });
+});
+
+describe('addBriefAttachmentAction', () => {
+  it('delega ao domínio só com tipo, texto e nome do arquivo, e revalida a pauta', async () => {
+    mocks.addBriefAttachment.mockResolvedValue({ ok: true, value: { id: 9 } });
+
+    const result = await addBriefAttachmentAction('exemplo-a', 4, {
+      kind: 'reference',
+      value: '# Notas',
+      fileName: 'notas.md',
+      extra: 1,
+    });
+
+    expect(mocks.addBriefAttachment).toHaveBeenCalledWith('tx', editor, 'exemplo-a', 4, {
+      kind: 'reference',
+      value: '# Notas',
+      fileName: 'notas.md',
+    });
+    expect(result).toEqual({ ok: true, message: 'Anexo acrescentado.' });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/pautas/4');
+  });
+
+  it('recusa do domínio volta como issues, sem revalidar', async () => {
+    mocks.addBriefAttachment.mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'brief.attachments_limit', message: 'Máximo de 10 anexos', path: [] }],
+    });
+
+    const result = await addBriefAttachmentAction('exemplo-a', 4, { kind: 'note', value: 'x' });
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'Não foi possível acrescentar o anexo.',
+      issues: [{ path: [], message: 'Máximo de 10 anexos' }],
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('sem sessão, recusa sem chamar o domínio', async () => {
+    mocks.currentActor.mockResolvedValue({ ok: false, issues: [] });
+
+    expect(await addBriefAttachmentAction('exemplo-a', 4, {})).toEqual({
+      ok: false,
+      message: 'Sessão inválida; entre de novo.',
+      issues: [],
+    });
+    expect(mocks.addBriefAttachment).not.toHaveBeenCalled();
+  });
+});
+
+describe('removeBriefAttachmentAction', () => {
+  it('remove pelo domínio e revalida a pauta', async () => {
+    mocks.removeBriefAttachment.mockResolvedValue({ ok: true, value: undefined });
+
+    expect(await removeBriefAttachmentAction('exemplo-a', 4, 9)).toEqual({
+      ok: true,
+      message: 'Anexo removido.',
+    });
+    expect(mocks.removeBriefAttachment).toHaveBeenCalledWith('tx', editor, 'exemplo-a', 4, 9);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/pautas/4');
+  });
+
+  it('a primeira recusa do domínio vira a mensagem', async () => {
+    mocks.removeBriefAttachment.mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'brief.not_waiting', message: 'A pauta já não aguarda', path: [] }],
+    });
+
+    expect(await removeBriefAttachmentAction('exemplo-a', 4, 9)).toEqual({
+      ok: false,
+      message: 'A pauta já não aguarda',
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });
