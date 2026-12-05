@@ -118,8 +118,21 @@ describe('pipeline de exemplo', () => {
     expect(await stage('deliver').run(ctx)).toEqual({ contentId: 42 });
     expect(deliver).toHaveBeenCalledOnce();
     const [article] = deliver.mock.calls[0] as unknown as [Record<string, unknown>];
-    expect(article).toMatchObject({ kind: 'article', slug: 'exemplo-producao-7' });
+    expect(article).toMatchObject({ kind: 'article', slug: 'exemplo-producao-7', authorIds: [] });
     expect(ctx.callRecipe).not.toHaveBeenCalled();
+  });
+
+  it('deliver entrega o artigo com o autor do pedido', async () => {
+    const deliver = vi.fn(() => Promise.resolve({ id: 42 }));
+    const ctx = context({
+      request: { ...request, authorId: 7 },
+      previous: { assemble: assembled },
+      deliver,
+    });
+
+    await stage('deliver').run(ctx);
+    const [article] = deliver.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(article).toMatchObject({ authorIds: [7] });
   });
 
   it('o artigo de exemplo passa no ContentSchema (com o id que o Backoffice aloca)', () => {
@@ -132,6 +145,12 @@ describe('pipeline de exemplo', () => {
       taxonomyIds: [],
       publishedAt: '2026-12-01T12:00:00.000Z',
     });
+  });
+
+  it('o artigo de exemplo com autor passa no ContentSchema', () => {
+    const article = exampleArticle(7, assembled, new Date('2026-12-01T12:00:00Z'), 3);
+    expect(article.authorIds).toEqual([3]);
+    expect(ContentSchema.safeParse({ ...article, id: 1 }).error?.issues).toBeUndefined();
   });
 
   it('o título do artigo de exemplo é cortado quando a pauta é longa', () => {

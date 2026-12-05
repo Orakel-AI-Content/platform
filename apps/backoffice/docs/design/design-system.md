@@ -825,7 +825,9 @@ domínio e não mudam com os rótulos.
   - Site: ativo `bg-success`, promovendo `bg-info`, pausado `bg-warning` (com o motivo no texto
     e no `title`, sempre visível na lista de sites).
   - Build: publicado `bg-success`, falhou `bg-error`.
-  - Pauta: aguardando `bg-gray-400` (`BRIEF_STATE_TAG`).
+  - Pauta: aguardando `bg-gray-400`, em produção `bg-info`, entregue à revisão `bg-warning` (a
+    mesma de "Em revisão" do conteúdo), parada por falha `bg-error`, descartada `bg-gray-600`
+    (`BRIEF_STATE_TAG`).
 - **Botão de ícone:** `IconButton` (`src/components/shared/IconButton.tsx`), sobre o `Button`
   (`plain`, `xs`: 32 px, acima do mínimo de 24 px) e o `Tooltip` do Ecme, para ações repetidas
   e compactas, como os controles de cada bloco do editor e a ação de editar de cada linha das
@@ -853,11 +855,15 @@ domínio e não mudam com os rótulos.
   Usada na tela Pautas (`sites/[site]/pautas/page.tsx`, workspace#169) pela `BriefsTable`
   (`src/components/briefs/`): no padrão de Lista (trilha, `ListHeader` com "Nova pauta",
   `EmptyState` "Nenhuma pauta na fila."), sem toolbar nem paginação, com tema, autor e situação
-  (`StateTag`) e, com `content.write`, editar (`IconButton` como link para `pautas/<id>`, o
+  (`BriefSituation`: a `StateTag` e, abaixo em `text-xs`, o motivo da parada ou o link "Ver
+  artigo" para `revisao/<id>`, no molde da coluna "Estado" do custo da geração) e, com `content.write`, editar (`IconButton` como link para `pautas/<id>`, o
   formulário de tela `BriefForm`, também em `pautas/nova`) e excluir (`IconButton` que abre o
   `ConfirmDialog type="danger"`). A nova ordem aparece ao soltar e vai ao domínio com a fila
   inteira das que aguardam, com a alça desligada (`readOnly`) enquanto grava; recusada, a lista
-  volta à ordem anterior e o motivo vai para o `ActionAlert` acima dela. Com `content.write`, o
+  volta à ordem anterior e o motivo vai para o `ActionAlert` acima dela. Com o motor fora do ar,
+  o `Alert type="warning"` "Andamento indisponível" fica entre o cabeçalho e a fila, como o
+  "Custo indisponível" da tela de custo.
+  Com `content.write`, o
   cabeçalho também traz "Sugerir pautas" (`BriefSuggestions`), que abre o `GenerationDrawer`
   com a quantidade (`Radio.Group` com 5, 10 ou 20; padrão 10) e a orientação opcional antes de
   pedir, sem ajuste por comentário. O lote volta como lista de `Checkbox` (nenhuma marcada), já

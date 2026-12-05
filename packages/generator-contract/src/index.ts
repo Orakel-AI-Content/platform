@@ -404,6 +404,8 @@ export const ProduceArticleRequestSchema = z.object({
     .array(z.string().trim().min(1).max(ATTACHMENT_MAX_LENGTH))
     .max(ATTACHMENTS_MAX_COUNT)
     .optional(),
+  /** Id do autor do artigo no site; sem ele, o artigo é entregue sem autor. */
+  authorId: z.number().int().positive().optional(),
   ...inputFields,
 });
 export type ProduceArticleRequest = z.infer<typeof ProduceArticleRequestSchema>;

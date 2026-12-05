@@ -113,9 +113,17 @@ describe('POST /v1/productions', () => {
     expect(await jobCount()).toBe(1);
   });
 
+  it('guarda o autor do pedido como veio', async () => {
+    const res = await produce({ ...request, authorId: 7 });
+    expect(res.status).toBe(200);
+    const [row] = await db.select().from(productions);
+    expect(row?.request).toMatchObject({ authorId: 7 });
+  });
+
   it.each([
     ['fora do contrato', { ...request, siteId: '' }],
     ['com pipeline desconhecido', { ...request, pipelineId: 'nao-existe' }],
+    ['com autor que não é inteiro positivo', { ...request, authorId: 0 }],
   ])('pedido %s: 400 bad_request, sem produção nem job', async (_, body) => {
     const res = await produce(body);
     expect(res.status).toBe(400);

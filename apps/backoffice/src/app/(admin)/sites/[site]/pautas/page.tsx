@@ -6,8 +6,12 @@ import AdaptiveCard from '@/components/shared/AdaptiveCard';
 import { noRead } from '@/components/shared/ForbiddenScreen';
 import { ListHeader, PageTrail } from '@/components/shared/PageHeader';
 import { siteTrail } from '@/components/shared/trail.ts';
+import Alert from '@/components/ui/Alert';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
-import { isWaiting, listBriefs } from '@/domain/briefs/briefs.ts';
+import { listBriefQueue, type ProgressReader } from '@/domain/briefs/brief-state.ts';
+import { isWaiting } from '@/domain/briefs/briefs.ts';
+import { getProductionProgress } from '@/domain/generator/client.ts';
+import { getEnv } from '@/env.ts';
 
 import { readAuthors, sitePageContext } from '../editorial-page.tsx';
 import { deleteBriefAction, reorderBriefsAction } from './actions.ts';
@@ -17,11 +21,20 @@ export const dynamic = 'force-dynamic';
 
 export const metadata = { title: 'Pautas' };
 
+/** Leitor do andamento no motor, ou nulo quando ele não está configurado neste ambiente. */
+function progressReader(): ProgressReader | null {
+  const { GENERATOR_SERVICE_URL: baseUrl, GENERATOR_SERVICE_TOKEN: token } = getEnv();
+  if (baseUrl === undefined || token === undefined) return null;
+  return (productionId) => getProductionProgress({ baseUrl, token }, productionId);
+}
+
 /**
- * Fila de pautas do site (workspace#169, R1 e R2), no padrão de lista: a trilha acima do cartão,
- * o título com "Sugerir pautas" e "Nova pauta" e a fila na ordem definida pela pessoa. Ver
- * exige site.read; sugerir, cadastrar, editar, excluir e arrastar, content.write (as ações só
- * aparecem com ela, e a ação e o domínio conferem de novo). A fila não vai para o site: nada aqui gera mudança pendente.
+ * Fila de pautas do site (workspace#169, R1, R2 e R4), no padrão de lista: a trilha acima do
+ * cartão, o título com "Sugerir pautas" e "Nova pauta" e a fila na ordem definida pela pessoa,
+ * com a situação de cada pauta (o andamento das que estão em produção vem do motor; sem ele, o
+ * aviso). Ver exige site.read; sugerir, cadastrar, editar, excluir e arrastar, content.write (as
+ * ações só aparecem com ela, e a ação e o domínio conferem de novo). A fila não vai para o site:
+ * nada aqui gera mudança pendente.
  */
 export default async function BriefsPage({ params }: { params: Promise<{ site: string }> }) {
   const { site: siteId } = await params;
@@ -29,17 +42,19 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
   if (!context.ok) return context.render;
   const { actor, db, site, canWrite } = context.value;
   const [briefs, authors] = await Promise.all([
-    listBriefs(db, actor, site.id),
+    listBriefQueue(db, actor, site.id, progressReader()),
     readAuthors(site.id),
   ]);
   if (!briefs.ok || !authors?.ok) return noRead;
 
   const authorName = new Map(authors.value.map((author) => [author.id, author.name]));
-  const rows = briefs.value.map((brief) => ({
+  const { briefs: queue, progressUnavailable } = briefs.value;
+  const rows = queue.map((brief) => ({
     id: brief.id,
     topic: brief.topic,
     authorName: authorName.get(brief.authorId) ?? '',
     waiting: isWaiting(brief),
+    situation: brief.situation,
   }));
 
   const create = canWrite ? (
@@ -72,6 +87,12 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
       <AdaptiveCard>
         <div className="flex flex-col gap-4">
           <ListHeader id="briefs-title" title="Pautas" action={actions} />
+          {progressUnavailable && (
+            <Alert type="warning" showIcon duration={0} title="Andamento indisponível">
+              O motor de geração não respondeu, então o andamento das pautas em produção não pôde
+              ser lido. Tente de novo em alguns minutos.
+            </Alert>
+          )}
           <BriefsTable
             siteId={site.id}
             rows={rows}

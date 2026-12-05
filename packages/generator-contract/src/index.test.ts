@@ -974,6 +974,15 @@ describe('pedido de produzir artigo', () => {
     }
   });
 
+  it('aceita o autor do artigo como inteiro positivo, e o pedido sem ele', () => {
+    expect(ProduceArticleRequestSchema.parse({ ...request, authorId: 7 }).authorId).toBe(7);
+    expect(ProduceArticleRequestSchema.parse(request).authorId).toBeUndefined();
+  });
+
+  it.each([0, -1, 1.5, '1', null])('recusa o autor %j', (authorId) => {
+    expect(ProduceArticleRequestSchema.safeParse({ ...request, authorId }).success).toBe(false);
+  });
+
   it('reusa o perfil e os tetos existentes: seção desconhecida e instruções longas são recusadas', () => {
     expect(
       ProduceArticleRequestSchema.safeParse({ ...request, profile: { pricing: 'Grátis.' } })

@@ -39,10 +39,12 @@ function press(key: keyof typeof KEYS) {
   });
 }
 
+const WAITING = { state: 'aguardando' } as const;
+
 const ROWS: BriefRow[] = [
-  { id: 1, topic: 'Café coado', authorName: 'Ana Souza', waiting: true },
-  { id: 2, topic: 'Moagem', authorName: 'Bruno Lima', waiting: true },
-  { id: 3, topic: 'Torra', authorName: 'Ana Souza', waiting: true },
+  { id: 1, topic: 'Café coado', authorName: 'Ana Souza', waiting: true, situation: WAITING },
+  { id: 2, topic: 'Moagem', authorName: 'Bruno Lima', waiting: true, situation: WAITING },
+  { id: 3, topic: 'Torra', authorName: 'Ana Souza', waiting: true, situation: WAITING },
 ];
 
 const done = (message: string) => vi.fn(() => Promise.resolve<ActionResult>({ ok: true, message }));
@@ -102,6 +104,55 @@ describe('fila de pautas', () => {
       'MoagemBruno Lima',
       'TorraAna Souza',
     ]);
+  });
+
+  it('mostra cada situação, o motivo da parada e o link para o artigo entregue', async () => {
+    await renderTable({
+      rows: [
+        ROWS[0]!,
+        {
+          id: 4,
+          topic: 'Prensa',
+          authorName: 'Ana',
+          waiting: false,
+          situation: { state: 'em_producao' },
+        },
+        {
+          id: 5,
+          topic: 'Espresso',
+          authorName: 'Ana',
+          waiting: false,
+          situation: { state: 'entregue', contentId: 42 },
+        },
+        {
+          id: 6,
+          topic: 'Chemex',
+          authorName: 'Ana',
+          waiting: false,
+          situation: { state: 'parada', stopReason: 'cost_ceiling' },
+        },
+        {
+          id: 7,
+          topic: 'Aeropress',
+          authorName: 'Ana',
+          waiting: false,
+          situation: { state: 'descartada' },
+        },
+      ],
+    });
+    const cells = topics();
+    expect(cells[0]).toContain('Aguardando');
+    expect(cells[1]).toContain('Em produção');
+    expect(cells[2]).toContain('Entregue à revisão');
+    expect(cells[3]).toContain('Parada por falha');
+    expect(cells[3]).toContain('teto de custo atingido');
+    expect(cells[4]).toContain('Descartada');
+    expect(screen.getByRole('link', { name: 'Ver artigo da pauta Espresso' })).toHaveProperty(
+      'pathname',
+      '/sites/exemplo-a/revisao/42',
+    );
+    // Só a pauta que aguarda tem editar e excluir.
+    expect(screen.getAllByRole('button', { name: /^Excluir / })).toHaveLength(1);
   });
 
   it('arrastar manda a fila inteira na nova ordem', async () => {

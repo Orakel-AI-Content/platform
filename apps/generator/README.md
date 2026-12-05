@@ -359,7 +359,7 @@ registro em `src/pipelines/registry.ts` (pipeline novo: módulo ao lado, acresce
 `PIPELINES`). Por ora só o pipeline de exemplo (`example`), com cinco etapas de teste: `brief`
 lê a pauta, `published` lê o publicado do site e grava só as contagens, `intro` é paga (a
 receita de exemplo), `assemble` junta `brief` e `intro` e `deliver` entrega com eles um artigo
-de exemplo ao Backoffice, "em revisão".
+de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId`; sem ele, sem autor).
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
   senão, grava a produção como `queued` e a admite, na mesma transação.
