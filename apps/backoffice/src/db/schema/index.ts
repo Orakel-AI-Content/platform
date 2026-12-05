@@ -1,5 +1,6 @@
 export * from './alerts.ts';
 export * from './audience.ts';
+export * from './briefs.ts';
 export * from './content.ts';
 export * from './extra-instructions.ts';
 export * from './generation.ts';

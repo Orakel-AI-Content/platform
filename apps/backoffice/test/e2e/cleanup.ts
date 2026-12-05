@@ -16,6 +16,7 @@ export const SITE_TABLES = [
   'builds',
   'site_events',
   'infra_runs',
+  'briefs',
   'content_link_results',
   'content_link_checks',
   'review_opinions',

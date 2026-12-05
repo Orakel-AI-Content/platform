@@ -1,0 +1,276 @@
+import type { Issue, Result } from '@orakel/content-model';
+import { and, asc, eq, isNull, max } from 'drizzle-orm';
+
+import type { Executor } from '../../db/client.ts';
+import { authors, briefs, sites } from '../../db/schema/index.ts';
+import { requireRole, type Actor } from '../access/rbac.ts';
+
+// Fila de pautas do site (workspace#169, R1 e R2): tema e autor, na ordem definida pela
+// pessoa. Não vai para o site: gravar não registra mudança pendente. Ver exige `site.read`;
+// gravar, `content.write`. Só a pauta que aguarda (sem produção e não descartada) pode ser
+// editada, excluída ou reordenada. As gravações travam a linha do site, para criar e
+// reordenar ao mesmo tempo não se atropelarem.
+
+export type BriefOutcome = 'completed' | 'stopped';
+
+export type Brief = {
+  id: number;
+  topic: string;
+  authorId: number;
+  /** Id da produção no motor, depois do disparo. */
+  productionId: string | null;
+  outcome: BriefOutcome | null;
+  /** Conteúdo entregue à revisão pela produção. */
+  contentId: number | null;
+  discardedAt: Date | null;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type BriefInput = { topic: unknown; authorId: unknown };
+
+const COLUMNS = {
+  id: briefs.id,
+  topic: briefs.topic,
+  authorId: briefs.authorId,
+  productionId: briefs.productionId,
+  outcome: briefs.outcome,
+  contentId: briefs.contentId,
+  discardedAt: briefs.discardedAt,
+  createdBy: briefs.createdBy,
+  createdAt: briefs.createdAt,
+  updatedAt: briefs.updatedAt,
+};
+
+/** A pauta aguarda enquanto não tem produção nem descarte. */
+export function isWaiting(brief: Pick<Brief, 'productionId' | 'discardedAt'>): boolean {
+  return brief.productionId === null && brief.discardedAt === null;
+}
+
+/** Pautas do site, na ordem da fila. */
+export async function listBriefs(
+  db: Executor,
+  actor: Actor,
+  siteId: string,
+): Promise<Result<Brief[]>> {
+  const allowed = requireRole(actor, 'site.read');
+  if (!allowed.ok) return allowed;
+  const rows = await db
+    .select(COLUMNS)
+    .from(briefs)
+    .where(eq(briefs.siteId, siteId))
+    .orderBy(asc(briefs.position), asc(briefs.id));
+  return { ok: true, value: rows };
+}
+
+/** Cria a pauta no fim da fila do site. */
+export async function createBrief(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  input: BriefInput,
+): Promise<Result<Brief>> {
+  const allowed = requireRole(actor, 'content.write');
+  if (!allowed.ok) return allowed;
+  const parsed = parseInput(input);
+  if (!parsed.ok) return parsed;
+
+  const site = await lockSite(tx, siteId);
+  if (!site.ok) return site;
+  const author = await checkAuthor(tx, siteId, parsed.value.authorId);
+  if (!author.ok) return author;
+
+  const [last] = await tx
+    .select({ position: max(briefs.position) })
+    .from(briefs)
+    .where(eq(briefs.siteId, siteId));
+  const [row] = await tx
+    .insert(briefs)
+    .values({
+      siteId,
+      ...parsed.value,
+      position: (last?.position ?? -1) + 1,
+      createdBy: actor.email,
+    })
+    .returning(COLUMNS);
+  if (row === undefined) throw new Error('Falha ao criar a pauta');
+  return { ok: true, value: row };
+}
+
+/** Troca tema e autor de uma pauta que aguarda. */
+export async function updateBrief(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  briefId: number,
+  input: BriefInput,
+): Promise<Result<Brief>> {
+  const allowed = requireRole(actor, 'content.write');
+  if (!allowed.ok) return allowed;
+  const parsed = parseInput(input);
+  if (!parsed.ok) return parsed;
+
+  const site = await lockSite(tx, siteId);
+  if (!site.ok) return site;
+  const current = await waitingBrief(tx, siteId, briefId);
+  if (!current.ok) return current;
+  const author = await checkAuthor(tx, siteId, parsed.value.authorId);
+  if (!author.ok) return author;
+
+  const [row] = await tx
+    .update(briefs)
+    .set({ ...parsed.value, updatedAt: new Date() })
+    .where(eq(briefs.id, briefId))
+    .returning(COLUMNS);
+  if (row === undefined) throw new Error('Falha ao editar a pauta');
+  return { ok: true, value: row };
+}
+
+/** Exclui uma pauta que aguarda. */
+export async function deleteBrief(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  briefId: number,
+): Promise<Result<void>> {
+  const allowed = requireRole(actor, 'content.write');
+  if (!allowed.ok) return allowed;
+
+  const site = await lockSite(tx, siteId);
+  if (!site.ok) return site;
+  const current = await waitingBrief(tx, siteId, briefId);
+  if (!current.ok) return current;
+  await tx.delete(briefs).where(eq(briefs.id, briefId));
+  return { ok: true, value: undefined };
+}
+
+/**
+ * Muda a ordem das pautas que aguardam. Recebe a fila inteira delas, na nova ordem: lista com
+ * pauta a mais, a menos, repetida ou que já não aguarda é recusada, para quem reordena sobre
+ * uma fila velha ver o erro em vez de aplicar uma ordem que não viu. As pautas que aguardam
+ * passam a ocupar, na nova ordem, as mesmas posições que ocupavam; as demais não se movem.
+ */
+export async function reorderBriefs(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  briefIds: readonly number[],
+): Promise<Result<void>> {
+  const allowed = requireRole(actor, 'content.write');
+  if (!allowed.ok) return allowed;
+
+  const site = await lockSite(tx, siteId);
+  if (!site.ok) return site;
+  const waiting = await tx
+    .select({ id: briefs.id, position: briefs.position })
+    .from(briefs)
+    .where(and(eq(briefs.siteId, siteId), isNull(briefs.productionId), isNull(briefs.discardedAt)))
+    .orderBy(asc(briefs.position), asc(briefs.id));
+
+  const waitingIds = new Set(waiting.map((brief) => brief.id));
+  const sameQueue =
+    briefIds.length === waiting.length &&
+    new Set(briefIds).size === briefIds.length &&
+    briefIds.every((id) => waitingIds.has(id));
+  if (!sameQueue) {
+    return {
+      ok: false,
+      issues: [
+        {
+          code: 'brief.stale_order',
+          message: 'A fila mudou: recarregue e ordene de novo as pautas que aguardam',
+          path: ['briefIds'],
+        },
+      ],
+    };
+  }
+
+  // As posições das que aguardam, em ordem; a nova fila as ocupa na mesma sequência.
+  const slots = waiting.map((brief) => brief.position);
+  const updatedAt = new Date();
+  for (const [index, id] of briefIds.entries()) {
+    const position = slots[index] ?? index;
+    const before = waiting.find((brief) => brief.id === id);
+    if (before?.position === position) continue;
+    await tx.update(briefs).set({ position, updatedAt }).where(eq(briefs.id, id));
+  }
+  return { ok: true, value: undefined };
+}
+
+function parseInput(input: BriefInput): Result<{ topic: string; authorId: number }> {
+  const issues: Issue[] = [];
+  const topic = typeof input.topic === 'string' ? input.topic.trim() : '';
+  if (topic === '') {
+    issues.push({ code: 'brief.topic_required', message: 'Informe o tema', path: ['topic'] });
+  }
+  const { authorId } = input;
+  if (typeof authorId !== 'number' || !Number.isInteger(authorId) || authorId <= 0) {
+    issues.push({ code: 'brief.author_required', message: 'Escolha o autor', path: ['authorId'] });
+  }
+  if (issues.length > 0) return { ok: false, issues };
+  return { ok: true, value: { topic, authorId: authorId as number } };
+}
+
+/** Confirma que o site existe e trava a linha dele até o fim da transação. */
+async function lockSite(tx: Executor, siteId: string): Promise<Result<void>> {
+  const [site] = await tx
+    .select({ id: sites.id })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .for('update');
+  if (site === undefined) {
+    return {
+      ok: false,
+      issues: [{ code: 'site.not_found', message: `Site ${siteId} não encontrado`, path: [] }],
+    };
+  }
+  return { ok: true, value: undefined };
+}
+
+async function checkAuthor(tx: Executor, siteId: string, authorId: number): Promise<Result<void>> {
+  const [author] = await tx
+    .select({ id: authors.id })
+    .from(authors)
+    .where(and(eq(authors.siteId, siteId), eq(authors.id, authorId)));
+  if (author === undefined) {
+    return {
+      ok: false,
+      issues: [
+        {
+          code: 'brief.author_not_found',
+          message: 'O autor não existe neste site',
+          path: ['authorId'],
+        },
+      ],
+    };
+  }
+  return { ok: true, value: undefined };
+}
+
+/** A pauta do site, se ainda aguarda; senão, o motivo da recusa. */
+async function waitingBrief(tx: Executor, siteId: string, briefId: number): Promise<Result<void>> {
+  const [brief] = await tx
+    .select({ productionId: briefs.productionId, discardedAt: briefs.discardedAt })
+    .from(briefs)
+    .where(and(eq(briefs.siteId, siteId), eq(briefs.id, briefId)));
+  if (brief === undefined) {
+    return {
+      ok: false,
+      issues: [{ code: 'brief.not_found', message: `Pauta ${briefId} não encontrada`, path: [] }],
+    };
+  }
+  if (!isWaiting(brief)) {
+    return {
+      ok: false,
+      issues: [
+        {
+          code: 'brief.not_waiting',
+          message: 'A pauta já entrou em produção ou foi descartada',
+          path: [],
+        },
+      ],
+    };
+  }
+  return { ok: true, value: undefined };
+}

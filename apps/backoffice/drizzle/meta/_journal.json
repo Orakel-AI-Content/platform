@@ -309,6 +309,13 @@
       "when": 1796388421868,
       "tag": "0043_instrucoes_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796481557616,
+      "tag": "0044_fila_de_pautas",
+      "breakpoints": true
     }
   ]
 }
