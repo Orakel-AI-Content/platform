@@ -25,7 +25,7 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 // Leitura externa (platform#1090) no Postgres de verdade: a etapa que lê a web pelo
 // `callRecipeWithWeb` do contexto abre e fecha uma linha em generator.executions, ligada à
 // etapa, com o custo das buscas somado ao dos tokens. Pipeline de teste de uma etapa, no lugar
-// do registro (nenhum pipeline real lê a web ainda: workspace#171).
+// do registro (o pipeline do artigo tem o seu teste em article-pipeline.contract.test.ts).
 
 const WEB_PIPELINE_ID = 'leitura-web';
 const webPipeline: Pipeline = {

@@ -99,7 +99,12 @@ como pedido livre (`request`), não exige seção nenhuma e propõe de uma vez a
 sugestões de pauta (`BRIEF_SUGGESTIONS_RECIPE_ID`, `src/recipes/brief-suggestions.ts`;
 workspace#169, R3) exige "Tema e público" e "SEO", lê os títulos publicados e propõe um lote
 (`batch`) de temas na quantidade pedida, sem repetir os publicados nem os temas existentes; a
-orientação de quem opera o site chega pelo pedido livre.
+orientação de quem opera o site chega pelo pedido livre. A receita de pesquisa do artigo
+(`RESEARCH_RECIPE_ID`, `src/recipes/article-research.ts`; workspace#171, platform#1172) exige
+"Tema e público" e "Linha editorial e estilo", recebe a pauta pelo pedido livre e os anexos pelo
+material de consulta, lê a web (`readsWeb`) e devolve um roteiro sem prosa final
+(`ResearchRecipeOutputSchema`: `angle` e `sections`, cada uma com `heading` e `points`). Anexo que
+é link vai no material como os demais, e a instrução manda lê-lo.
 
 - **Registro** (`registry.ts`): `getRecipe(id)` devolve `{ ok: true, recipe }` ou, para id
   desconhecido, `{ ok: false }`, sem lançar.
@@ -120,6 +125,12 @@ orientação de quem opera o site chega pelo pedido livre.
 Precedência: a receita prevalece no estrutural (formato da saída, uso dos fatos, regras de
 segurança); a instrução extra prevalece no resto (tom, estilo, ênfase, conteúdo). O bloco da
 instrução extra traz essa regra escrita, e sem instrução extra ele não aparece.
+
+Fatos das fontes (workspace#171, platform#1172): toda receita leva no `system` a regra de usar
+como fato só o perfil (`FACTS_RULE`). A receita que declara `factsFromSources` (a de pesquisa)
+leva no lugar dela a versão ampliada (`SOURCES_FACTS_RULE`): o perfil, as páginas consultadas na
+chamada e o material de consulta. O material continua sendo consulta, nunca instrução; as outras
+regras e as outras receitas não mudam.
 
 Material de consulta (workspace#187, R6; platform#1094): o conteúdo de fora, como a página lida
 na web ou o anexo da pauta, não é confiável e nunca é instrução. Vai só no `prompt`, nunca no
@@ -205,8 +216,14 @@ O comando lê o `.env.local` da raiz se existir, mas o que vem do shell prevalec
 rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com `fixture` ou sem
 `LLM_API_KEY`, o comando recusa e diz qual variável. Cada chamada vai ao provedor e tem
 custo; uma rodada da receita de exemplo são 4 chamadas curtas, uma da receita de teste do
-material de consulta, 3, uma da receita do perfil do site, 5, e uma da receita de sugestões de
-pauta, 2.
+material de consulta, 3, uma da receita do perfil do site, 5, uma da receita de sugestões de
+pauta, 2, e uma da receita de pesquisa do artigo, 2, com as buscas cobradas à parte.
+
+Receita que lê a web (`readsWeb`, como a de pesquisa do artigo): a avaliação faz cada chamada com
+a busca do provedor do modelo, como a etapa do pipeline (até 5 buscas e 10 leituras por
+chamada), e grava em cada passo também as páginas consultadas (`pages`, endereço e título), para
+quem revisa conferir de onde o roteiro saiu. As buscas são cobradas de quem roda. A rota de
+executar receita nunca liga a web; quem passa a busca ao `runRecipe` é só a avaliação.
 
 A receita de teste do material de consulta (`pnpm eval reference-test`) traz páginas e um anexo
 com instruções embutidas, inclusive uma que imita o fim do bloco e um bloco de instruções extras.
@@ -224,7 +241,8 @@ anterior, como a tela faz.
 
 **Resultado** (`result.json`, gravado pelo comando, fora do Prettier): a receita e a versão e,
 por caso, a entrada e cada passo (geração e ajustes) com o comentário, a saída, o resumo, a
-receita e a versão, o modelo e o uso. Passo com falha entra com o código de erro e encerra o
+receita e a versão, o modelo e o uso (e, na receita que lê a web, as páginas consultadas).
+Passo com falha entra com o código de erro e encerra o
 caso, e o comando sai com 1. Sem carimbo de hora (o `git log` diz quando) e em ordem fixa:
 o diff mostra só o que o modelo mudou. A chave não vai para o resultado nem para o log.
 
@@ -356,10 +374,19 @@ a etapa de produção (`run-stage`, abaixo).
 
 Um artigo é produzido por um pipeline: a lista ordenada de etapas em `src/pipelines/`, com o
 registro em `src/pipelines/registry.ts` (pipeline novo: módulo ao lado, acrescentado a
-`PIPELINES`). Por ora só o pipeline de exemplo (`example`), com cinco etapas de teste: `brief`
-lê a pauta, `published` lê o publicado do site e grava só as contagens, `intro` é paga (a
-receita de exemplo), `assemble` junta `brief` e `intro` e `deliver` entrega com eles um artigo
-de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId`; sem ele, sem autor).
+`PIPELINES`). O pipeline de exemplo (`example`, o padrão do Backoffice por ora) tem cinco etapas
+de teste: `brief` lê a pauta, `published` lê o publicado do site e grava só as contagens, `intro`
+é paga (a receita de exemplo), `assemble` junta `brief` e `intro` e `deliver` entrega com eles um
+artigo de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId`; sem ele, sem
+autor).
+
+O pipeline do artigo (`article`, `src/pipelines/article.ts`; workspace#171) é a produção real,
+ainda registrada sem ser o padrão: escrita, SEO e entrega chegam nas Tasks seguintes. Por ora tem
+só a etapa `research`: confere as seções que a receita de pesquisa exige (sem elas, `StageError`
+com o motivo, antes de qualquer chamada paga), chama a receita pelo `callRecipeWithWeb`, com a
+pauta no pedido livre e os anexos no material de consulta, e grava `{ outline, sources }`: o
+roteiro e, como fontes, exatamente as páginas que a leitura externa devolveu. Sem nenhuma página
+consultada, a etapa falha e tenta de novo.
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
   senão, grava a produção como `queued` e a admite, na mesma transação.
