@@ -390,7 +390,12 @@ de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId`; sem 
   executadas no provedor, com até 5 buscas e 10 leituras por chamada e 20 mil tokens por página.
   No `fixture`, são duas ferramentas locais com uma página fixa, sem rede. Não há parâmetro de
   ferramenta, e o `generateLogged` recusa outro conjunto antes de abrir a execução. As buscas
-  cobradas entram no `cost_usd` da execução, junto com os tokens.
+  cobradas entram no `cost_usd` da execução, junto com os tokens. A chamada devolve
+  `{ output, pages }`: a saída da receita e as páginas consultadas, cada uma com endereço e
+  título, uma vez cada. Elas saem dos resultados das ferramentas (o resultado de uma busca ou uma
+  leitura que deu certo), nunca do texto do modelo; leitura que falhou não entra. Sem título, vale
+  o da busca do mesmo endereço e, sem nenhum, o próprio endereço. No `fixture`, é a página fixa
+  (`FIXTURE_PAGE`). O motor não guarda o conteúdo das páginas.
 - **Limite de tentativas** (`src/productions/stop.ts`): todo job de etapa vai para a fila com
   `max_attempts` igual a `PRODUCTION_STAGE_MAX_ATTEMPTS`, e o Graphile repete a etapa que falha
   com o backoff dele (exp(n) segundos). Esgotadas as tentativas, o `job:failed` do runner para a

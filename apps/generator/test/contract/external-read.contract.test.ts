@@ -12,6 +12,7 @@ import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue } from '../../src/jobs/runner.ts';
 import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
 import { singleModel, type ResolvedModel } from '../../src/llm/model.ts';
+import { FIXTURE_PAGE } from '../../src/llm/search.ts';
 import type { Pipeline } from '../../src/pipelines/pipeline.ts';
 import { costUsd, WEB_SEARCH_PRICE_USD } from '../../src/pricing.ts';
 import { noStopNotice } from '../../src/productions/notify-stop.ts';
@@ -34,7 +35,8 @@ const webPipeline: Pipeline = {
       id: 'research',
       run: async ({ request, callRecipeWithWeb }) => {
         const prompt = buildRecipePrompt(exampleRecipe, request.profile);
-        return { ...(await callRecipeWithWeb(exampleRecipe, prompt)) };
+        const { output, pages } = await callRecipeWithWeb(exampleRecipe, prompt);
+        return { ...output, pages };
       },
     },
   ],
@@ -110,7 +112,10 @@ describe('leitura externa de uma etapa', () => {
     });
 
     expect(outcome).toBe('completed_production');
-    expect(step?.result).toEqual(OUTPUT);
+    expect(step?.result).toEqual({
+      ...(OUTPUT as object),
+      pages: [{ url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title }],
+    });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ stepId: step?.id, outcome: 'succeeded', costUsd: 0 });
     expect(rows[0]?.finishedAt).not.toBeNull();

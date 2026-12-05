@@ -72,6 +72,70 @@ describe('anthropicSearch', () => {
   });
 });
 
+describe('anthropicSearch: páginas consultadas', () => {
+  const searched = (...results: { url: string; title: string }[]) => ({
+    toolName: 'web_search',
+    output: results.map((r) => ({ ...r, type: 'web_search_result', pageAge: null })),
+  });
+  const fetched = (url: string, title?: string) => ({
+    toolName: 'web_fetch',
+    output: {
+      type: 'web_fetch_result',
+      url,
+      retrievedAt: null,
+      content: { type: 'document', ...(title === undefined ? {} : { title }), source: {} },
+    },
+  });
+
+  it('devolve endereço e título das páginas buscadas e lidas', () => {
+    const pages = anthropicSearch().pages([
+      { toolResults: [searched({ url: 'https://a.example/1', title: 'A' })] },
+      { toolResults: [fetched('https://b.example/2', 'B')] },
+    ]);
+    expect(pages).toEqual([
+      { url: 'https://a.example/1', title: 'A' },
+      { url: 'https://b.example/2', title: 'B' },
+    ]);
+  });
+
+  it('lista uma vez a página consultada mais de uma vez; o título da busca cobre a leitura sem título', () => {
+    const pages = anthropicSearch().pages([
+      {
+        toolResults: [
+          fetched('https://a.example/1'),
+          searched({ url: 'https://a.example/1', title: 'A' }),
+          searched({ url: 'https://a.example/1', title: 'A de novo' }),
+        ],
+      },
+    ]);
+    expect(pages).toEqual([{ url: 'https://a.example/1', title: 'A' }]);
+  });
+
+  it('sem título em nenhuma ocorrência, usa o endereço', () => {
+    expect(anthropicSearch().pages([{ toolResults: [fetched('https://c.example/3')] }])).toEqual([
+      { url: 'https://c.example/3', title: 'https://c.example/3' },
+    ]);
+  });
+
+  it('ignora resultado sem endereço, de outra ferramenta ou fora do formato, e passo sem resultado', () => {
+    const pages = anthropicSearch().pages([
+      {},
+      {
+        toolResults: [
+          { toolName: 'web_search', output: [{ title: 'sem endereço' }, null, 'x'] },
+          {
+            toolName: 'web_fetch',
+            output: { type: 'web_fetch_tool_result_error', url: 'https://e.example' },
+          },
+          { toolName: 'outra', output: [{ url: 'https://f.example', title: 'F' }] },
+          { toolName: 'web_search', output: 'texto' },
+        ],
+      },
+    ]);
+    expect(pages).toEqual([]);
+  });
+});
+
 describe('fixtureSearch', () => {
   it('busca e lê a página fixa sem rede, e não cobra busca', async () => {
     const { tools, billableSearches } = fixtureSearch();
@@ -83,6 +147,12 @@ describe('fixtureSearch', () => {
       tools['web_fetch']?.execute?.({ url: FIXTURE_PAGE.url }, options),
     ).resolves.toEqual(FIXTURE_PAGE);
     expect(billableSearches([{}])).toBe(0);
+  });
+
+  it('a página consultada é a fixa', () => {
+    expect(fixtureSearch().pages([])).toEqual([
+      { url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title },
+    ]);
   });
 });
 
