@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  CORRECTION_PIPELINE_ID,
   ErrorResponseSchema,
   ProduceArticleRequestSchema,
   ProduceArticleResponseSchema,
@@ -124,6 +125,7 @@ describe('POST /v1/productions', () => {
     ['fora do contrato', { ...request, siteId: '' }],
     ['com pipeline desconhecido', { ...request, pipelineId: 'nao-existe' }],
     ['com autor que não é inteiro positivo', { ...request, authorId: 0 }],
+    ['de correção sem os dados da correção', { ...request, pipelineId: CORRECTION_PIPELINE_ID }],
   ])('pedido %s: 400 bad_request, sem produção nem job', async (_, body) => {
     const res = await produce(body);
     expect(res.status).toBe(400);
