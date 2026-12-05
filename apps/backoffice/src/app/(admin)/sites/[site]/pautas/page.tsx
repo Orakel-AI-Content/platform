@@ -1,5 +1,6 @@
 import { TbPlus } from 'react-icons/tb';
 
+import { BriefSuggestions } from '@/components/briefs/BriefSuggestions';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
 import AdaptiveCard from '@/components/shared/AdaptiveCard';
 import { noRead } from '@/components/shared/ForbiddenScreen';
@@ -10,6 +11,7 @@ import { isWaiting, listBriefs } from '@/domain/briefs/briefs.ts';
 
 import { readAuthors, sitePageContext } from '../editorial-page.tsx';
 import { deleteBriefAction, reorderBriefsAction } from './actions.ts';
+import { approveBriefSuggestionsAction, suggestBriefsAction } from './suggestion-actions.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,9 +19,9 @@ export const metadata = { title: 'Pautas' };
 
 /**
  * Fila de pautas do site (workspace#169, R1 e R2), no padrão de lista: a trilha acima do cartão,
- * o título com "Nova pauta" e a fila na ordem definida pela pessoa. Ver exige site.read;
- * cadastrar, editar, excluir e arrastar, content.write (as ações só aparecem com ela, e o
- * domínio confere de novo). A fila não vai para o site: nada aqui gera mudança pendente.
+ * o título com "Sugerir pautas" e "Nova pauta" e a fila na ordem definida pela pessoa. Ver
+ * exige site.read; sugerir, cadastrar, editar, excluir e arrastar, content.write (as ações só
+ * aparecem com ela, e a ação e o domínio conferem de novo). A fila não vai para o site: nada aqui gera mudança pendente.
  */
 export default async function BriefsPage({ params }: { params: Promise<{ site: string }> }) {
   const { site: siteId } = await params;
@@ -50,12 +52,26 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
     </ButtonLink>
   ) : undefined;
 
+  const actions = canWrite ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <BriefSuggestions
+        siteId={site.id}
+        authors={authors.value.map((author) => ({ id: author.id, label: author.name }))}
+        actions={{
+          suggest: suggestBriefsAction.bind(null, site.id),
+          approve: approveBriefSuggestionsAction.bind(null, site.id),
+        }}
+      />
+      {create}
+    </div>
+  ) : undefined;
+
   return (
     <section aria-labelledby="briefs-title" className="list-width space-y-4">
       <PageTrail items={siteTrail(site, 'Pautas')} />
       <AdaptiveCard>
         <div className="flex flex-col gap-4">
-          <ListHeader id="briefs-title" title="Pautas" action={create} />
+          <ListHeader id="briefs-title" title="Pautas" action={actions} />
           <BriefsTable
             siteId={site.id}
             rows={rows}

@@ -2,8 +2,10 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BriefForm } from '@/components/briefs/BriefForm';
+import { BriefSuggestions } from '@/components/briefs/BriefSuggestions';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
 import { ListHeader } from '@/components/shared/PageHeader';
+import ButtonLink from '@/components/ui/Button/ButtonLink';
 
 // Tela Pautas (workspace#169): a fila do site da URL, com o nome do autor; "Nova pauta" e as
 // ações só com content.write. A edição parte da pauta que aguarda; a que não aguarda é 404.
@@ -44,6 +46,10 @@ vi.mock('./actions.ts', () => ({
   updateBriefAction: vi.fn(),
   deleteBriefAction: vi.fn(),
   reorderBriefsAction: vi.fn(),
+}));
+vi.mock('./suggestion-actions.ts', () => ({
+  suggestBriefsAction: vi.fn(),
+  approveBriefSuggestionsAction: vi.fn(),
 }));
 vi.mock('@/domain/briefs/briefs.ts', () => ({
   listBriefs: state.list,
@@ -104,10 +110,22 @@ describe('lista de pautas', () => {
 
   it('com content.write, "Nova pauta" no cabeçalho e no estado vazio', async () => {
     const tree = await render();
-    const action = find(tree, ListHeader)?.props.action as ReactElement<{ href: string }>;
+    const header = find(tree, ListHeader)?.props.action as ReactNode;
+    const create = find(header, ButtonLink) as ReactElement<{ href: string }>;
 
-    expect(action.props.href).toBe('/sites/exemplo-a/pautas/nova');
-    expect(find(tree, BriefsTable)?.props.emptyAction).toBe(action);
+    expect(create.props.href).toBe('/sites/exemplo-a/pautas/nova');
+    expect(find(tree, BriefsTable)?.props.emptyAction).toBe(create);
+  });
+
+  it('com content.write, "Sugerir pautas" no cabeçalho, com o site e os autores', async () => {
+    const tree = await render();
+    const suggestions = find(find(tree, ListHeader)?.props.action as ReactNode, BriefSuggestions);
+
+    expect(suggestions?.props.siteId).toBe('exemplo-a');
+    expect(suggestions?.props.authors).toEqual([
+      { id: 3, label: 'Ana Souza' },
+      { id: 5, label: 'Bruno Lima' },
+    ]);
   });
 
   it('só com site.read, a fila sem "Nova pauta" e sem ações', async () => {
@@ -115,6 +133,7 @@ describe('lista de pautas', () => {
     const tree = await render();
 
     expect(find(tree, ListHeader)?.props.action).toBeUndefined();
+    expect(find(tree, BriefSuggestions)).toBeUndefined();
     expect(find(tree, BriefsTable)?.props.canWrite).toBe(false);
     expect(find(tree, BriefsTable)?.props.emptyAction).toBeUndefined();
   });
