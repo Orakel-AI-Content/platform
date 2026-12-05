@@ -24,12 +24,18 @@ import {
 // da tela) e nada é gravado aqui: ao aceitar, a proposta vai para `onAccept` e a tela, que
 // continua sendo quem salva, a põe no formulário. Proposta, receita e resumo dos ajustes vivem
 // só enquanto o painel está aberto; o resumo devolvido em cada resposta volta no ajuste
-// seguinte, e tudo some ao aceitar, descartar ou fechar.
+// seguinte, e tudo some ao aceitar, descartar ou fechar. Opcionais, para telas que escolhem
+// do lote em vez de pôr a proposta num formulário (sugestões de pauta): campos do pedido antes
+// de gerar (`inputs`), painel sem ajuste (sem `adjust`) e aceite que grava e pode ser recusado
+// (`onAccept` devolve a promessa do resultado; recusado, o painel fica aberto com o motivo).
 
 const UNEXPECTED_FAILURE = 'Não foi possível concluir o pedido. Tente de novo.';
 
 type Proposal<T> = Extract<GenerationResult<T>, { ok: true }>;
 type Failure<T> = Exclude<GenerationResult<T>, { ok: true }>;
+
+/** Resultado de um aceite que grava: recusado, o painel continua aberto e mostra o motivo. */
+export type AcceptResult = { ok: true } | { ok: false; message: string };
 
 export type GenerationDrawerProps<T> = {
   isOpen: boolean;
@@ -37,10 +43,24 @@ export type GenerationDrawerProps<T> = {
   title: string;
   /** Pede a primeira proposta. */
   generate: () => Promise<GenerationResult<T>>;
-  /** Pede uma nova proposta a partir da atual, do comentário e do resumo anterior. */
-  adjust: (request: AdjustRequest<T>) => Promise<GenerationResult<T>>;
-  /** Recebe a proposta aceita; o painel fecha logo depois. */
-  onAccept: (output: T) => void;
+  /**
+   * Pede uma nova proposta a partir da atual, do comentário e do resumo anterior. Sem ele, o
+   * painel não oferece ajuste.
+   */
+  adjust?: (request: AdjustRequest<T>) => Promise<GenerationResult<T>>;
+  /**
+   * Recebe a proposta aceita. Sem retorno, o painel fecha logo depois; devolvendo a promessa
+   * de um `AcceptResult`, o painel espera, fecha se der certo e mostra o motivo se não der.
+   */
+  onAccept: (output: T) => void | Promise<AcceptResult>;
+  /** Campos do pedido (quantidade, orientação), mostrados antes de gerar. */
+  inputs?: ReactNode;
+  /** Texto do botão que pede a proposta; padrão "Gerar proposta". */
+  generateLabel?: string;
+  /** Texto do botão de aceite; padrão "Aceitar". */
+  acceptLabel?: string;
+  /** Desliga o aceite (nada marcado no lote, por exemplo). */
+  acceptDisabled?: boolean;
   /** Fecha o painel (Descartar, Esc, fundo ou o botão de fechar, e depois de aceitar). */
   onClose: () => void;
   /** Desenha a proposta, cujo formato varia por receita. */
@@ -62,12 +82,18 @@ export function GenerationDrawer<T>({
   onClose,
   renderOutput,
   profileHref,
+  inputs,
+  generateLabel = 'Gerar proposta',
+  acceptLabel = 'Aceitar',
+  acceptDisabled = false,
 }: GenerationDrawerProps<T>) {
   const commentId = useId();
   const [proposal, setProposal] = useState<Proposal<T> | null>(null);
   const [failure, setFailure] = useState<Failure<T> | null>(null);
   const [comment, setComment] = useState('');
   const [pending, setPending] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [acceptError, setAcceptError] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(isOpen);
   /** Última chamada, para "Tentar de novo". */
   const lastCall = useRef<(() => Promise<GenerationResult<T>>) | null>(null);
@@ -82,6 +108,8 @@ export function GenerationDrawer<T>({
       setFailure(null);
       setComment('');
       setPending(false);
+      setAccepting(false);
+      setAcceptError(null);
     }
   }
 
@@ -104,6 +132,7 @@ export function GenerationDrawer<T>({
     }
     if (current !== session.current) return;
     setPending(false);
+    setAcceptError(null);
     if (result.ok) {
       setProposal(result);
       setComment('');
@@ -115,7 +144,7 @@ export function GenerationDrawer<T>({
   };
 
   const requestAdjust = () => {
-    if (!proposal) return;
+    if (!proposal || !adjust) return;
     const request: AdjustRequest<T> = {
       currentOutput: proposal.output,
       comment: comment.trim(),
@@ -124,10 +153,27 @@ export function GenerationDrawer<T>({
     void call(() => adjust(request));
   };
 
-  const accept = () => {
+  const accept = async () => {
     if (!proposal) return;
-    onAccept(proposal.output);
-    close();
+    const current = session.current;
+    const saving = onAccept(proposal.output);
+    if (saving === undefined) {
+      close();
+      return;
+    }
+    setFailure(null);
+    setAcceptError(null);
+    setAccepting(true);
+    let result: AcceptResult;
+    try {
+      result = await saving;
+    } catch {
+      result = { ok: false, message: UNEXPECTED_FAILURE };
+    }
+    if (current !== session.current) return;
+    setAccepting(false);
+    if (result.ok) close();
+    else setAcceptError(result.message);
   };
 
   const retry = () => {
@@ -139,8 +185,14 @@ export function GenerationDrawer<T>({
       <Button type="button" variant="plain" onClick={close}>
         Descartar
       </Button>
-      <Button type="button" variant="solid" disabled={pending} onClick={accept}>
-        Aceitar
+      <Button
+        type="button"
+        variant="solid"
+        disabled={pending || accepting || acceptDisabled}
+        loading={accepting}
+        onClick={() => void accept()}
+      >
+        {acceptLabel}
       </Button>
     </div>
   ) : undefined;
@@ -157,15 +209,18 @@ export function GenerationDrawer<T>({
           )}
         </div>
 
+        {!proposal && inputs}
+
         {!proposal && !pending && (
           <div>
             <Button type="button" variant="solid" onClick={() => void call(generate)}>
-              Gerar proposta
+              {generateLabel}
             </Button>
           </div>
         )}
 
-        <ActionAlert error={failure?.reason === 'failure' ? failure.message : null} />
+        {/* Uma região só: falha do pedido ou recusa do aceite (os dois nunca coexistem). */}
+        <ActionAlert error={failure?.reason === 'failure' ? failure.message : acceptError} />
         {failure?.reason === 'failure' && (
           <div>
             <Button type="button" disabled={pending} onClick={retry}>
@@ -205,7 +260,7 @@ export function GenerationDrawer<T>({
           </section>
         )}
 
-        {proposal && (
+        {proposal && adjust && (
           <form
             className="flex flex-col gap-2"
             onSubmit={(event) => {

@@ -1,4 +1,5 @@
 import type { Issue, Result } from '@orakel/content-model';
+import { SUGGESTIONS_MAX_COUNT } from '@orakel/generator-contract';
 import type { ProductionStopReason } from '@orakel/generator-contract';
 import { and, asc, eq, isNull, max } from 'drizzle-orm';
 
@@ -101,6 +102,70 @@ export async function createBrief(
     .returning(BRIEF_COLUMNS);
   if (row === undefined) throw new Error('Falha ao criar a pauta');
   return { ok: true, value: row };
+}
+
+/** Lote de sugestões aprovadas (workspace#169, R3): os temas marcados e o autor de todos. */
+export type BriefBatchInput = { topics: unknown; authorId: unknown };
+
+/**
+ * Temas das pautas não descartadas do site, na ordem da fila, inclusive as já entregues (o
+ * artigo em revisão ainda não está no publicado): o que a receita de sugestões não pode repetir.
+ */
+export async function activeBriefTopics(
+  db: Executor,
+  actor: Actor,
+  siteId: string,
+): Promise<Result<string[]>> {
+  const allowed = requireRole(actor, 'site.read');
+  if (!allowed.ok) return allowed;
+  const rows = await db
+    .select({ topic: briefs.topic })
+    .from(briefs)
+    .where(and(eq(briefs.siteId, siteId), isNull(briefs.discardedAt)))
+    .orderBy(asc(briefs.position), asc(briefs.id));
+  return { ok: true, value: rows.map((row) => row.topic) };
+}
+
+/**
+ * Cria as pautas do lote no fim da fila, na ordem recebida e com o mesmo autor, numa gravação
+ * só: qualquer recusa (lista vazia ou grande demais, tema vazio, autor de outro site) recusa o
+ * lote inteiro.
+ */
+export async function createBriefs(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  input: BriefBatchInput,
+): Promise<Result<Brief[]>> {
+  const allowed = requireRole(actor, 'content.write');
+  if (!allowed.ok) return allowed;
+  const parsed = parseBatch(input);
+  if (!parsed.ok) return parsed;
+  const { topics, authorId } = parsed.value;
+
+  const site = await lockSite(tx, siteId);
+  if (!site.ok) return site;
+  const author = await checkAuthor(tx, siteId, authorId);
+  if (!author.ok) return author;
+
+  const [last] = await tx
+    .select({ position: max(briefs.position) })
+    .from(briefs)
+    .where(eq(briefs.siteId, siteId));
+  const first = (last?.position ?? -1) + 1;
+  const rows = await tx
+    .insert(briefs)
+    .values(
+      topics.map((topic, index) => ({
+        siteId,
+        topic,
+        authorId,
+        position: first + index,
+        createdBy: actor.email,
+      })),
+    )
+    .returning(COLUMNS);
+  return { ok: true, value: rows.sort((a, b) => a.id - b.id) };
 }
 
 /** Troca tema e autor de uma pauta que aguarda. */
@@ -209,12 +274,45 @@ function parseInput(input: BriefInput): Result<{ topic: string; authorId: number
   if (topic === '') {
     issues.push({ code: 'brief.topic_required', message: 'Informe o tema', path: ['topic'] });
   }
-  const { authorId } = input;
-  if (typeof authorId !== 'number' || !Number.isInteger(authorId) || authorId <= 0) {
-    issues.push({ code: 'brief.author_required', message: 'Escolha o autor', path: ['authorId'] });
+  const authorId = parseAuthorId(input.authorId);
+  if (authorId === undefined) issues.push(AUTHOR_REQUIRED);
+  if (issues.length > 0 || authorId === undefined) return { ok: false, issues };
+  return { ok: true, value: { topic, authorId } };
+}
+
+const AUTHOR_REQUIRED: Issue = {
+  code: 'brief.author_required',
+  message: 'Escolha o autor',
+  path: ['authorId'],
+};
+
+function parseAuthorId(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function parseBatch(input: BriefBatchInput): Result<{ topics: string[]; authorId: number }> {
+  const issues: Issue[] = [];
+  const list: unknown[] = Array.isArray(input.topics) ? input.topics : [];
+  const topics = list.map((topic) => (typeof topic === 'string' ? topic.trim() : ''));
+  if (topics.length === 0) {
+    issues.push({
+      code: 'brief.topics_required',
+      message: 'Marque ao menos uma sugestão',
+      path: ['topics'],
+    });
+  } else if (topics.length > SUGGESTIONS_MAX_COUNT) {
+    issues.push({
+      code: 'brief.topics_too_many',
+      message: `Aprove no máximo ${String(SUGGESTIONS_MAX_COUNT)} sugestões de uma vez`,
+      path: ['topics'],
+    });
+  } else if (topics.some((topic) => topic === '')) {
+    issues.push({ code: 'brief.topic_required', message: 'Informe o tema', path: ['topics'] });
   }
-  if (issues.length > 0) return { ok: false, issues };
-  return { ok: true, value: { topic, authorId: authorId as number } };
+  const authorId = parseAuthorId(input.authorId);
+  if (authorId === undefined) issues.push(AUTHOR_REQUIRED);
+  if (issues.length > 0 || authorId === undefined) return { ok: false, issues };
+  return { ok: true, value: { topics, authorId } };
 }
 
 /** Confirma que o site existe e trava a linha dele até o fim da transação. */

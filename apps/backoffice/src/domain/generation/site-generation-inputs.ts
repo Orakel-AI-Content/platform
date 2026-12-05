@@ -17,15 +17,19 @@ export type SiteGenerationInputs = Pick<ProduceArticleRequest, 'profile' | 'extr
   source: RunSource;
 };
 
-/** Perfil salvo, instrução extra do tipo (ausente se não houver) e origem do site. */
+/**
+ * Perfil salvo, instrução extra do tipo (ausente se não houver) e origem do site. Sem `kind`
+ * (geração sem tipo de instrução extra, como as sugestões de pauta), só perfil e origem.
+ */
 export async function siteGenerationInputs(
   db: Executor,
   siteId: string,
-  kind: ExtraInstructionKind,
+  kind?: ExtraInstructionKind,
 ): Promise<SiteGenerationInputs> {
   // Em sequência: o executor pode ser uma transação, que não aceita consultas simultâneas.
   const profile = await siteProfileForGenerator(db, siteId);
-  const extraInstructions = await extraInstructionForGenerator(db, siteId, kind);
+  const extraInstructions =
+    kind === undefined ? undefined : await extraInstructionForGenerator(db, siteId, kind);
   return toGenerationInputs(siteId, profile, extraInstructions);
 }
 
