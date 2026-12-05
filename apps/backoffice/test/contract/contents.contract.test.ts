@@ -1082,6 +1082,23 @@ describe('corrigir em revisão (#750)', () => {
     expect(await countReviewQueues(db, SYSTEM_ACTOR)).toEqual({ ok: true, value: { [SITE]: 1 } });
   });
 
+  it('mudar só o texto alternativo da capa grava a N+1 em revisão com ele (#1193)', async () => {
+    await inReview();
+    const current = await latest(1);
+    expect(current.coverMediaId).toBeDefined();
+
+    const result = await amend(1, 2, { ...current, coverAlt: 'Mesa posta para o almoço' });
+
+    expect(result).toEqual({ ok: true, value: { version: 3, created: true } });
+    const rows = await versions(1);
+    expect(rows.map((row) => [row.version, row.status])).toEqual([
+      [1, 'publicado'],
+      [2, 'substituido'],
+      [3, 'em_revisao'],
+    ]);
+    expect(rows[2]?.data.coverAlt).toBe('Mesa posta para o almoço');
+  });
+
   it('metadado que não é texto mantém valor original e políticas e derruba a visualização', async () => {
     await inReview();
 
