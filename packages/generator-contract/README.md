@@ -133,6 +133,34 @@ Estados (`PRODUCTION_STATUSES`): `queued` (em espera por vaga), `running` (em pr
 pela posição; uma etapa não se repete entre as concluídas nem aparece lá enquanto está em curso
 ou é a da parada. Tetos: `BRIEF_MAX_LENGTH`, `ATTACHMENT_MAX_LENGTH` e `ATTACHMENTS_MAX_COUNT`.
 
+## Avaliação do artigo
+
+O motor avalia o artigo antes de entregá-lo, e o Backoffice guarda a avaliação por versão e a
+mostra na revisão. A avaliação só informa: nunca aprova nem impede a aprovação. Os pontos e os
+vereditos do parecer são os do parecer automático do Backoffice.
+
+```ts
+import { ArticleAssessmentSchema } from '@orakel/generator-contract';
+
+const assessment = ArticleAssessmentSchema.parse(body);
+if (assessment.score < 4 || assessment.manipulationSignals.length > 0) markForReview(assessment);
+```
+
+| Schema                    | Sentido            | Conteúdo                                                                                                                                                                                     |
+| ------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ArticleAssessmentSchema` | motor → Backoffice | `score` (inteiro de 1 a 5), `criteria` (um motivo por critério de `ASSESSMENT_CRITERIA`), `opinion` (os três pontos de `OPINION_POINT_KEYS`) e `manipulationSignals` (lista, pode ser vazia) |
+
+Critérios (`ASSESSMENT_CRITERIA`): `estrutura_blocos`, `tamanho`, `valor_original`,
+`trechos_repetidos` e `links_internos`; todos são obrigatórios. Pontos do parecer
+(`OPINION_POINT_KEYS`): `valor_original`, `politicas_anuncios_afiliados` e `linha_editorial`,
+todos obrigatórios. Vereditos (`OPINION_VERDICTS`): `atende`, `nao_atende` e `inconclusivo`
+exigem `justification` e ao menos um trecho em `excerpts`; `nao_avaliado` (o ponto que não foi
+avaliado, como a linha editorial de um site sem contexto editorial) não traz nenhum dos dois.
+Cada sinal de manipulação (`ManipulationSignalSchema`) traz `description` e ao menos um trecho
+do artigo. Os trechos são copiados literalmente do artigo e não são aparados. Tetos:
+`CRITERION_REASON_MAX_LENGTH`, `JUSTIFICATION_MAX_LENGTH`, `SIGNAL_DESCRIPTION_MAX_LENGTH`,
+`EXCERPT_MAX_LENGTH`, `EXCERPTS_MAX_COUNT` e `MANIPULATION_SIGNALS_MAX_COUNT`.
+
 ## Custo do artigo e gerações do site
 
 As duas respostas das telas de custo (workspace#167). Cada total vem com a lista que ele soma, e
