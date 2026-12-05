@@ -36,6 +36,7 @@ import { startProduction } from '../../src/productions/start.ts';
 import { stopProductionsOnExhaustion } from '../../src/productions/stop.ts';
 import { fakeContents, type FakeContents } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
+import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
 
 // Produção em etapas (platform#1067) no Postgres de verdade, com a fila do motor
 // (generator_worker) e o modelo fixture: o pipeline de exemplo de ponta a ponta, a etapa já
@@ -115,6 +116,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
   return {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: model }),
+    imageModel: fixtureImageModel(),
     log,
     logger,
     maxAttempts: MAX_ATTEMPTS,
@@ -225,6 +227,7 @@ describe('produção em etapas', () => {
         logger,
         db,
         models: deps().models,
+        imageModel: deps().imageModel,
         log,
         stallMinutes: 60,
         maxAttempts: MAX_ATTEMPTS,
@@ -541,6 +544,7 @@ function startQueue(languageModel: MockLanguageModelV4, maxAttempts: number): vo
       logger,
       db,
       models,
+      imageModel: fixtureImageModel(),
       log,
       maxAttempts,
       maxRunning: 2,

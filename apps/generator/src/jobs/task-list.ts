@@ -5,6 +5,7 @@ import type { DeliverContent } from '../backoffice/contents.ts';
 import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import type { ExecutionLog } from '../executions.ts';
+import type { ResolvedImageModel } from '../llm/image.ts';
 import type { ModelSet } from '../llm/model.ts';
 import type { NotifyStop } from '../productions/notify-stop.ts';
 import { createErrorTestTask, ERROR_TEST_TASK } from './tasks/error-test.ts';
@@ -17,6 +18,8 @@ export interface GeneratorTaskDeps {
   logger: Logger;
   db: Db;
   models: ModelSet;
+  /** Modelo de imagem (IMAGE_MODEL), já resolvido no boot. */
+  imageModel: ResolvedImageModel;
   log: ExecutionLog;
   /** Prazo sem progresso da varredura (PRODUCTION_STALL_MINUTES). */
   stallMinutes: number;

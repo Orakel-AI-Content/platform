@@ -9,7 +9,8 @@
 //    pelo generateLogged, com a execução ligada à etapa (`executions.step_id`): sem a linha
 //    aberta, não há chamada. A leitura da web leva só as ferramentas de buscar e ler da busca do
 //    provedor do modelo (llm/search.ts) e devolve, com a saída, as páginas consultadas. A leitura
-//    do publicado vai presa ao site do pedido; a entrega do artigo, ao site e à chave de entrega
+//    do publicado vai presa ao site do pedido; a chamada de imagem passa pelo generateImageLogged,
+//    também ligada à etapa, com o custo por imagem no mesmo teto; a entrega do artigo, ao site e à chave de entrega
 //    da produção (`production:<id>`, a mesma em toda tentativa), que torna a repetição da entrega
 //    idempotente no Backoffice (platform#1074).
 // 4. Numa transação só: grava o resultado e o fim da etapa, marca o progresso da produção e
@@ -31,6 +32,8 @@ import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import { executions, productionSteps, productions } from '../db/schema.ts';
 import type { ExecutionLog } from '../executions.ts';
+import { generateImageLogged } from '../llm/generate-image.ts';
+import type { ResolvedImageModel } from '../llm/image.ts';
 import type { ModelSet } from '../llm/model.ts';
 import { searchFor, type WebSearch } from '../llm/search.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
@@ -50,6 +53,8 @@ export const STAGE_PROVIDER_TIMEOUT_MS = 80_000;
 export type RunStageDeps = {
   db: Db;
   models: ModelSet;
+  /** Modelo de imagem (IMAGE_MODEL), já resolvido no boot. */
+  imageModel: ResolvedImageModel;
   log: ExecutionLog;
   logger: Logger;
   /** Tentativas da etapa seguinte, ao enfileirá-la (PRODUCTION_STAGE_MAX_ATTEMPTS). */
@@ -191,6 +196,15 @@ export async function runStage(
     if (before.has(row.step)) previous[row.step] = row.result as StageResult;
   }
 
+  const now = deps.now ?? (() => new Date());
+  const timeoutMs = deps.timeoutMs ?? STAGE_PROVIDER_TIMEOUT_MS;
+  // As entradas que toda execução da etapa grava, de receita ou de imagem.
+  const inputs = RunInputsSchema.parse({
+    mode: 'generate',
+    profile: request.profile,
+    extraInstructions: request.extraInstructions,
+  });
+
   // A chamada paga da etapa; com `web`, a leitura externa, com a busca do provedor do modelo.
   const callPaid = async <Output>(
     recipe: Recipe<Output>,
@@ -201,23 +215,9 @@ export async function runStage(
     const model = deps.models.forRecipe(recipe.id);
     const search: WebSearch | undefined = web ? searchFor(model.provider) : undefined;
     const result = await generateLogged(
-      {
-        log: deps.log,
-        now: deps.now ?? (() => new Date()),
-        timeoutMs: deps.timeoutMs ?? STAGE_PROVIDER_TIMEOUT_MS,
-        logger,
-      },
+      { log: deps.log, now, timeoutMs, logger },
       model,
-      {
-        source: { siteId: request.siteId },
-        recipe: ref,
-        inputs: RunInputsSchema.parse({
-          mode: 'generate',
-          profile: request.profile,
-          extraInstructions: request.extraInstructions,
-        }),
-        stepId: step.id,
-      },
+      { source: { siteId: request.siteId }, recipe: ref, inputs, stepId: step.id },
       {
         ...prompt,
         schema: recipe.outputSchema,
@@ -236,6 +236,16 @@ export async function runStage(
     previous,
     callRecipe: async (recipe, prompt) => (await callPaid(recipe, prompt, false)).output,
     callRecipeWithWeb: (recipe, prompt) => callPaid(recipe, prompt, true),
+    generateImage: async (prompt) => {
+      const generated = await generateImageLogged(
+        { log: deps.log, now, timeoutMs, logger },
+        deps.imageModel,
+        { source: { siteId: request.siteId }, inputs, stepId: step.id },
+        prompt,
+      );
+      if (!generated.ok) throw new StageError(`Imagem: ${generated.message}`);
+      return generated.image;
+    },
     readPublished: () => deps.readPublished(request.siteId),
     deliver: (content) =>
       deps.deliverContent({

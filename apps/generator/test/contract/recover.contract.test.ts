@@ -33,6 +33,7 @@ import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts'
 import { startProduction } from '../../src/productions/start.ts';
 import { fakeContents } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
+import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
 
 // Recuperação depois de queda (platform#1068) no Postgres de verdade: o processo anterior morreu
 // com o job de uma etapa travado e a chamada paga aberta; a partida seguinte fecha a execução,
@@ -94,6 +95,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
   return {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: model }),
+    imageModel: fixtureImageModel(),
     log,
     logger,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,

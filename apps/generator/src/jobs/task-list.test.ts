@@ -13,6 +13,7 @@ import { RUN_STAGE_TASK } from './tasks/run-stage.ts';
 import { SWEEP_STALLED_TASK } from './tasks/sweep-stalled.ts';
 import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../env.ts';
 import { noStopNotice } from '../productions/notify-stop.ts';
+import { fixtureImageModel } from '../llm/image-fixture.ts';
 
 function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
   return {
@@ -20,6 +21,7 @@ function deps(logger: GeneratorTaskDeps['logger']): GeneratorTaskDeps {
     // A sonda e o payload inválido não tocam no banco.
     db: {} as Db,
     models: singleModel(resolveModel('fixture')),
+    imageModel: fixtureImageModel(),
     log: memoryExecutionLog(),
     stallMinutes: 60,
     maxAttempts: 3,

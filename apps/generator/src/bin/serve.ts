@@ -5,7 +5,7 @@
 // sai com 1 e uma linha no log que cita a variável, nunca o valor. O pool do banco abre aqui e
 // só conecta na primeira consulta (o boot não espera o Postgres); serve as consultas, o registro
 // de execuções e a fila, e as migrações rodam antes, no generator-migrate. Os modelos do LLM (o
-// padrão e o de cada receita) são resolvidos aqui, uma vez.
+// padrão e o de cada receita) e o de imagem (IMAGE_MODEL) são resolvidos aqui, uma vez.
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
 // os mesmos modelos e o mesmo registro de execuções do HTTP, e leem o publicado no Backoffice
@@ -36,6 +36,7 @@ import { EnvError, parseEnv } from '../env.ts';
 import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
+import { resolveImageModel } from '../llm/image.ts';
 import { resolveModels } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
 import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
@@ -104,6 +105,7 @@ export async function serve(
   }
   const sentry = initSentry('generator', parsed.SENTRY_DSN, { filter: generatorEventFilter });
   const models = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, parsed.LLM_API_KEY);
+  const imageModel = resolveImageModel(parsed.IMAGE_MODEL);
   const pool = createPool(parsed.DATABASE_URL, logger);
   const db = createDb(pool);
   const readPublished = createPublishedReader({
@@ -124,6 +126,7 @@ export async function serve(
       version: parsed.GENERATOR_VERSION,
       model: models.default.id,
       recipeModels: parsed.LLM_RECIPE_MODELS,
+      imageModel: imageModel.id,
       maxRunningProductions: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
       sentry,
       stopNotice: parsed.SLACK_WEBHOOK_URL !== undefined,
@@ -142,6 +145,7 @@ export async function serve(
     logger,
     db,
     models,
+    imageModel,
     log: createExecutionLog(db),
     stallMinutes: parsed.PRODUCTION_STALL_MINUTES,
     ...admission,
