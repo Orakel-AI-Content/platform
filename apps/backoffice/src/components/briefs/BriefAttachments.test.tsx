@@ -73,9 +73,12 @@ const fileInput = () => document.querySelector<HTMLInputElement>('input[type="fi
 const textFile = (name: string, content: string, type = 'text/plain') =>
   new File([content], name, { type });
 
-// O arquivo é lido no navegador antes da resposta aparecer: na máquina lenta do CI, o prazo
-// padrão de 1 s não basta (como o `AFTER_SAVE` do `ContentEditor`).
-const AFTER_READ = { timeout: 5000 };
+// O `Upload` fica desligado enquanto o envio anterior termina, e a recusa aparece antes disso:
+// enviar com o campo desligado não faz nada (o user-event ignora), então espera ele voltar.
+async function upload(user: ReturnType<typeof userEvent.setup>, file: File) {
+  await waitFor(() => expect(fileInput().disabled).toBe(false));
+  await user.upload(fileInput(), file);
+}
 
 describe('anexos da pauta', () => {
   it('lista cada anexo com o tipo, o nome do arquivo e o conteúdo; o link abre fora', () => {
@@ -147,26 +150,22 @@ describe('anexos da pauta', () => {
     const { add } = renderAttachments();
     expect(fileInput().accept).toBe('.txt,.md');
 
-    await user.upload(fileInput(), textFile('pesquisa.md', '  # Pesquisa\n\nDados.  ', ''));
-    await waitFor(
-      () =>
-        expect(add).toHaveBeenCalledWith({
-          kind: 'reference',
-          value: '# Pesquisa\n\nDados.',
-          fileName: 'pesquisa.md',
-        }),
-      AFTER_READ,
+    await upload(user, textFile('pesquisa.md', '  # Pesquisa\n\nDados.  ', ''));
+    await waitFor(() =>
+      expect(add).toHaveBeenCalledWith({
+        kind: 'reference',
+        value: '# Pesquisa\n\nDados.',
+        fileName: 'pesquisa.md',
+      }),
     );
 
-    await user.upload(fileInput(), textFile('notas.TXT', 'Notas'));
-    await waitFor(
-      () =>
-        expect(add).toHaveBeenLastCalledWith({
-          kind: 'reference',
-          value: 'Notas',
-          fileName: 'notas.TXT',
-        }),
-      AFTER_READ,
+    await upload(user, textFile('notas.TXT', 'Notas'));
+    await waitFor(() =>
+      expect(add).toHaveBeenLastCalledWith({
+        kind: 'reference',
+        value: 'Notas',
+        fileName: 'notas.TXT',
+      }),
     );
   });
 
@@ -175,26 +174,20 @@ describe('anexos da pauta', () => {
     const user = userEvent.setup({ applyAccept: false });
     const { add } = renderAttachments();
 
-    await user.upload(fileInput(), textFile('relatorio.pdf', 'PDF', 'application/pdf'));
+    await upload(user, textFile('relatorio.pdf', 'PDF', 'application/pdf'));
     expect(
-      await screen.findByText(
-        '“relatorio.pdf” não é .txt ou .md: envie um arquivo de texto.',
-        {},
-        AFTER_READ,
-      ),
+      await screen.findByText('“relatorio.pdf” não é .txt ou .md: envie um arquivo de texto.'),
     ).toBeTruthy();
 
-    await user.upload(fileInput(), textFile('longo.md', 'a'.repeat(ATTACHMENT_MAX_LENGTH + 1)));
+    await upload(user, textFile('longo.md', 'a'.repeat(ATTACHMENT_MAX_LENGTH + 1)));
     expect(
       await screen.findByText(
         `“longo.md” passa de ${ATTACHMENT_MAX_LENGTH.toLocaleString('pt-BR')} caracteres.`,
-        {},
-        AFTER_READ,
       ),
     ).toBeTruthy();
 
-    await user.upload(fileInput(), textFile('vazio.txt', '   '));
-    expect(await screen.findByText('“vazio.txt” está vazio.', {}, AFTER_READ)).toBeTruthy();
+    await upload(user, textFile('vazio.txt', '   '));
+    expect(await screen.findByText('“vazio.txt” está vazio.')).toBeTruthy();
     expect(add).not.toHaveBeenCalled();
   });
 
@@ -209,11 +202,9 @@ describe('anexos da pauta', () => {
     );
     renderAttachments({ add });
 
-    await user.upload(fileInput(), textFile('notas.md', 'Notas'));
+    await upload(user, textFile('notas.md', 'Notas'));
 
-    expect(
-      await screen.findByText('A pauta já tem o máximo de 10 anexos', {}, AFTER_READ),
-    ).toBeTruthy();
+    expect(await screen.findByText('A pauta já tem o máximo de 10 anexos')).toBeTruthy();
   });
 
   it('remove um anexo depois de confirmar', async () => {
