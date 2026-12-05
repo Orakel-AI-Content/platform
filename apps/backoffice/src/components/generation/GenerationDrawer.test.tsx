@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { APP_ELEMENT_ID } from '@/components/ui/utils/modalApp';
 
-import { GenerationDrawer } from './GenerationDrawer.tsx';
+import { GenerationDrawer, type AcceptResult } from './GenerationDrawer.tsx';
 import type { AdjustRequest, GenerationResult } from './generationResult.ts';
 
 // Geração assistida comum (#1027): pedir, ver a proposta com receita e versão, ajustar com o
@@ -332,5 +332,100 @@ describe('GenerationDrawer', () => {
     dialog = await open(user);
     expect(within(dialog).queryByText('Primeira proposta')).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Gerar proposta' })).toBeTruthy();
+  });
+});
+
+describe('GenerationDrawer com lote e aceite que grava (sugestões de pauta)', () => {
+  function BatchHost({
+    generate,
+    onAccept,
+    acceptDisabled = false,
+  }: {
+    generate: () => Promise<Result>;
+    onAccept: (output: Output) => Promise<AcceptResult>;
+    acceptDisabled?: boolean;
+  }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Gerar com IA
+        </button>
+        <GenerationDrawer
+          isOpen={open}
+          title="Gerar texto"
+          generate={generate}
+          onAccept={onAccept}
+          onClose={() => setOpen(false)}
+          renderOutput={(output) => <p>{output.text}</p>}
+          inputs={
+            <label>
+              Orientação
+              <input />
+            </label>
+          }
+          generateLabel="Sugerir"
+          acceptLabel="Adicionar à fila"
+          acceptDisabled={acceptDisabled}
+        />
+      </>
+    );
+  }
+
+  it('mostra os campos do pedido antes de gerar e, sem adjust, não oferece ajuste', async () => {
+    const user = userEvent.setup();
+    render(<BatchHost generate={() => Promise.resolve(first)} onAccept={vi.fn()} />, {
+      container: app,
+    });
+    const dialog = await open(user);
+    expect(within(dialog).getByRole('textbox', { name: 'Orientação' })).toBeTruthy();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Sugerir' }));
+    await within(dialog).findByText('Primeira proposta');
+    expect(within(dialog).queryByRole('textbox', { name: 'Orientação' })).toBeNull();
+    expect(within(dialog).queryByRole('textbox', { name: 'Comentário para ajustar' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Pedir ajuste' })).toBeNull();
+  });
+
+  it('aceite recusado mantém o painel aberto com o motivo; aceito, fecha', async () => {
+    const user = userEvent.setup();
+    const saving = deferred<AcceptResult>();
+    const onAccept = vi
+      .fn<(output: Output) => Promise<AcceptResult>>()
+      .mockResolvedValueOnce({ ok: false, message: 'Escolha o autor' })
+      .mockReturnValueOnce(saving.promise);
+    render(<BatchHost generate={() => Promise.resolve(first)} onAccept={onAccept} />, {
+      container: app,
+    });
+    const dialog = await open(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Sugerir' }));
+    await within(dialog).findByText('Primeira proposta');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Adicionar à fila' }));
+    expect(await within(dialog).findByText('Escolha o autor')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Adicionar à fila' }));
+    expect(onAccept).toHaveBeenLastCalledWith({ text: 'Primeira proposta' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    saving.resolve({ ok: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('acceptDisabled desliga o aceite', async () => {
+    const user = userEvent.setup();
+    const onAccept = vi.fn<(output: Output) => Promise<AcceptResult>>();
+    render(
+      <BatchHost generate={() => Promise.resolve(first)} onAccept={onAccept} acceptDisabled />,
+      { container: app },
+    );
+    const dialog = await open(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Sugerir' }));
+    await within(dialog).findByText('Primeira proposta');
+
+    const accept = within(dialog).getByRole<HTMLButtonElement>('button', {
+      name: 'Adicionar à fila',
+    });
+    expect(accept.disabled).toBe(true);
   });
 });
