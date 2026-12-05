@@ -1,4 +1,4 @@
-import type { ArticleAssessment } from '@orakel/generator-contract';
+import type { ArticleAssessment, OpinionPoint } from '@orakel/generator-contract';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -235,11 +235,11 @@ describe('chave de entrega do motor', () => {
 
 describe('avaliação do motor na entrega (workspace#172)', () => {
   const KEY = 'producao-43:entrega';
-  const point = {
+  const point: OpinionPoint = {
     verdict: 'atende',
     justification: 'Traz comparação própria.',
     excerpts: ['Corpo gerado.'],
-  } as const;
+  };
   const assessment: ArticleAssessment = {
     score: 3,
     criteria: {
