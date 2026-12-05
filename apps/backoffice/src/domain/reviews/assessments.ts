@@ -34,6 +34,33 @@ export async function recordAssessment(
 }
 
 /**
+ * Avaliação da versão `to`, nascida de uma correção feita à mão na revisão: copia a de `from`,
+ * marcada com `copiedFromVersion`, mesmo que o texto tenha mudado (o motor não reavalia a edição
+ * à mão). Devolve se havia avaliação a herdar; sem ela, quem chama segue no caminho do parecer.
+ */
+export async function carryAssessment(
+  tx: Executor,
+  siteId: string,
+  contentId: number,
+  from: number,
+  to: number,
+): Promise<boolean> {
+  const [source] = await tx
+    .select({ assessment: reviewAssessments.assessment })
+    .from(reviewAssessments)
+    .where(versionIs({ siteId, contentId, version: from }));
+  if (source === undefined) return false;
+  await tx.insert(reviewAssessments).values({
+    siteId,
+    contentId,
+    version: to,
+    assessment: source.assessment,
+    copiedFromVersion: from,
+  });
+  return true;
+}
+
+/**
  * Avaliação da versão, para a revisão; `null` quando a versão não tem avaliação (escrita à mão
  * ou entregue antes dela existir). Quem edita também lê (`site.read`).
  */
