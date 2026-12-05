@@ -164,7 +164,7 @@ export async function createBriefs(
         createdBy: actor.email,
       })),
     )
-    .returning(COLUMNS);
+    .returning(BRIEF_COLUMNS);
   return { ok: true, value: rows.sort((a, b) => a.id - b.id) };
 }
 
