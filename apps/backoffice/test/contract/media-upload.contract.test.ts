@@ -6,9 +6,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFixture } from '../../src/bin/seed.ts';
 import type { Db } from '../../src/db/client.ts';
 import { media, mediaUploads } from '../../src/db/schema/index.ts';
-import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
+import { GENERATOR_ACTOR, SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import { memoryStore } from '../../src/domain/media/store.ts';
-import { getUploads, receiveUpload } from '../../src/domain/media/upload.ts';
+import { getUploads, receiveUpload, registerUpload } from '../../src/domain/media/upload.ts';
 import { createIngestMediaTask } from '../../src/jobs/tasks/ingest-media.ts';
 import { createMediaVariantsTask } from '../../src/jobs/tasks/media-variants.ts';
 import { createSite } from '../../src/domain/sites/sites.ts';
@@ -308,5 +308,72 @@ describe('leitura dos envios por chave (#185)', () => {
     expect(
       await getUploads(db, { email: 'x@orakel.local', roles: [] }, 'exemplo-a', [own.uploadKey]),
     ).toMatchObject({ ok: false, issues: [{ code: 'forbidden' }] });
+  });
+});
+
+describe('registro do envio gravado pelo motor (#1198)', () => {
+  const ID = '0b5f2c1e-7d3a-4f6b-9c8e-1a2b3c4d5e6f';
+  const KEY = `uploads/exemplo-a/${ID}.jpg`;
+
+  /** Armazenamento com o arquivo já gravado pelo motor na chave dada. */
+  function storeWith(key: string) {
+    const store = memoryStore();
+    store.objects.set(`media-originals/${key}`, JPEG);
+    return store;
+  }
+
+  const register = (siteId: string, uploadKey: string, store = storeWith(uploadKey)) =>
+    registerUpload({ db, store }, GENERATOR_ACTOR, siteId, {
+      uploadKey,
+      originalName: 'Capa do artigo.jpg',
+    });
+
+  it('cria o envio processando e enfileira a mesma ingestão do envio manual', async () => {
+    const result = await register('exemplo-a', KEY);
+
+    expect(result).toEqual({ ok: true, value: { uploadKey: KEY, created: true } });
+    expect(await uploads()).toMatchObject([
+      {
+        uploadKey: KEY,
+        siteId: 'exemplo-a',
+        originalName: 'Capa do artigo.jpg',
+        status: 'processando',
+        reason: null,
+        mediaId: null,
+      },
+    ]);
+    expect(await ingestJobs()).toEqual([
+      {
+        task_identifier: 'ingest-media',
+        payload: { siteId: 'exemplo-a', uploadKey: KEY },
+        max_attempts: 5,
+      },
+    ]);
+  });
+
+  it('repetir a chave não cria um segundo envio nem um segundo job', async () => {
+    const store = storeWith(KEY);
+    await register('exemplo-a', KEY, store);
+    const again = await register('exemplo-a', KEY, store);
+
+    expect(again).toEqual({ ok: true, value: { uploadKey: KEY, created: false } });
+    expect(await uploads()).toHaveLength(1);
+    expect(await ingestJobs()).toHaveLength(1);
+  });
+
+  it('chave sem o arquivo no armazenamento: recusa, sem gravar nem enfileirar', async () => {
+    const result = await register('exemplo-a', KEY, memoryStore());
+
+    expect(result).toMatchObject({ ok: false, issues: [{ code: 'media.upload_not_found' }] });
+    expect(await uploads()).toEqual([]);
+    expect(await ingestJobs()).toEqual([]);
+  });
+
+  it('site que não existe: recusa, sem gravar nem enfileirar', async () => {
+    const result = await register('nao-existe', `uploads/nao-existe/${ID}.jpg`);
+
+    expect(result).toMatchObject({ ok: false, issues: [{ code: 'site.not_found' }] });
+    expect(await uploads()).toEqual([]);
+    expect(await ingestJobs()).toEqual([]);
   });
 });

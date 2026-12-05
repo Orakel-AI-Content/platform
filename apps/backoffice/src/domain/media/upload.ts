@@ -92,12 +92,16 @@ export async function receiveUpload(
 
 /** Nome original decodificado e sem espaços nas pontas; `undefined` se inválido. */
 function parseFileName(header: string): string | undefined {
-  let name: string;
   try {
-    name = decodeURIComponent(header).trim();
+    return validName(decodeURIComponent(header));
   } catch {
     return undefined;
   }
+}
+
+/** Nome sem espaços nas pontas, de 1 a `MAX_FILE_NAME` caracteres; `undefined` se inválido. */
+function validName(raw: string): string | undefined {
+  const name = raw.trim();
   return name.length >= 1 && [...name].length <= MAX_FILE_NAME ? name : undefined;
 }
 
@@ -147,6 +151,62 @@ export async function enqueueIngest(db: Executor, payload: IngestPayload): Promi
       payload => ${JSON.stringify(payload)}::json,
       max_attempts => 5
     )`);
+}
+
+/** Envio que o motor já gravou no armazenamento (ADR 0036 da raiz), para registrar. */
+export type GeneratedUpload = {
+  /** Chave no bucket `media-originals`: `uploads/<site>/<uuid>.<ext>`. */
+  uploadKey: string;
+  /** Nome exibido na biblioteca, sem codificação. */
+  originalName: string;
+};
+
+/** Resto da chave depois de `uploads/<site>/`: o UUID e uma extensão aceita. */
+const UPLOAD_FILE = new RegExp(`^[0-9a-f-]{36}\\.(${Object.values(EXTENSIONS).join('|')})$`);
+
+/**
+ * Registra um envio que o motor gravou direto em `media-originals/uploads/` e enfileira a
+ * mesma ingestão do envio manual. Confere nome, chave (do próprio site), site e objeto antes
+ * de gravar: sem o objeto, a ingestão ignoraria o envio e ele ficaria `processando`. Repetir
+ * a chave devolve `created: false`, sem segundo registro nem segundo job.
+ */
+export async function registerUpload(
+  deps: Omit<UploadDeps, 'newId'>,
+  actor: Actor,
+  siteId: string,
+  input: GeneratedUpload,
+): Promise<Result<{ uploadKey: string; created: boolean }>> {
+  const allowed = checkWrite(actor);
+  if (!allowed.ok) return allowed;
+  const originalName = validName(input.originalName);
+  if (originalName === undefined) {
+    return refuse(
+      'media.name_invalid',
+      `O nome do arquivo precisa ter de 1 a ${MAX_FILE_NAME} caracteres`,
+    );
+  }
+  const { uploadKey } = input;
+  const prefix = `uploads/${siteId}/`;
+  if (!uploadKey.startsWith(prefix) || !UPLOAD_FILE.test(uploadKey.slice(prefix.length))) {
+    return refuse('media.key_invalid', `A chave do envio precisa ser ${prefix}<uuid>.<extensão>`);
+  }
+  if (!(await siteExists(deps.db, siteId))) {
+    return refuse('site.not_found', `Site ${siteId} não encontrado`);
+  }
+  if (!(await deps.store.exists(ORIGINALS_BUCKET, uploadKey))) {
+    return refuse('media.upload_not_found', 'O arquivo do envio não está no armazenamento');
+  }
+  const created = await deps.db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(mediaUploads)
+      .values({ uploadKey, siteId, originalName })
+      .onConflictDoNothing()
+      .returning({ uploadKey: mediaUploads.uploadKey });
+    if (inserted.length === 0) return false;
+    await enqueueIngest(tx, { siteId, uploadKey });
+    return true;
+  });
+  return { ok: true, value: { uploadKey, created } };
 }
 
 /** Como um envio termina: pronto com a mídia gerada, ou recusado com o motivo (#185). */

@@ -4,7 +4,7 @@ import type { Executor } from '../../db/client.ts';
 import type { Actor } from '../access/rbac.ts';
 import { detectImageFormat } from './formats.ts';
 import { memoryStore } from './store.ts';
-import { MAX_UPLOAD_BYTES, receiveUpload } from './upload.ts';
+import { MAX_UPLOAD_BYTES, receiveUpload, registerUpload } from './upload.ts';
 
 // As recusas vêm antes de abrir o banco e de gravar: o executor falha se for tocado.
 const untouchableDb = new Proxy({} as Executor, {
@@ -130,5 +130,42 @@ describe('detectImageFormat', () => {
     expect(detectImageFormat(bytes('<svg xmlns="h'))).toBeUndefined();
     expect(detectImageFormat(bytes('\0\0\0\x1cftypheic'))).toBeUndefined();
     expect(detectImageFormat(JPEG_HEAD.subarray(0, 3))).toBeUndefined();
+  });
+});
+
+describe('registerUpload', () => {
+  const KEY = 'uploads/exemplo-a/0b5f2c1e-7d3a-4f6b-9c8e-1a2b3c4d5e6f.png';
+  const register = (actor: Actor, uploadKey: string, originalName = 'capa.png') =>
+    registerUpload({ db: untouchableDb, store: memoryStore() }, actor, 'exemplo-a', {
+      uploadKey,
+      originalName,
+    });
+
+  it.each(['revisor', 'operacao'] as const)('%s recebe recusa, sem abrir o banco', async (role) => {
+    const result = await register({ email: `${role}@exemplo.com`, roles: [role] }, KEY);
+    expect(result).toMatchObject({ ok: false, issues: [{ code: 'forbidden' }] });
+  });
+
+  it.each([
+    ['vazio', '  '],
+    ['com mais de 255 caracteres', 'a'.repeat(256)],
+  ])('recusa nome %s, sem abrir o banco', async (_, name) => {
+    const result = await register(editor, KEY, name);
+    expect(result).toMatchObject({ ok: false, issues: [{ code: 'media.name_invalid' }] });
+  });
+
+  it.each([
+    ['de outro site', KEY.replace('exemplo-a', 'exemplo-b')],
+    ['fora do prefixo de envios', KEY.replace('uploads/', 'originals/')],
+    [
+      'que sobe de pasta',
+      'uploads/exemplo-a/../exemplo-b/0b5f2c1e-7d3a-4f6b-9c8e-1a2b3c4d5e6f.png',
+    ],
+    ['sem UUID', 'uploads/exemplo-a/capa.png'],
+    ['com extensão não aceita', KEY.replace('.png', '.gif')],
+    ['com subpasta', KEY.replace('exemplo-a/', 'exemplo-a/x/')],
+  ])('recusa chave %s, sem abrir o banco', async (_, key) => {
+    const result = await register(editor, key);
+    expect(result).toMatchObject({ ok: false, issues: [{ code: 'media.key_invalid' }] });
   });
 });
