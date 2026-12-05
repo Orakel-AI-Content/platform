@@ -1,5 +1,6 @@
 import { TbPlus } from 'react-icons/tb';
 
+import { DailyGenerationCard } from '@/components/briefs/DailyGenerationCard';
 import { BriefSuggestions } from '@/components/briefs/BriefSuggestions';
 import { ProduceNewBrief } from '@/components/briefs/ProduceNewBrief';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
@@ -11,6 +12,7 @@ import Alert from '@/components/ui/Alert';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
 import { listBriefQueue, type ProgressReader } from '@/domain/briefs/brief-state.ts';
 import { isWaiting } from '@/domain/briefs/briefs.ts';
+import { getLastRound } from '@/domain/briefs/daily-round.ts';
 import { getPace } from '@/domain/briefs/pace.ts';
 import { countReviewQueues } from '@/domain/content/contents.ts';
 import { getProductionProgress } from '@/domain/generator/client.ts';
@@ -23,6 +25,7 @@ import {
   produceNewBriefAction,
   reorderBriefsAction,
 } from './actions.ts';
+import { savePaceAction, setGenerationPausedAction } from './pace-actions.ts';
 import { approveBriefSuggestionsAction, suggestBriefsAction } from './suggestion-actions.ts';
 
 export const dynamic = 'force-dynamic';
@@ -42,8 +45,9 @@ function progressReader(): ProgressReader | null {
  * com a situação de cada pauta (o andamento das que estão em produção vem do motor; sem ele, o
  * aviso). "Produzir tema novo" no cabeçalho e "Produzir agora" em cada pauta que aguarda
  * disparam fora da rodada diária (workspace#170, R4); com a fila de revisão no teto do ritmo, a
- * confirmação avisa. Ver exige site.read; sugerir, cadastrar, editar, excluir, arrastar e
- * produzir, content.write (as ações só aparecem com ela, e a ação e o domínio conferem de novo). A fila não vai para o site:
+ * confirmação avisa. Acima da fila, o cartão "Geração diária" (workspace#170, R1 e R3): o ritmo,
+ * pausar ou retomar e o desfecho da última rodada. Ver exige site.read; sugerir, cadastrar, editar, excluir, arrastar e
+ * produzir, mudar o ritmo e pausar, content.write (as ações só aparecem com ela, e a ação e o domínio conferem de novo). A fila não vai para o site:
  * nada aqui gera mudança pendente.
  */
 export default async function BriefsPage({ params }: { params: Promise<{ site: string }> }) {
@@ -51,13 +55,14 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
   const context = await sitePageContext(siteId);
   if (!context.ok) return context.render;
   const { actor, db, site, canWrite } = context.value;
-  const [briefs, authors, pace, reviewQueues] = await Promise.all([
+  const [briefs, authors, pace, reviewQueues, lastRound] = await Promise.all([
     listBriefQueue(db, actor, site.id, progressReader()),
     readAuthors(site.id),
     getPace(db, actor, site.id),
     countReviewQueues(db, actor),
+    getLastRound(db, actor, site.id),
   ]);
-  if (!briefs.ok || !authors?.ok || !pace.ok || !reviewQueues.ok) return noRead;
+  if (!briefs.ok || !authors?.ok || !pace.ok || !reviewQueues.ok || !lastRound.ok) return noRead;
   // O avulso não respeita o teto: a tela só avisa quando a fila de revisão já chegou nele.
   const atCeiling = (reviewQueues.value[site.id] ?? 0) >= pace.value.reviewQueueLimit;
   const authorOptions = authors.value.map((author) => ({ id: author.id, label: author.name }));
@@ -105,6 +110,19 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
   return (
     <section aria-labelledby="briefs-title" className="list-width space-y-4">
       <PageTrail items={siteTrail(site, 'Pautas')} />
+      <DailyGenerationCard
+        pace={pace.value}
+        lastRound={lastRound.value}
+        canWrite={canWrite}
+        actions={
+          canWrite
+            ? {
+                save: savePaceAction.bind(null, site.id),
+                setPaused: setGenerationPausedAction.bind(null, site.id),
+              }
+            : undefined
+        }
+      />
       <AdaptiveCard>
         <div className="flex flex-col gap-4">
           <ListHeader id="briefs-title" title="Pautas" action={actions} />
