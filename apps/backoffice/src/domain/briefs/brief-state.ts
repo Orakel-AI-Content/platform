@@ -1,0 +1,105 @@
+import type { Result } from '@orakel/content-model';
+import type { ProductionProgress, ProductionStopReason } from '@orakel/generator-contract';
+import { and, eq, isNull } from 'drizzle-orm';
+
+import type { Executor } from '../../db/client.ts';
+import { briefs } from '../../db/schema/index.ts';
+import type { Actor } from '../access/rbac.ts';
+import type { GeneratorResult } from '../generator/client.ts';
+import { listBriefs, type Brief } from './briefs.ts';
+
+// Situação de cada pauta da fila (workspace#169, R4). Sem produção, aguarda; descartada vence o
+// resto; com desfecho gravado, a situação sai dele. Só a pauta com produção e sem desfecho tem o
+// andamento perguntado ao motor (`getProductionProgress`): em espera ou em curso, está em
+// produção; concluída ou parada, o desfecho, o motivo e o conteúdo entregue são gravados, e a
+// leitura seguinte não pergunta mais. Motor fora do ar, não configurado ou sem a produção: a
+// pauta fica em produção, sem gravar nada, e a fila avisa que o andamento não pôde ser lido.
+
+export type BriefState = 'aguardando' | 'em_producao' | 'entregue' | 'parada' | 'descartada';
+
+export type BriefSituation =
+  | { state: 'aguardando' | 'em_producao' | 'descartada' }
+  /** O conteúdo entregue à revisão; nulo se o motor concluiu sem informá-lo. */
+  | { state: 'entregue'; contentId: number | null }
+  | { state: 'parada'; stopReason: ProductionStopReason };
+
+/** Lê o andamento de uma produção no motor. */
+export type ProgressReader = (productionId: string) => Promise<GeneratorResult<ProductionProgress>>;
+
+export type BriefWithSituation = Brief & { situation: BriefSituation };
+
+export type BriefQueue = {
+  briefs: BriefWithSituation[];
+  /** Alguma pauta em produção ficou sem o andamento lido no motor. */
+  progressUnavailable: boolean;
+};
+
+/** A situação que as colunas gravadas já decidem; nulo quando só o motor sabe. */
+export function storedSituation(
+  brief: Pick<Brief, 'productionId' | 'outcome' | 'stopReason' | 'contentId' | 'discardedAt'>,
+): BriefSituation | null {
+  if (brief.discardedAt !== null) return { state: 'descartada' };
+  if (brief.productionId === null) return { state: 'aguardando' };
+  if (brief.outcome === 'completed') return { state: 'entregue', contentId: brief.contentId };
+  if (brief.outcome === 'stopped' && brief.stopReason !== null) {
+    return { state: 'parada', stopReason: brief.stopReason };
+  }
+  return null;
+}
+
+/**
+ * Pautas do site, na ordem da fila, com a situação de cada uma. `readProgress` nulo (motor não
+ * configurado) conta como motor fora do ar. Ver exige `site.read`, como `listBriefs`; gravar o
+ * desfecho lido não pede mais nada, porque só registra o que o motor já decidiu.
+ */
+export async function listBriefQueue(
+  db: Executor,
+  actor: Actor,
+  siteId: string,
+  readProgress: ProgressReader | null,
+): Promise<Result<BriefQueue>> {
+  const listed = await listBriefs(db, actor, siteId);
+  if (!listed.ok) return listed;
+
+  let progressUnavailable = false;
+  const resolved = await Promise.all(
+    listed.value.map(async (brief): Promise<BriefWithSituation> => {
+      const stored = storedSituation(brief);
+      if (stored !== null) return { ...brief, situation: stored };
+      const productionId = brief.productionId as string;
+      const progress = readProgress === null ? null : await readProgress(productionId);
+      if (progress === null || !progress.ok) {
+        progressUnavailable = true;
+        return { ...brief, situation: { state: 'em_producao' } };
+      }
+      return settle(db, brief, progress.value);
+    }),
+  );
+  return { ok: true, value: { briefs: resolved, progressUnavailable } };
+}
+
+/** Situação do andamento lido; o final fica gravado na pauta. */
+async function settle(
+  db: Executor,
+  brief: Brief,
+  progress: ProductionProgress,
+): Promise<BriefWithSituation> {
+  if (progress.status === 'queued' || progress.status === 'running') {
+    return { ...brief, situation: { state: 'em_producao' } };
+  }
+  const final =
+    progress.status === 'completed'
+      ? { outcome: 'completed' as const, stopReason: null, contentId: progress.contentId }
+      : {
+          outcome: 'stopped' as const,
+          stopReason: progress.stopReason,
+          contentId: progress.contentId,
+        };
+  // Só grava se ninguém gravou antes: duas leituras ao mesmo tempo chegam ao mesmo desfecho.
+  await db
+    .update(briefs)
+    .set({ ...final, updatedAt: new Date() })
+    .where(and(eq(briefs.id, brief.id), isNull(briefs.outcome)));
+  const stored = { ...brief, ...final };
+  return { ...stored, situation: storedSituation(stored) ?? { state: 'em_producao' } };
+}

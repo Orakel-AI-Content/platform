@@ -5,6 +5,7 @@ import { BriefAttachments } from '@/components/briefs/BriefAttachments';
 import { BriefForm } from '@/components/briefs/BriefForm';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
 import { ListHeader } from '@/components/shared/PageHeader';
+import Alert from '@/components/ui/Alert';
 
 // Tela Pautas (workspace#169): a fila do site da URL, com o nome do autor; "Nova pauta" e as
 // ações só com content.write. A página da pauta abre em qualquer situação: na que aguarda, com
@@ -15,6 +16,9 @@ const state = vi.hoisted(() => ({
   briefs: [] as unknown[],
   list: vi.fn(),
   attachments: vi.fn(),
+  queue: vi.fn(),
+  env: {},
+  progress: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -56,6 +60,10 @@ vi.mock('@/domain/briefs/briefs.ts', () => ({
   isWaiting: (brief: { productionId: string | null; discardedAt: Date | null }) =>
     brief.productionId === null && brief.discardedAt === null,
 }));
+
+vi.mock('@/domain/briefs/brief-state.ts', () => ({ listBriefQueue: state.queue }));
+vi.mock('@/domain/generator/client.ts', () => ({ getProductionProgress: state.progress }));
+vi.mock('@/env.ts', () => ({ getEnv: () => state.env }));
 
 const { default: BriefsPage } = await import('./page.tsx');
 const { default: BriefPage } = await import('./[id]/page.tsx');
@@ -105,6 +113,18 @@ beforeEach(() => {
   state.notFound.mockClear();
   state.attachments.mockReset();
   state.attachments.mockResolvedValue({ ok: true, value: ATTACHMENTS });
+  state.env = {};
+  state.progress.mockReset();
+  state.queue.mockReset();
+  state.queue.mockImplementation(() =>
+    Promise.resolve({
+      ok: true,
+      value: {
+        briefs: state.briefs.map((b) => ({ ...(b as object), situation: { state: 'aguardando' } })),
+        progressUnavailable: false,
+      },
+    }),
+  );
 });
 
 describe('lista de pautas', () => {
@@ -113,12 +133,69 @@ describe('lista de pautas', () => {
   it('lê a fila do site da URL e mostra o nome do autor, na ordem', async () => {
     const table = find(await render('exemplo-b'), BriefsTable);
 
-    expect(state.list.mock.calls[0]?.[2]).toBe('exemplo-b');
+    expect(state.queue.mock.calls[0]?.[2]).toBe('exemplo-b');
     expect(table?.props.rows).toEqual([
-      { id: 1, topic: 'Café coado', authorName: 'Bruno Lima', waiting: true },
-      { id: 2, topic: 'Moagem', authorName: 'Ana Souza', waiting: true },
+      {
+        id: 1,
+        topic: 'Café coado',
+        authorName: 'Bruno Lima',
+        waiting: true,
+        situation: { state: 'aguardando' },
+      },
+      {
+        id: 2,
+        topic: 'Moagem',
+        authorName: 'Ana Souza',
+        waiting: true,
+        situation: { state: 'aguardando' },
+      },
     ]);
     expect(table?.props.canWrite).toBe(true);
+  });
+
+  it('passa a situação de cada pauta e, sem o motor configurado, nenhum leitor', async () => {
+    state.queue.mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        value: {
+          briefs: [
+            {
+              ...brief(1, 'Café coado', 5, 'prod-1'),
+              situation: { state: 'entregue', contentId: 42 },
+            },
+          ],
+          progressUnavailable: false,
+        },
+      }),
+    );
+    const tree = await render();
+
+    expect(state.queue.mock.calls[0]?.[3]).toBeNull();
+    expect(find(tree, BriefsTable)?.props.rows).toEqual([
+      expect.objectContaining({ waiting: false, situation: { state: 'entregue', contentId: 42 } }),
+    ]);
+    expect(find(tree, Alert)).toBeUndefined();
+  });
+
+  it('com o motor configurado, o leitor pergunta o andamento da produção', async () => {
+    state.env = { GENERATOR_SERVICE_URL: 'http://motor.local', GENERATOR_SERVICE_TOKEN: 't' };
+    await render();
+    const read = state.queue.mock.calls[0]?.[3] as (id: string) => Promise<unknown>;
+
+    await read('prod-1');
+    expect(state.progress).toHaveBeenCalledWith(
+      { baseUrl: 'http://motor.local', token: 't' },
+      'prod-1',
+    );
+  });
+
+  it('com o andamento indisponível, avisa acima da fila', async () => {
+    state.queue.mockImplementation(() =>
+      Promise.resolve({ ok: true, value: { briefs: [], progressUnavailable: true } }),
+    );
+    const alert = find(await render(), Alert);
+
+    expect(alert?.props.title).toBe('Andamento indisponível');
   });
 
   it('com content.write, "Nova pauta" no cabeçalho e no estado vazio', async () => {

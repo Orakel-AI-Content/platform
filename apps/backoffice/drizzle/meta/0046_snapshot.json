@@ -1,5 +1,5 @@
 {
-  "id": "36d80f8b-7d98-4200-b8cb-7c929143e3da",
+  "id": "29b19ef9-f193-4b30-b4b3-ff76f43ab57b",
   "prevId": "80eccdea-bc00-4a3a-92a1-eabe5fd70321",
   "version": "7",
   "dialect": "postgresql",
@@ -216,12 +216,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "file_name": {
-          "name": "file_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -271,10 +265,6 @@
         "brief_attachments_kind_check": {
           "name": "brief_attachments_kind_check",
           "value": "\"brief_attachments\".\"kind\" in ('note', 'link', 'reference')"
-        },
-        "brief_attachments_file_name_check": {
-          "name": "brief_attachments_file_name_check",
-          "value": "\"brief_attachments\".\"file_name\" is null or \"brief_attachments\".\"kind\" = 'reference'"
         }
       },
       "isRLSEnabled": false
@@ -321,6 +311,12 @@
         },
         "outcome": {
           "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_reason": {
+          "name": "stop_reason",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -423,6 +419,10 @@
         "briefs_outcome_check": {
           "name": "briefs_outcome_check",
           "value": "\"briefs\".\"outcome\" is null or (\"briefs\".\"outcome\" in ('completed', 'stopped') and \"briefs\".\"production_id\" is not null)"
+        },
+        "briefs_stop_reason_check": {
+          "name": "briefs_stop_reason_check",
+          "value": "(\"briefs\".\"outcome\" = 'stopped' and \"briefs\".\"stop_reason\" is not null and \"briefs\".\"stop_reason\" in ('attempts_exhausted', 'cost_ceiling', 'stalled')) or (\"briefs\".\"outcome\" is distinct from 'stopped' and \"briefs\".\"stop_reason\" is null)"
         }
       },
       "isRLSEnabled": false

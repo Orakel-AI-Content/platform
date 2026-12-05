@@ -16,6 +16,7 @@ import type {
   OpenExecution,
   SiteHistoryItem,
 } from '@/domain/builds/builds.ts';
+import type { BriefState } from '@/domain/briefs/brief-state.ts';
 import type { BuildStage } from '@/domain/builds/run-build.ts';
 import type { InfraHistoryItem, OpenInfraRun } from '@/domain/infra/runs.ts';
 import type { ContentListItem } from '@/domain/content/contents.ts';
@@ -100,16 +101,24 @@ export const CONTENT_STATUS_TAG: Record<ContentListItem['status'], StateTagColor
   substituido: 'bg-gray-600',
 };
 
-/**
- * Situação da pauta na fila (workspace#169). Nesta versão toda pauta aguarda; as situações
- * vindas da produção chegam com o acompanhamento do motor.
- */
-export type BriefState = 'aguardando';
+export type { BriefState } from '@/domain/briefs/brief-state.ts';
 
-export const BRIEF_STATE_LABEL: Record<BriefState, string> = { aguardando: 'Aguardando' };
+export const BRIEF_STATE_LABEL: Record<BriefState, string> = {
+  aguardando: 'Aguardando',
+  em_producao: 'Em produção',
+  entregue: 'Entregue à revisão',
+  parada: 'Parada por falha',
+  descartada: 'Descartada',
+};
 
-/** Cor da tag de cada situação de pauta. */
-export const BRIEF_STATE_TAG: Record<BriefState, StateTagColor> = { aguardando: 'bg-gray-400' };
+/** Cor da tag de cada situação de pauta; a entregue usa a cor de "Em revisão" do conteúdo. */
+export const BRIEF_STATE_TAG: Record<BriefState, StateTagColor> = {
+  aguardando: 'bg-gray-400',
+  em_producao: 'bg-info',
+  entregue: 'bg-warning',
+  parada: 'bg-error',
+  descartada: 'bg-gray-600',
+};
 
 /** Cor da tag de cada estado de site. */
 export const SITE_STATE_VARIANT: Record<SiteSummary['state'], StateTagColor> = {

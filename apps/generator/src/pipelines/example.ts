@@ -3,7 +3,7 @@
 // `brief` só lê o pedido; `published` lê o publicado do site no Backoffice e grava só as
 // contagens (platform#1073); `intro` é paga, pela receita de exemplo; `assemble` junta os
 // resultados de `brief` e `intro`; `deliver` monta com eles um artigo de exemplo válido e o
-// entrega ao Backoffice, que o cria "em revisão" (platform#1074).
+// entrega ao Backoffice, que o cria "em revisão" (platform#1074), com o autor do pedido, quando há.
 import { exampleRecipe } from '../recipes/example.ts';
 import { buildRecipePrompt } from '../recipes/prompt.ts';
 import { missingSections } from '../recipes/recipe.ts';
@@ -35,14 +35,15 @@ const paragraph = (value: string) => ({
 });
 
 /**
- * Artigo de exemplo, no formato do `content` da rota interna (`ContentSchema` sem o id): sem
- * autor nem taxonomia, com slug derivado do id da produção, para duas produções do mesmo site não
+ * Artigo de exemplo, no formato do `content` da rota interna (`ContentSchema` sem o id): com o
+ * autor do pedido (sem ele, sem autor), sem taxonomia, com slug derivado do id da produção, para duas produções do mesmo site não
  * colidirem, e um bloco de texto com a pauta e a apresentação.
  */
 export function exampleArticle(
   productionId: number,
   assembled: StageResult,
   publishedAt: Date,
+  authorId?: number,
 ): DeliveredContent {
   const brief = text(assembled, 'brief', 'assemble');
   const intro = text(assembled, 'intro', 'assemble');
@@ -51,7 +52,7 @@ export function exampleArticle(
     kind: 'article',
     slug: `exemplo-producao-${String(productionId)}`,
     title,
-    authorIds: [],
+    authorIds: authorId === undefined ? [] : [authorId],
     taxonomyIds: [],
     publishedAt: publishedAt.toISOString(),
     blocks: [{ n: 1, type: 'text', content: [paragraph(intro), paragraph(brief)] }],
@@ -101,11 +102,12 @@ export const examplePipeline: Pipeline = {
     },
     {
       id: 'deliver',
-      run: async ({ productionId, previous, deliver }) => {
+      run: async ({ productionId, request, previous, deliver }) => {
         const article = exampleArticle(
           productionId,
           previousResult(previous, 'assemble'),
           new Date(),
+          request.authorId,
         );
         const { id } = await deliver(article);
         return { contentId: id };

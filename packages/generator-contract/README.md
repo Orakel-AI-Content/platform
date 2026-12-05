@@ -120,11 +120,11 @@ const progress = ProductionProgressSchema.parse(body);
 if (progress.status === 'stopped') showStop(progress.stopReason, progress.stoppedAtStage);
 ```
 
-| Schema                         | Sentido            | Conteúdo                                                                                                                                                                      |
-| ------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ProduceArticleRequestSchema`  | Backoffice → motor | `siteId`, `pipelineId`, `brief` (pauta), `attachments` opcional (textos), `profile` e `extraInstructions` opcional, como em "executar receita"                                |
-| `ProduceArticleResponseSchema` | motor → Backoffice | `productionId` (id opaco)                                                                                                                                                     |
-| `ProductionProgressSchema`     | motor → Backoffice | `status`, `productionId`, `siteId`, `pipelineId`, `completedStages`, `currentStage` (só em `running`), `contentId` (ou `null`); em `stopped`, `stopReason` e `stoppedAtStage` |
+| Schema                         | Sentido            | Conteúdo                                                                                                                                                                                                             |
+| ------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ProduceArticleRequestSchema`  | Backoffice → motor | `siteId`, `pipelineId`, `brief` (pauta), `attachments` opcional (textos), `authorId` opcional (id do autor no site; sem ele, artigo sem autor), `profile` e `extraInstructions` opcional, como em "executar receita" |
+| `ProduceArticleResponseSchema` | motor → Backoffice | `productionId` (id opaco)                                                                                                                                                                                            |
+| `ProductionProgressSchema`     | motor → Backoffice | `status`, `productionId`, `siteId`, `pipelineId`, `completedStages`, `currentStage` (só em `running`), `contentId` (ou `null`); em `stopped`, `stopReason` e `stoppedAtStage`                                        |
 
 Estados (`PRODUCTION_STATUSES`): `queued` (em espera por vaga), `running` (em produção),
 `completed` (concluída) e `stopped` (parada). Motivos de parada (`PRODUCTION_STOP_REASONS`):
