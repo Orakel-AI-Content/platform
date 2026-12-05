@@ -1,4 +1,5 @@
 import type { Issue, Result } from '@orakel/content-model';
+import type { ProductionStopReason } from '@orakel/generator-contract';
 import { and, asc, eq, isNull, max } from 'drizzle-orm';
 
 import type { Executor } from '../../db/client.ts';
@@ -20,6 +21,8 @@ export type Brief = {
   /** Id da produção no motor, depois do disparo. */
   productionId: string | null;
   outcome: BriefOutcome | null;
+  /** Motivo da parada, gravado com o desfecho `stopped`. */
+  stopReason: ProductionStopReason | null;
   /** Conteúdo entregue à revisão pela produção. */
   contentId: number | null;
   discardedAt: Date | null;
@@ -36,6 +39,7 @@ const COLUMNS = {
   authorId: briefs.authorId,
   productionId: briefs.productionId,
   outcome: briefs.outcome,
+  stopReason: briefs.stopReason,
   contentId: briefs.contentId,
   discardedAt: briefs.discardedAt,
   createdBy: briefs.createdBy,
