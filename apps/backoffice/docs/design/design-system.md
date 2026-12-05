@@ -739,6 +739,7 @@ em dólares, sem conversão, com o custo não calculado como "custo desconhecido
   - "Remover" da mídia de um campo (capa, avatar);
   - "Remover link" do rich text: o popover fecha antes de abrir o diálogo;
   - "Descartar" do formulário de tela na criação (ver "Formulário");
+  - "Excluir <tema>" da fila de pautas;
   - **ações que afetam o site publicado:** "Publicar agora" (lista e etapa Build da página do
     site), que muda o site no ar sem esperar a janela de agrupamento; "Atualizar para a mais
     recente" (etapa Versão, #690), que diz a versão de destino e, pausado, que o site sai da
@@ -824,6 +825,7 @@ domínio e não mudam com os rótulos.
   - Site: ativo `bg-success`, promovendo `bg-info`, pausado `bg-warning` (com o motivo no texto
     e no `title`, sempre visível na lista de sites).
   - Build: publicado `bg-success`, falhou `bg-error`.
+  - Pauta: aguardando `bg-gray-400` (`BRIEF_STATE_TAG`).
 - **Botão de ícone:** `IconButton` (`src/components/shared/IconButton.tsx`), sobre o `Button`
   (`plain`, `xs`: 32 px, acima do mínimo de 24 px) e o `Tooltip` do Ecme, para ações repetidas
   e compactas, como os controles de cada bloco do editor e a ação de editar de cada linha das
@@ -848,6 +850,14 @@ domínio e não mudam com os rótulos.
   Instruções e anúncios ao leitor de tela em pt-BR. Sem `onReorder`, ou com `readOnly` (por
   exemplo, enquanto a nova ordem é gravada), a coluna da alça some e nada se move. Sem paginação
   nem ordenação por coluna: para isso, `DataTable`.
+  Usada na tela Pautas (`sites/[site]/pautas/page.tsx`, workspace#169) pela `BriefsTable`
+  (`src/components/briefs/`): no padrão de Lista (trilha, `ListHeader` com "Nova pauta",
+  `EmptyState` "Nenhuma pauta na fila."), sem toolbar nem paginação, com tema, autor e situação
+  (`StateTag`) e, com `content.write`, editar (`IconButton` como link para `pautas/<id>`, o
+  formulário de tela `BriefForm`, também em `pautas/nova`) e excluir (`IconButton` que abre o
+  `ConfirmDialog type="danger"`). A nova ordem aparece ao soltar e vai ao domínio com a fila
+  inteira das que aguardam, com a alça desligada (`readOnly`) enquanto grava; recusada, a lista
+  volta à ordem anterior e o motivo vai para o `ActionAlert` acima dela.
 - **Geração assistida:** `GenerationDrawer` (`src/components/generation/GenerationDrawer.tsx`),
   o painel comum de toda tela que gera texto com a IA (workspace#184): o `Drawer` do Ecme à
   direita, sem design de referência próprio. A tela abre o painel por um botão seu (o foco volta

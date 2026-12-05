@@ -1,0 +1,173 @@
+'use client';
+
+import Link from 'next/link';
+import { useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
+import { TbPencil, TbTrash } from 'react-icons/tb';
+
+import { ActionAlert, pushSuccess } from '@/components/shared/ActionFeedback.tsx';
+import type { ActionResult } from '@/components/shared/actionResult.ts';
+import ConfirmDialog, { dangerConfirmButtonProps } from '@/components/shared/ConfirmDialog.tsx';
+import DraggableTable, { type DraggableTableColumnDef } from '@/components/shared/DraggableTable';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { IconButton } from '@/components/shared/IconButton';
+import { BRIEF_STATE_LABEL, BRIEF_STATE_TAG } from '@/components/shared/siteLabels.ts';
+import { Truncated } from '@/components/shared/Truncated';
+import { StateTag } from '@/components/sites/SiteStatus';
+
+// Fila de pautas do site (workspace#169, R1 e R2), na ordem definida pela pessoa: a
+// `DraggableTable` com tema, autor e situação. Com `content.write`, a alça de arrastar e, por
+// linha, editar (link para o formulário) e excluir (com confirmação). A nova ordem aparece logo
+// ao soltar e é gravada pelo domínio com a fila inteira das que aguardam; recusada (fila velha,
+// sem permissão), a lista volta à ordem anterior e o motivo vai para o `ActionAlert`. Sem
+// `content.write`, só a leitura: sem alça nem ações.
+
+export type BriefRow = {
+  id: number;
+  topic: string;
+  authorName: string;
+  /** Sem produção nem descarte: só ela se edita, exclui e reordena. */
+  waiting: boolean;
+};
+
+export function BriefsTable({
+  siteId,
+  rows,
+  canWrite,
+  reorder,
+  remove,
+  emptyAction,
+  labelledBy,
+}: {
+  siteId: string;
+  /** Pautas na ordem da fila. */
+  rows: BriefRow[];
+  canWrite: boolean;
+  /** Grava a nova ordem: os ids de todas as pautas que aguardam. */
+  reorder: (briefIds: number[]) => Promise<ActionResult>;
+  /** Exclui uma pauta que aguarda. */
+  remove: (briefId: number) => Promise<ActionResult>;
+  /** A ação principal do cabeçalho, repetida no estado vazio. */
+  emptyAction?: ReactNode;
+  labelledBy: string;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  // Ordem na tela: segue `rows` e, ao soltar, a nova ordem antes de o domínio responder.
+  const [order, setOrder] = useState(rows);
+  const [source, setSource] = useState(rows);
+  if (source !== rows) {
+    setSource(rows);
+    setOrder(rows);
+  }
+  const [removing, setRemoving] = useState<BriefRow | null>(null);
+  /** Lista, para onde o foco vai quando a linha da pauta excluída some. */
+  const tableRef = useRef<HTMLDivElement>(null);
+  /** Confirmou a exclusão: o botão de origem vai sumir, e o foco não volta a ele. */
+  const confirmed = useRef(false);
+
+  const report = (result: ActionResult) => {
+    if (result.ok) pushSuccess(result.message);
+    else setError(result.message);
+    return result.ok;
+  };
+
+  const handleReorder = (next: BriefRow[]) => {
+    const previous = order;
+    setOrder(next);
+    setError(null);
+    startTransition(async () => {
+      const ids = next.filter((row) => row.waiting).map((row) => row.id);
+      if (!report(await reorder(ids))) setOrder(previous);
+    });
+  };
+
+  const confirmRemove = () => {
+    const target = removing;
+    confirmed.current = true;
+    setRemoving(null);
+    if (target === null) return;
+    setError(null);
+    startTransition(async () => {
+      if (report(await remove(target.id))) {
+        setOrder((current) => current.filter((row) => row.id !== target.id));
+      }
+    });
+  };
+
+  const columns = useMemo<DraggableTableColumnDef<BriefRow>[]>(() => {
+    const base: DraggableTableColumnDef<BriefRow>[] = [
+      {
+        id: 'topic',
+        header: 'Tema',
+        cell: ({ row }) => <Truncated className="max-w-md" text={row.original.topic} />,
+      },
+      { id: 'author', header: 'Autor', cell: ({ row }) => row.original.authorName },
+      {
+        id: 'state',
+        header: 'Situação',
+        cell: () => (
+          <StateTag color={BRIEF_STATE_TAG.aguardando}>{BRIEF_STATE_LABEL.aguardando}</StateTag>
+        ),
+      },
+    ];
+    if (!canWrite) return base;
+    return [
+      ...base,
+      {
+        id: 'actions',
+        header: () => <span className="sr-only">Ações</span>,
+        cell: ({ row }) =>
+          row.original.waiting ? (
+            <div className="flex justify-end gap-1">
+              <IconButton
+                asElement={Link}
+                href={`/sites/${siteId}/pautas/${row.original.id}`}
+                label={`Editar ${row.original.topic}`}
+                icon={<TbPencil />}
+              />
+              <IconButton
+                label={`Excluir ${row.original.topic}`}
+                icon={<TbTrash />}
+                onClick={() => setRemoving(row.original)}
+              />
+            </div>
+          ) : null,
+      },
+    ];
+  }, [canWrite, siteId]);
+
+  if (order.length === 0) {
+    return <EmptyState action={emptyAction}>Nenhuma pauta na fila.</EmptyState>;
+  }
+
+  return (
+    <div ref={tableRef} tabIndex={-1} className="flex flex-col gap-4 outline-none">
+      <ActionAlert error={error} />
+      <DraggableTable
+        aria-labelledby={labelledBy}
+        data={order}
+        columns={columns}
+        getRowId={(row) => String(row.id)}
+        getRowLabel={(row) => row.topic}
+        onReorder={canWrite ? handleReorder : undefined}
+        readOnly={pending}
+      />
+      <ConfirmDialog
+        isOpen={removing !== null}
+        type="danger"
+        title={`Excluir a pauta “${removing?.topic ?? ''}”?`}
+        confirmText="Excluir"
+        confirmButtonProps={dangerConfirmButtonProps}
+        onCancel={() => setRemoving(null)}
+        onConfirm={confirmRemove}
+        onAfterClose={() => {
+          if (!confirmed.current) return;
+          confirmed.current = false;
+          tableRef.current?.focus();
+        }}
+      >
+        <p>A pauta sai da fila e não pode ser recuperada.</p>
+      </ConfirmDialog>
+    </div>
+  );
+}

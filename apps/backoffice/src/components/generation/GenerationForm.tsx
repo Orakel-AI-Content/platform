@@ -34,8 +34,8 @@ const HINTS = { topic: 'Um tema por disparo: a execução gera um artigo, que va
 
 const LINK_CLASS = 'font-semibold underline underline-offset-4 hover:text-primary';
 
-/** Autor do artigo no `Select` do Ecme (um só), como o enum do `SchemaForm`. */
-function authorField(options: readonly PickerOption[]) {
+/** Autor do artigo no `Select` do Ecme (um só), como o enum do `SchemaForm`; também o da pauta. */
+export function authorField(options: readonly PickerOption[]) {
   function AuthorField({ name, value, onChange, required, ref }: FieldProps) {
     return (
       <Select<PickerOption>
