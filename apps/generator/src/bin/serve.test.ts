@@ -16,6 +16,12 @@ const BACKOFFICE = {
   BACKOFFICE_URL: 'http://127.0.0.1:1',
   GENERATOR_TOKEN: 'token-do-motor-para-o-backoffice-0001',
 };
+// Armazenamento de mídia: o boot só valida as variáveis, não chama o S3.
+const STORAGE = {
+  S3_ENDPOINT: 'http://127.0.0.1:1',
+  S3_ACCESS_KEY_ID: 'chave-do-motor',
+  S3_SECRET_ACCESS_KEY: 'segredo-do-motor',
+};
 const silent = pino({ level: 'silent' });
 
 async function freePort(): Promise<number> {
@@ -26,10 +32,13 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Roda o entrypoint como processo filho, sem herdar o ambiente do teste. */
+/**
+ * Roda o entrypoint como processo filho, sem herdar o ambiente do teste. O armazenamento vem
+ * sempre, a menos que o teste o tire (`S3_…: ''`).
+ */
 function start(env: Record<string, string>) {
   const child = spawn(process.execPath, [ENTRY], {
-    env: { PATH: process.env.PATH ?? '', LOG_LEVEL: 'info', ...env },
+    env: { PATH: process.env.PATH ?? '', LOG_LEVEL: 'info', ...STORAGE, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';

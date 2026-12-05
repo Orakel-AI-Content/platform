@@ -570,6 +570,24 @@ neste token, ou crie outro token com todos os buckets e troque o par no arquivo 
 (`deploy.md`, "Mudar um valor que já existe"). O passo a passo está no fluxo 3 do
 [`sites.md`](sites.md#3-criar-a-infraestrutura-do-site).
 
+6. Crie outro token, só para o motor de geração, que grava as imagens geradas como envios em
+   `media-originals/uploads/` (ADR 0036). Mesmo caminho do passo 4:
+
+   | Campo                       | Valor                                                  |
+   | --------------------------- | ------------------------------------------------------ |
+   | Nome                        | `orakel-motor-media`                                   |
+   | Permissão                   | **Object Read & Write** só no bucket `media-originals` |
+   | TTL                         | 90 dias                                                |
+   | Client IP Address Filtering | `<ipv4-da-vps>` **e** `<ipv6-da-vps>`                  |
+
+   O R2 não restringe o token por prefixo: ele alcança o bucket inteiro, e quem limita o motor a
+   `uploads/` é o cliente dele. Nunca inclua outro bucket neste token. Copie o par na hora:
+
+   | Variável                         | Valor             |
+   | -------------------------------- | ----------------- |
+   | `GENERATOR_S3_ACCESS_KEY_ID`     | Access Key ID     |
+   | `GENERATOR_S3_SECRET_ACCESS_KEY` | Secret Access Key |
+
 ## 7. Leitura do GHCR
 
 ### 7.1 Token de leitura
@@ -787,6 +805,8 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `S3_ENDPOINT`                       | Seção 6                      | —        |
 | `S3_ACCESS_KEY_ID`                  | Seção 6                      | 90 dias  |
 | `S3_SECRET_ACCESS_KEY`              | Seção 6                      | 90 dias  |
+| `GENERATOR_S3_ACCESS_KEY_ID`        | Seção 6, passo 6             | 90 dias  |
+| `GENERATOR_S3_SECRET_ACCESS_KEY`    | Seção 6, passo 6             | 90 dias  |
 | `PREVIEW_BASE_URL`                  | `https://preview.<dominio>`  | —        |
 | `DEPLOY_TARGET`                     | `cloudflare`                 | —        |
 | `CONTROL_PLANE_DOMAIN`              | `<dominio>`                  | —        |
@@ -819,12 +839,14 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 
 O que cada grupo exige:
 
-- **As 17 primeiras** são obrigatórias no `compose.yaml` (`:?`). Sem uma delas, o Compose não
+- **As 19 primeiras** são obrigatórias no `compose.yaml` (`:?`). Sem uma delas, o Compose não
   sobe nada. O `GENERATOR_SERVICE_TOKEN` é a credencial com que o Backoffice chama o motor
   (seção 16), diferente do `GENERATOR_TOKEN`, que é a do sentido contrário. Ele chega ao motor,
   ao `backoffice-web` (tela de geração assistida) e ao `backoffice-worker` (jobs), e a nenhum
   outro serviço. O `GENERATOR_TOKEN` chega também ao motor, que lê o publicado pela API de
-  exportação; o motor não sobe sem ele.
+  exportação; o motor não sobe sem ele. O `GENERATOR_S3_ACCESS_KEY_ID` e o
+  `GENERATOR_S3_SECRET_ACCESS_KEY` são a credencial própria do motor no armazenamento (seção 6,
+  passo 6) e chegam só ao motor; o `S3_ENDPOINT` é o mesmo do Backoffice.
 - **`BACKOFFICE_URL` não entra no arquivo:** o `compose.yaml` a fixa no motor em
   `http://backoffice-web:3000`, a rede interna. O motor não sobe sem ela.
 - **`DATABASE_URL` não entra no arquivo:** o `compose.yaml` a monta de `POSTGRES_USER` e

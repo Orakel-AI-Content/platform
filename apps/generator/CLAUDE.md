@@ -7,7 +7,7 @@ gerais no `CLAUDE.md` da raiz.
 
 ## Comandos (rodar nesta pasta)
 
-- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN`, `BACKOFFICE_URL`, `GENERATOR_TOKEN`, `DATABASE_URL` e, fora de `LLM_MODEL=fixture`, `LLM_API_KEY`; ver `.env.example` da raiz)
+- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN`, `BACKOFFICE_URL`, `GENERATOR_TOKEN`, `DATABASE_URL`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` e, fora de `LLM_MODEL=fixture`, `LLM_API_KEY`; ver `.env.example` da raiz)
 - Conferir o ambiente (o que o deploy roda): `node src/bin/check-env.ts generator`
 - Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
@@ -26,6 +26,13 @@ gerais no `CLAUDE.md` da raiz.
   pelo `readPublished` do contexto, já preso ao site do pedido. A única escrita é a entrega do
   artigo "em revisão" (`POST /api/internal/v1/contents`, pelo `deliver` do contexto); o motor
   nunca chama rota de aprovação ou publicação.
+- A única outra escrita (ADR 0036 da raiz) é gravar envio novo no armazenamento de mídia, só pelo
+  `UploadStore` de `src/storage/`: `PutObject` em `media-originals/uploads/<site>/<uuid>.<ext>`,
+  com a chave montada e conferida ali antes da chamada. Nunca receba chave pronta, nunca
+  acrescente leitura, listagem, remoção ou outro bucket: o token do R2 alcança o bucket inteiro, e
+  a restrição a `uploads/` é só a do cliente. Registrar o envio e ingerir é do Backoffice. A
+  credencial (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`) nunca vai para log, erro, resposta
+  nem banco: erro do S3 vira `UploadStoreError`, sem a mensagem nem o `cause`.
 - `process` só no `src/bin/`; o servidor recebe o ambiente já validado e o modelo já resolvido.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
@@ -63,4 +70,5 @@ gerais no `CLAUDE.md` da raiz.
 - `README.md` – rotas, variáveis, banco e encerramento
 - `docs/decisions/0034-motor-de-geracao-como-servico-proprio.md` (raiz) – por que é assim
 - `docs/decisions/0035-leitura-externa-do-motor-so-busca-e-le.md` (raiz) – leitura da web, preço e limites da busca
+- `docs/decisions/0036-motor-grava-envios-no-armazenamento-de-midia.md` (raiz) – gravação de envios e limites da credencial
 - `packages/generator-contract/README.md` – os schemas
