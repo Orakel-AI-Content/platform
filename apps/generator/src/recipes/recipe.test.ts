@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   SECTION_LABELS,
   adjustOutputSchema,
+  batchOutputSchema,
   missingSections,
   outputName,
   publishedTitles,
@@ -92,5 +93,35 @@ describe('publishedTitles', () => {
 
   it('site sem artigos publicados: lista vazia', () => {
     expect(publishedTitles({ contents: [{ kind: 'page', title: 'Contato' }] })).toEqual([]);
+  });
+});
+
+describe('batchOutputSchema', () => {
+  const schema = z.object({ items: z.array(z.string()) });
+  const plain: Recipe<{ items: string[] }> = {
+    id: 'lista',
+    version: 1,
+    requiredSections: [],
+    outputSchema: schema,
+    instructions: 'x',
+  };
+  const batched: Recipe<{ items: string[] }> = {
+    ...plain,
+    batch: {
+      count: (output) => output.items.length,
+      take: (output, quantity) => ({ items: output.items.slice(0, quantity) }),
+    },
+  };
+
+  it('receita sem lote, ou pedido sem quantidade, usa o schema da receita', () => {
+    expect(batchOutputSchema(plain, 3)).toBe(schema);
+    expect(batchOutputSchema(batched, undefined)).toBe(schema);
+  });
+
+  it('na receita de lote, exige ao menos a quantidade e aceita o excesso', () => {
+    const result = batchOutputSchema(batched, 2);
+    expect(result.safeParse({ items: ['a'] }).success).toBe(false);
+    expect(result.safeParse({ items: ['a', 'b'] }).success).toBe(true);
+    expect(result.safeParse({ items: ['a', 'b', 'c'] }).success).toBe(true);
   });
 });

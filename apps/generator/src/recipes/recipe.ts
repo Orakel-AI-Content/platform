@@ -24,7 +24,36 @@ export type Recipe<Output = unknown> = {
    * (workspace#169, platform#1144). Ausente: nenhuma leitura do publicado.
    */
   readonly readsPublishedTitles?: true;
+  /**
+   * A receita propõe um lote (workspace#169, R3; platform#1145): exige a `quantity` do pedido,
+   * lê os `existingTopics` e devolve exatamente a quantidade. Ausente: os dois campos são
+   * ignorados.
+   */
+  readonly batch?: RecipeBatch<Output>;
 };
+
+/** Como contar e cortar os itens da saída de uma receita de lote. */
+export type RecipeBatch<Output> = {
+  /** Quantos itens a saída traz. */
+  count(output: Output): number;
+  /** A saída só com os primeiros `quantity` itens. */
+  take(output: Output, quantity: number): Output;
+};
+
+/**
+ * O schema da saída pedido ao LLM: o da receita e, na receita de lote, ao menos `quantity`
+ * itens. Menos itens é saída fora do formato (a execução falha); o excesso a rota corta.
+ */
+export function batchOutputSchema<Output>(
+  recipe: Recipe<Output>,
+  quantity: number | undefined,
+): z.ZodType<Output> {
+  const { batch } = recipe;
+  if (batch === undefined || quantity === undefined) return recipe.outputSchema;
+  return recipe.outputSchema.refine((output) => batch.count(output) >= quantity, {
+    message: `A saída traz menos de ${String(quantity)} itens`,
+  });
+}
 
 /**
  * Rótulos das seções para o modelo, em pt-BR. O contrato só conhece os ids; os rótulos da

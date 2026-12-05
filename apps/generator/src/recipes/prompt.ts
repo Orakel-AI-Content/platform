@@ -22,6 +22,11 @@
 // um título por item de lista (o título não abre um bloco falso). Site sem artigo publicado leva
 // o bloco com a frase que diz isso. Sem títulos (receita que não declara), o pedido é o de antes.
 //
+// Lote de sugestões (workspace#169, R3; platform#1145): só para a receita que declara `batch`.
+// Os temas existentes (as pautas do site, mandados pelo Backoffice) vão no molde dos títulos
+// publicados, logo depois deles; a fila vazia leva a frase que diz isso. A quantidade vai num
+// bloco próprio, antes do pedido livre. Receita que não declara ignora os dois campos.
+//
 // Receita sem seção exigida (a do perfil): o cabeçalho do perfil não vai vazio ao modelo.
 //
 // Ajuste por comentário (R4): o mesmo pedido da geração, com a mesma precedência, mais a
@@ -50,14 +55,47 @@ export const PUBLISHED_TITLES_LABEL = 'Artigos já publicados no site';
 export const PUBLISHED_TITLES_NOTE = 'Títulos dos artigos que o site já publicou, um por linha.';
 export const NO_PUBLISHED_TITLES = 'Nenhum artigo publicado ainda.';
 
+export const EXISTING_TOPICS_LABEL = 'Pautas já na fila do site';
+export const EXISTING_TOPICS_NOTE = 'Temas das pautas que o site já tem, um por linha.';
+export const NO_EXISTING_TOPICS = 'Nenhuma pauta na fila ainda.';
+
+export const QUANTITY_LABEL = 'Quantidade de sugestões';
+
+/** Uma linha de texto por item de lista: quebra de linha e `#` não abrem um bloco falso. */
+function listBlock(label: string, note: string, empty: string, items: readonly string[]): string {
+  const lines = items
+    .map((item) => item.replace(/\s+/gu, ' ').trim())
+    .filter((item) => item !== '')
+    .map((item) => `- ${item}`);
+  const list = lines.length === 0 ? empty : lines.join('\n');
+  return `# ${label}\n${note}\n\n${list}`;
+}
+
 function publishedTitlesBlock(titles: readonly string[] | undefined): string | undefined {
   if (titles === undefined) return undefined;
-  const items = titles
-    .map((title) => title.replace(/\s+/gu, ' ').trim())
-    .filter((title) => title !== '')
-    .map((title) => `- ${title}`);
-  const list = items.length === 0 ? NO_PUBLISHED_TITLES : items.join('\n');
-  return `# ${PUBLISHED_TITLES_LABEL}\n${PUBLISHED_TITLES_NOTE}\n\n${list}`;
+  return listBlock(PUBLISHED_TITLES_LABEL, PUBLISHED_TITLES_NOTE, NO_PUBLISHED_TITLES, titles);
+}
+
+/** O que o pedido traz para a receita de lote; ignorado pela receita que não declara `batch`. */
+export type BatchInputs = {
+  quantity?: number | undefined;
+  existingTopics?: readonly string[] | undefined;
+};
+
+function batchBlocks(recipe: Recipe, { quantity, existingTopics }: BatchInputs): string[] {
+  if (recipe.batch === undefined) return [];
+  const blocks = [
+    listBlock(
+      EXISTING_TOPICS_LABEL,
+      EXISTING_TOPICS_NOTE,
+      NO_EXISTING_TOPICS,
+      existingTopics ?? [],
+    ),
+  ];
+  if (quantity !== undefined) {
+    blocks.push(`# ${QUANTITY_LABEL}\nProponha exatamente ${String(quantity)} itens.`);
+  }
+  return blocks;
 }
 
 export const REFERENCES_LABEL = 'Material de consulta';
@@ -96,6 +134,7 @@ export function buildRecipePrompt(
   references?: readonly string[],
   request?: string,
   publishedTitles?: readonly string[],
+  batch: BatchInputs = {},
 ): RecipePrompt {
   const system = [
     recipe.instructions.trim(),
@@ -114,6 +153,7 @@ export function buildRecipePrompt(
   }
   const published = publishedTitlesBlock(publishedTitles);
   if (published !== undefined) blocks.push(published);
+  blocks.push(...batchBlocks(recipe, batch));
   const asked = request?.trim() ?? '';
   if (asked !== '') blocks.push(`# ${REQUEST_LABEL}\n${asked}`);
   const material = referencesBlock(references);
@@ -149,6 +189,8 @@ export type AdjustInputs = {
   references?: readonly string[] | undefined;
   request?: string | undefined;
   publishedTitles?: readonly string[] | undefined;
+  quantity?: number | undefined;
+  existingTopics?: readonly string[] | undefined;
   currentOutput: unknown;
   comment: string;
   summary: string;
@@ -162,6 +204,7 @@ export function buildAdjustPrompt(recipe: Recipe, inputs: AdjustInputs): RecipeP
     inputs.references,
     inputs.request,
     inputs.publishedTitles,
+    { quantity: inputs.quantity, existingTopics: inputs.existingTopics },
   );
   const summary = inputs.summary.trim();
   const blocks = [
