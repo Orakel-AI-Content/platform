@@ -16,13 +16,47 @@ import { exampleRecipe } from '../recipes/example.ts';
 import {
   PRECEDENCE_NOTE,
   PRESERVE_SUMMARY_NOTE,
+  PUBLISHED_TITLES_LABEL,
   REQUEST_LABEL,
   buildAdjustPrompt,
   buildRecipePrompt,
 } from '../recipes/prompt.ts';
+import { getRecipe } from '../recipes/registry.ts';
 import { siteProfileRecipe } from '../recipes/site-profile.ts';
 import { memoryExecutionLog, type MemoryExecutionLog } from '../testing/memory-executions.ts';
-import { RUN_PROVIDER_TIMEOUT_MS, runRecipe, type RunRecipeOptions } from './run-recipe.ts';
+import type { ReadSnapshot } from '@orakel/content-client/v1';
+import type { ReadPublished } from '../backoffice/published.ts';
+import type { Recipe } from '../recipes/recipe.ts';
+import type * as Registry from '../recipes/registry.ts';
+import {
+  PUBLISHED_READ_TIMEOUT_MS,
+  RUN_PROVIDER_TIMEOUT_MS,
+  runRecipe,
+  type RunRecipeOptions,
+} from './run-recipe.ts';
+
+/** Receita só deste teste, que declara precisar dos títulos publicados (nenhuma real declara ainda). */
+const TITLES_RECIPE_ID = 'titulos-publicados-teste';
+
+vi.mock('../recipes/registry.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof Registry>();
+  const { z } = await import('zod');
+  const titlesRecipe: Recipe = {
+    id: 'titulos-publicados-teste',
+    version: 1,
+    requiredSections: ['theme_audience'],
+    outputSchema: z.object({ text: z.string() }),
+    instructions: 'INSTRUCOES-TITULOS',
+    readsPublishedTitles: true,
+  };
+  return {
+    ...original,
+    getRecipe: (recipeId: string) =>
+      recipeId === titlesRecipe.id
+        ? { ok: true, recipe: titlesRecipe }
+        : original.getRecipe(recipeId),
+  };
+});
 
 const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
 /** GENERATOR_RUN_TIMEOUT_MS de apps/backoffice/src/domain/generator/client.ts (app não importa app). */
@@ -718,6 +752,189 @@ describe('runRecipe', () => {
     ])('%s não abre execução', async (_, body) => {
       await run(singleModel(anthropicLike(answered())), body);
       expect(log.rows).toEqual([]);
+    });
+  });
+
+  describe('títulos publicados', () => {
+    const SOURCE = { siteId: 'jardim' };
+    const TITLES_GENERATE = {
+      mode: 'generate',
+      recipeId: TITLES_RECIPE_ID,
+      profile: PROFILE,
+      source: SOURCE,
+    };
+    /** Snapshot com o que não pode ir ao modelo além dos títulos dos artigos. */
+    const SNAPSHOT = {
+      contents: [
+        {
+          kind: 'article',
+          title: 'Tofu crocante em 15 minutos',
+          description: 'DESCRICAO-QUE-NAO-VAI',
+          slug: 'tofu-crocante',
+        },
+        { kind: 'page', title: 'Sobre nós', slug: 'sobre' },
+        { kind: 'article', title: 'Marmita vegana da semana', slug: 'marmita' },
+      ],
+    };
+    const reader = () =>
+      vi.fn<ReadPublished>(() => Promise.resolve(SNAPSHOT as unknown as ReadSnapshot));
+    const answered = () =>
+      vi.fn<DoGenerate>(() => Promise.resolve(answer(JSON.stringify({ text: 'ok' }))));
+    const titlesRecipe = () => {
+      const found = getRecipe(TITLES_RECIPE_ID);
+      if (!found.ok) throw new Error('receita de teste ausente');
+      return found.recipe;
+    };
+
+    it('leva ao pedido só os títulos dos artigos do site de origem, no prompt, nunca no system', async () => {
+      const doGenerate = answered();
+      const readPublished = reader();
+
+      const result = await run(singleModel(anthropicLike(doGenerate)), TITLES_GENERATE, {
+        readPublished,
+      });
+
+      expect(result).toMatchObject({ ok: true, value: { output: { text: 'ok' } } });
+      expect(readPublished).toHaveBeenCalledTimes(1);
+      expect(readPublished.mock.calls[0]?.[0]).toBe('jardim');
+      expect(readPublished.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
+      const titles = ['Tofu crocante em 15 minutos', 'Marmita vegana da semana'];
+      const { system, prompt } = buildRecipePrompt(
+        titlesRecipe(),
+        PROFILE,
+        undefined,
+        undefined,
+        undefined,
+        titles,
+      );
+      expect(doGenerate.mock.calls[0]?.[0].prompt).toEqual([
+        { role: 'system', content: system },
+        { role: 'user', content: [{ type: 'text', text: prompt }] },
+      ]);
+      expect(prompt).toContain(`# ${PUBLISHED_TITLES_LABEL}`);
+      for (const title of titles) {
+        expect(prompt).toContain(`- ${title}`);
+        expect(system).not.toContain(title);
+      }
+      expect(prompt).not.toContain('Sobre nós');
+      expect(prompt).not.toContain('DESCRICAO-QUE-NAO-VAI');
+      expect(prompt).not.toContain('tofu-crocante');
+      // Os títulos não entram nas entradas gravadas da execução.
+      expect(JSON.stringify(log.rows[0]?.open.inputs)).not.toContain('Tofu');
+    });
+
+    it('no ajuste, leva os mesmos títulos', async () => {
+      const doGenerate = vi.fn<DoGenerate>(() =>
+        Promise.resolve(answer(JSON.stringify({ output: { text: 'ok' }, summary: 'resumo' }))),
+      );
+      const adjust = {
+        ...TITLES_GENERATE,
+        mode: 'adjust',
+        currentOutput: { text: 'antes' },
+        comment: 'Mais curto.',
+        summary: '',
+      };
+
+      const result = await run(singleModel(anthropicLike(doGenerate)), adjust, {
+        readPublished: reader(),
+      });
+
+      expect(result).toMatchObject({ ok: true, value: { summary: 'resumo' } });
+      const { prompt } = buildAdjustPrompt(titlesRecipe(), {
+        ...adjust,
+        publishedTitles: ['Tofu crocante em 15 minutos', 'Marmita vegana da semana'],
+      });
+      expect(doGenerate.mock.calls[0]?.[0].prompt[1]).toEqual({
+        role: 'user',
+        content: [{ type: 'text', text: prompt }],
+      });
+    });
+
+    it('receita que não declara não chama o leitor do publicado', async () => {
+      const readPublished = reader();
+
+      const result = await run(
+        singleModel(resolveModel('fixture')),
+        { ...GENERATE, source: SOURCE },
+        { readPublished },
+      );
+
+      expect(result.ok).toBe(true);
+      expect(readPublished).not.toHaveBeenCalled();
+      expect(log.rows[0]?.open.prompt.prompt).not.toContain(PUBLISHED_TITLES_LABEL);
+    });
+
+    it('sem source, bad_request sem ler o publicado nem chamar o LLM', async () => {
+      const doGenerate = answered();
+      const readPublished = reader();
+      const withoutSource = { ...TITLES_GENERATE, source: undefined };
+
+      const result = await run(singleModel(anthropicLike(doGenerate)), withoutSource, {
+        readPublished,
+      });
+
+      expect(result).toMatchObject({ ok: false, code: 'bad_request' });
+      expect(readPublished).not.toHaveBeenCalled();
+      expect(doGenerate).not.toHaveBeenCalled();
+      expect(log.rows).toEqual([]);
+    });
+
+    it('leitura que falha: internal, sem chamar o LLM e sem abrir execução', async () => {
+      const doGenerate = answered();
+      const { logger, output } = captureLogger();
+      const readPublished = vi.fn(() =>
+        Promise.reject(new Error('Leitura do publicado do site jardim falhou: http_status')),
+      );
+
+      const result = await run(singleModel(anthropicLike(doGenerate)), TITLES_GENERATE, {
+        readPublished,
+        logger,
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        code: 'internal',
+        message: 'Não foi possível ler o publicado do site',
+      });
+      expect(doGenerate).not.toHaveBeenCalled();
+      expect(log.rows).toEqual([]);
+      expect(output()).toContain('leitura do publicado falhou');
+    });
+
+    it('leitura que passa do prazo: internal, sem chamar o LLM', async () => {
+      const doGenerate = answered();
+      const readPublished = vi.fn<ReadPublished>(
+        (_, signal) =>
+          new Promise<never>((_resolve, reject) => {
+            signal?.addEventListener('abort', () => {
+              reject(new Error('prazo da leitura esgotado'));
+            });
+          }),
+      );
+
+      const result = await run(singleModel(anthropicLike(doGenerate)), TITLES_GENERATE, {
+        readPublished,
+        publishedTimeoutMs: 5,
+      });
+
+      expect(result).toMatchObject({ ok: false, code: 'internal' });
+      expect(doGenerate).not.toHaveBeenCalled();
+      expect(log.rows).toEqual([]);
+    });
+
+    it('sem leitor configurado, internal sem chamar o LLM', async () => {
+      const doGenerate = answered();
+
+      const result = await run(singleModel(anthropicLike(doGenerate)), TITLES_GENERATE);
+
+      expect(result).toMatchObject({ ok: false, code: 'internal' });
+      expect(doGenerate).not.toHaveBeenCalled();
+    });
+
+    it('leitura e provedor somados ficam abaixo do prazo do cliente do Backoffice', () => {
+      expect(PUBLISHED_READ_TIMEOUT_MS + RUN_PROVIDER_TIMEOUT_MS).toBeLessThan(
+        GENERATOR_RUN_CLIENT_TIMEOUT_MS,
+      );
     });
   });
 });

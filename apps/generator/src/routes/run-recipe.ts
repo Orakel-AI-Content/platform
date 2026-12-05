@@ -13,6 +13,12 @@
 // generateLogged (recipes/generate.ts), que abre a execução antes e a fecha em todo caminho; se
 // não conseguir abrir, a rota responde internal sem chamar o LLM.
 //
+// Títulos publicados (workspace#169, platform#1144): a receita que declara `readsPublishedTitles`
+// recebe os títulos dos artigos do site de `source.siteId`, lidos do snapshot pelo mesmo leitor
+// das etapas (backoffice/published.ts), nos dois modos. Sem `source`, bad_request; leitura que
+// falha ou passa do prazo, internal; nos dois casos sem abrir execução e sem chamar o LLM. Receita
+// que não declara não lê nada. Os títulos vão só ao pedido do LLM, não às entradas gravadas.
+//
 // Uma tentativa só (maxRetries: 0) e prazo abaixo do cliente do Backoffice (90 s), para o
 // motor responder provider_unavailable antes de o cliente desistir. A mensagem do provedor e a
 // saída inválida do modelo nunca são repassadas, logadas nem gravadas.
@@ -25,18 +31,30 @@ import {
   type RunRecipeResponse,
 } from '@orakel/generator-contract';
 import type { Logger } from 'pino';
+import type { ReadPublished } from '../backoffice/published.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
 import type { TokenUsage } from '../pricing.ts';
 import { generateLogged, type Logged } from '../recipes/generate.ts';
 import { buildAdjustPrompt, buildRecipePrompt } from '../recipes/prompt.ts';
-import { adjustOutputSchema, missingSections, outputName } from '../recipes/recipe.ts';
+import {
+  adjustOutputSchema,
+  missingSections,
+  outputName,
+  publishedTitles,
+} from '../recipes/recipe.ts';
 import { getRecipe } from '../recipes/registry.ts';
 
 export const RUN_RECIPE_PATH = '/v1/run-recipe';
 
 /** Prazo da chamada ao provedor; abaixo dos 90 s do GENERATOR_RUN_TIMEOUT_MS do Backoffice. */
 export const RUN_PROVIDER_TIMEOUT_MS = 80_000;
+
+/**
+ * Prazo da leitura do publicado, antes do LLM: somado ao do provedor, fica abaixo dos 90 s do
+ * cliente do Backoffice.
+ */
+export const PUBLISHED_READ_TIMEOUT_MS = 8_000;
 
 /**
  * Teto do corpo: seis seções de até 20 000 caracteres, a instrução extra e, no ajuste, a
@@ -49,6 +67,9 @@ export type RunRecipeOptions = {
   logger?: Logger;
   /** Relógio do início e do fim da execução; os testes o fixam. */
   now?: () => Date;
+  /** Leitor do snapshot publicado, para a receita que declara os títulos; os testes o trocam. */
+  readPublished?: ReadPublished;
+  publishedTimeoutMs?: number;
 };
 
 export type RunRecipeFailure =
@@ -66,7 +87,13 @@ export async function runRecipe(
   models: ModelSet,
   log: ExecutionLog,
   body: unknown,
-  { timeoutMs = RUN_PROVIDER_TIMEOUT_MS, logger, now = () => new Date() }: RunRecipeOptions = {},
+  {
+    timeoutMs = RUN_PROVIDER_TIMEOUT_MS,
+    logger,
+    now = () => new Date(),
+    readPublished,
+    publishedTimeoutMs = PUBLISHED_READ_TIMEOUT_MS,
+  }: RunRecipeOptions = {},
 ): Promise<RunRecipeResult> {
   const request = RunRecipeRequestSchema.safeParse(body);
   if (!request.success) {
@@ -94,6 +121,14 @@ export async function runRecipe(
     };
   }
 
+  if (recipe.readsPublishedTitles === true && data.source === undefined) {
+    return {
+      ok: false,
+      code: 'bad_request',
+      message: 'A receita lê o publicado e o pedido não diz de qual site',
+    };
+  }
+
   const missing = missingSections(recipe, data.profile);
   if (missing.length > 0) {
     return {
@@ -102,6 +137,20 @@ export async function runRecipe(
       message: 'O perfil não tem as seções exigidas pela receita',
       missingSections: missing,
     };
+  }
+
+  let titles: string[] | undefined;
+  if (recipe.readsPublishedTitles === true && data.source !== undefined) {
+    const { siteId } = data.source;
+    try {
+      if (readPublished === undefined) throw new Error('Leitor do publicado não configurado');
+      titles = publishedTitles(
+        await readPublished(siteId, AbortSignal.timeout(publishedTimeoutMs)),
+      );
+    } catch (error) {
+      logger?.warn({ err: error, siteId, recipe: recipe.id }, 'leitura do publicado falhou');
+      return { ok: false, code: 'internal', message: 'Não foi possível ler o publicado do site' };
+    }
   }
 
   const ref = { id: recipe.id, version: recipe.version };
@@ -117,7 +166,7 @@ export async function runRecipe(
   };
   if (data.mode === 'adjust') {
     const result = await generateLogged(logged, model, opening, {
-      ...buildAdjustPrompt(recipe, data),
+      ...buildAdjustPrompt(recipe, { ...data, publishedTitles: titles }),
       schema: adjustOutputSchema(recipe),
       name: outputName(recipe.id, 'adjust'),
       ref,
@@ -140,6 +189,7 @@ export async function runRecipe(
         data.extraInstructions,
         data.references,
         data.request,
+        titles,
       ),
       schema: recipe.outputSchema,
       name: outputName(recipe.id, 'generate'),
