@@ -43,7 +43,7 @@ describe('fixtureModel com a receita de SEO estreitada aos ids do site', () => {
       output: Output.object({ schema, name: SEO_RECIPE_ID }),
     });
 
-    expect(result.output).toEqual({ ...FIXTURE_RECIPE_OUTPUTS[SEO_RECIPE_ID], ...ids });
+    expect(result.output).toEqual({ ...(FIXTURE_RECIPE_OUTPUTS[SEO_RECIPE_ID] as object), ...ids });
     expect(schema.safeParse(result.output).success).toBe(true);
   });
 });

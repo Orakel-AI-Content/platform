@@ -1,7 +1,7 @@
 // Pipeline do artigo (workspace#171): a produção real de um artigo, etapa por etapa. Nasce com a
-// pesquisa (platform#1172) e a escrita (platform#1173); SEO e entrega chegam nas Tasks seguintes,
-// e só então ele vira o padrão do Backoffice (GENERATOR_ARTICLE_PIPELINE). Enquanto isso, fica
-// registrado e não é pedido por ninguém.
+// pesquisa (platform#1172), a escrita (platform#1173) e o SEO (platform#1174); a entrega chega na
+// Task seguinte, e só então ele vira o padrão do Backoffice (GENERATOR_ARTICLE_PIPELINE).
+// Enquanto isso, fica registrado e não é pedido por ninguém.
 //
 // `research`: a receita de pesquisa, pela leitura externa (`callRecipeWithWeb`), com a pauta no
 // bloco do pedido e os anexos no material de consulta, nunca no `system`. Grava o roteiro e as
@@ -14,13 +14,28 @@
 // do pedido que o motor escreve: sem nenhum (ou sem a lista), a etapa falha antes da chamada paga.
 // Link do corpo fora das fontes da pesquisa faz a etapa falhar e tentar de novo. Grava o título, a
 // descrição e os blocos, numerados a partir de 1.
+//
+// `seo`: a receita de SEO, pela chamada sem web, com o artigo escrito e as categorias e tags do
+// site (lidas pelo `readPublished`) no bloco do pedido. Site sem categoria não produz artigo: a
+// etapa falha antes da chamada paga. O modelo escolhe por lista fechada de ids (schema estreitado),
+// e título e descrição acima dos limites são saída inválida: a etapa não conclui e tenta de novo.
+// Grava o título e a descrição de SEO, os ids escolhidos e, à parte, as sugestões de categoria ou
+// tag nova que não repetem uma do site; quem revisa decide se viram taxonomia.
 import { ResearchRecipeOutputSchema } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { articleResearchRecipe } from '../recipes/article-research.ts';
 import {
+  articleSeoRecipe,
+  articleSeoSchema,
+  newSuggestions,
+  seoRequest,
+  siteTaxonomies,
+} from '../recipes/article-seo.ts';
+import {
   articleWriteRecipe,
   articleWriteSchema,
   linksOutsideSources,
+  WRITTEN_BLOCKS,
   writeRequest,
   writtenBlockTypes,
 } from '../recipes/article-write.ts';
@@ -31,6 +46,7 @@ import { StageError, type Pipeline, type Stage } from './pipeline.ts';
 export const ARTICLE_PIPELINE_ID = 'article';
 export const RESEARCH_STAGE_ID = 'research';
 export const WRITE_STAGE_ID = 'write';
+export const SEO_STAGE_ID = 'seo';
 
 /** O resultado gravado pela etapa `research`, como a `write` o lê. */
 export const ResearchResultSchema = z.object({
@@ -103,7 +119,65 @@ export const writeStage: Stage = {
   },
 };
 
+/** O resultado gravado pela etapa `write`, como a `seo` o lê. */
+export const WriteResultSchema = z.object({
+  title: z.string().min(1),
+  description: z.string().min(1),
+  blocks: z
+    .array(
+      z.discriminatedUnion('type', [
+        WRITTEN_BLOCKS.text,
+        WRITTEN_BLOCKS.toc,
+        WRITTEN_BLOCKS.quote,
+        WRITTEN_BLOCKS.faq,
+      ]),
+    )
+    .min(1),
+});
+
+export const seoStage: Stage = {
+  id: SEO_STAGE_ID,
+  run: async ({ request, previous, callRecipe, readPublished }) => {
+    const missing = missingSections(articleSeoRecipe, request.profile);
+    if (missing.length > 0) {
+      throw new StageError(`Perfil sem as seções exigidas: ${missing.join(', ')}`);
+    }
+    const written = WriteResultSchema.safeParse(previous[WRITE_STAGE_ID]);
+    if (!written.success) throw new StageError('Resultado da escrita ausente ou inválido');
+    const taxonomies = siteTaxonomies((await readPublished()).taxonomies);
+    const [firstCategory, ...otherCategories] = taxonomies.categories.map(({ id }) => id);
+    if (firstCategory === undefined) {
+      throw new StageError('Site sem nenhuma categoria: o artigo não tem onde ser classificado');
+    }
+
+    const recipe = {
+      ...articleSeoRecipe,
+      outputSchema: articleSeoSchema(
+        [firstCategory, ...otherCategories],
+        taxonomies.tags.map(({ id }) => id),
+      ),
+    };
+    const prompt = buildRecipePrompt(
+      recipe,
+      request.profile,
+      request.extraInstructions,
+      undefined,
+      seoRequest({ article: written.data, taxonomies }),
+    );
+    const { title, description, categoryIds, tagIds, suggestions } = await callRecipe(
+      recipe,
+      prompt,
+    );
+    return {
+      seo: { title, description },
+      categoryIds: [...new Set(categoryIds)],
+      tagIds: [...new Set(tagIds)],
+      suggestions: newSuggestions(suggestions, taxonomies),
+    };
+  },
+};
+
 export const articlePipeline: Pipeline = {
   id: ARTICLE_PIPELINE_ID,
-  stages: [researchStage, writeStage],
+  stages: [researchStage, writeStage, seoStage],
 };
