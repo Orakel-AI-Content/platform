@@ -100,6 +100,17 @@ export const CONTENT_STATUS_TAG: Record<ContentListItem['status'], StateTagColor
   substituido: 'bg-gray-600',
 };
 
+/**
+ * Situação da pauta na fila (workspace#169). Nesta versão toda pauta aguarda; as situações
+ * vindas da produção chegam com o acompanhamento do motor.
+ */
+export type BriefState = 'aguardando';
+
+export const BRIEF_STATE_LABEL: Record<BriefState, string> = { aguardando: 'Aguardando' };
+
+/** Cor da tag de cada situação de pauta. */
+export const BRIEF_STATE_TAG: Record<BriefState, StateTagColor> = { aguardando: 'bg-gray-400' };
+
 /** Cor da tag de cada estado de site. */
 export const SITE_STATE_VARIANT: Record<SiteSummary['state'], StateTagColor> = {
   ativo: 'bg-success',

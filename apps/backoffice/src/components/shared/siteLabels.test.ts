@@ -18,6 +18,8 @@ import {
   BUILD_STATUS_LABEL,
   HISTORY_KIND_LABEL,
   historyItemTitle,
+  BRIEF_STATE_LABEL,
+  BRIEF_STATE_TAG,
   BUILD_STATUS_VARIANT,
   CONTENT_STATUS_LABEL,
   CONTENT_STATUS_TAG,
@@ -54,6 +56,7 @@ const groups = [
   ['status de conteúdo', CONTENT_STATUS_LABEL, CONTENT_STATUS_TAG],
   ['estado de site', SITE_STATE_LABEL, SITE_STATE_VARIANT],
   ['resultado de build', BUILD_STATUS_LABEL, BUILD_STATUS_VARIANT],
+  ['situação de pauta', BRIEF_STATE_LABEL, BRIEF_STATE_TAG],
 ] as const;
 
 describe.each(groups)('%s', (_, labels, variants) => {
