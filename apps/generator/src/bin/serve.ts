@@ -105,7 +105,7 @@ export async function serve(
   }
   const sentry = initSentry('generator', parsed.SENTRY_DSN, { filter: generatorEventFilter });
   const models = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, parsed.LLM_API_KEY);
-  const imageModel = resolveImageModel(parsed.IMAGE_MODEL);
+  const imageModel = resolveImageModel(parsed.IMAGE_MODEL, parsed.IMAGE_API_KEY);
   const pool = createPool(parsed.DATABASE_URL, logger);
   const db = createDb(pool);
   const readPublished = createPublishedReader({

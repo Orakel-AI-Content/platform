@@ -2,8 +2,10 @@
 // qual fica cada provedor de imagem, e a resolução do IMAGE_MODEL, uma vez no boot (bin/serve.ts),
 // no molde do LLM_MODEL em model.ts. O provedor só gera; abrir e fechar a execução, o prazo e o
 // custo ficam na chamada registrada (generate-image.ts). A chave só vem de quem chama; o motor
-// não lê process fora do bin/.
+// não lê process fora do bin/. Provedores: `fixture` (image-fixture.ts) e `google`
+// (image-google.ts; ADR 0037 da raiz).
 import { fixtureImageModel } from './image-fixture.ts';
+import { googleImageModel } from './image-google.ts';
 
 /** Uma imagem gerada: os bytes do arquivo e o tipo dele. */
 export type GeneratedImage = {
@@ -30,7 +32,7 @@ export type ImageResponse = {
 export type ResolvedImageModel = {
   /** Como em IMAGE_MODEL; é por ele que a tabela de preços cobra. */
   readonly id: string;
-  readonly provider: 'fixture';
+  readonly provider: 'fixture' | 'google';
   /** Uma tentativa só; recusa do provedor sobe como ImageProviderError. */
   readonly generate: (request: ImageRequest) => Promise<ImageResponse>;
 };
@@ -51,8 +53,19 @@ export class ImageProviderError extends Error {
   }
 }
 
-/** Resolve o IMAGE_MODEL; modelo fora do suportado derruba o boot, não a primeira chamada. */
-export function resolveImageModel(id: string): ResolvedImageModel {
+/**
+ * Resolve o IMAGE_MODEL (`fixture` ou `google:gemini-<modelo>`); modelo fora do suportado, ou provedor
+ * sem a chave (IMAGE_API_KEY), derruba o boot, não a primeira chamada.
+ */
+export function resolveImageModel(id: string, apiKey?: string): ResolvedImageModel {
   if (id === 'fixture') return fixtureImageModel();
-  throw new Error(`Modelo de imagem não suportado: ${id}`);
+  const [provider, model] = id.split(':', 2);
+  // Do Google, só os modelos Gemini de imagem: o pacote recusa os demais na primeira chamada.
+  if (provider !== 'google' || model === undefined || !model.startsWith('gemini-')) {
+    throw new Error(`Modelo de imagem não suportado: ${id}`);
+  }
+  if (apiKey === undefined || apiKey === '') {
+    throw new Error(`Defina IMAGE_API_KEY para usar ${id}`);
+  }
+  return googleImageModel(id, model, apiKey);
 }
