@@ -46,7 +46,8 @@ beforeEach(() => {
   getUploads.mockReset();
 });
 
-const auth = (token?: string) => (token === undefined ? {} : { authorization: `Bearer ${token}` });
+const auth = (token?: string): Record<string, string> =>
+  token === undefined ? {} : { authorization: `Bearer ${token}` };
 
 function register(body: string, token?: string): Promise<Response> {
   return POST(
