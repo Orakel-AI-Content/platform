@@ -112,18 +112,39 @@ function columnsFor(siteId: string, timeZone: string): ColumnDef<ReviewQueueEntr
       sortFn: 'basic',
       cell: ({ row }) => (row.original.pending === 0 ? 'Nenhuma' : row.original.pending),
     },
-    // Parecer automático da versão em revisão (#774): só informa, como na tela de revisão.
+    // Parecer automático da versão em revisão (#774): só informa, como na tela de revisão. Com a
+    // avaliação do motor (workspace#172), a nota no lugar do parecer, marcada abaixo de 4, e o
+    // sinal de manipulação ao lado; o texto diz a marca, não só a cor.
     {
       header: 'Parecer',
       accessorKey: 'opinion',
       enableGlobalFilter: false,
       enableSorting: false,
       cell: ({ row }) => {
-        const { text, color } = OPINION[row.original.opinion];
+        const { assessment } = row.original;
+        if (assessment === null) {
+          const { text, color } = OPINION[row.original.opinion];
+          return (
+            <StateTag color={color} className="whitespace-nowrap">
+              {text}
+            </StateTag>
+          );
+        }
         return (
-          <StateTag color={color} className="whitespace-nowrap">
-            {text}
-          </StateTag>
+          <span className="flex flex-wrap items-center gap-1">
+            <StateTag
+              color={assessment.low ? 'bg-warning' : 'bg-success'}
+              className="whitespace-nowrap"
+            >
+              Nota {assessment.score}
+              {assessment.low && ' (baixa)'}
+            </StateTag>
+            {assessment.manipulated && (
+              <StateTag color="bg-error" className="whitespace-nowrap">
+                Manipulação
+              </StateTag>
+            )}
+          </span>
         );
       },
     },

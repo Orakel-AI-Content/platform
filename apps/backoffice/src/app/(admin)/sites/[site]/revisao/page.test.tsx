@@ -41,6 +41,7 @@ const item = (id: number): ReviewQueueEntry => ({
   returned: false,
   autoCorrected: false,
   opinion: 'favoravel',
+  assessment: null,
   batchBlockers: ['a checagem de links externos não terminou'],
 });
 

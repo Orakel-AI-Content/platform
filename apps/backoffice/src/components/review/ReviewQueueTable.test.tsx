@@ -12,7 +12,7 @@ import { ReviewQueueTable } from './ReviewQueueTable.tsx';
 
 // Fila de revisão (#74): título, tipo, versão e data; links para a revisão e teclado.
 // Pendências e a marca "Devolvido" de cada item (#772); "Correção automática" no lugar dela (#804).
-// O resultado do parecer automático (#774). A seleção do lote, o resumo e o resultado (#776).
+// O resultado do parecer automático (#774); a nota da avaliação no lugar dele (workspace#172). A seleção do lote, o resumo e o resultado (#776).
 // Busca, filtro por tipo, ordem e paginação com o estado na URL (#365): router.replace simulado.
 
 const navigation = vi.hoisted(() => {
@@ -52,6 +52,7 @@ const fresh: Omit<ReviewQueueEntry, 'id' | 'kind' | 'title' | 'version' | 'submi
   returned: false,
   autoCorrected: false,
   opinion: 'favoravel',
+  assessment: null,
   batchBlockers: ['a checagem de links externos não terminou'],
 };
 
@@ -190,6 +191,37 @@ describe('fila de revisão', () => {
       'Pendente',
       'Falhou',
       'Sem parecer',
+    ]);
+  });
+
+  it('com avaliação, mostra a nota, marca a abaixo de 4 e o sinal de manipulação (workspace#172)', () => {
+    const assessments = [
+      { score: 5, low: false, manipulated: false },
+      { score: 3, low: true, manipulated: false },
+      { score: 4, low: false, manipulated: true },
+      null,
+    ];
+    renderTable(
+      assessments.map((assessment, index) => ({
+        ...fresh,
+        id: index + 1,
+        kind: 'article',
+        title: `Artigo ${String(index + 1)}`,
+        version: 1,
+        submittedAt: new Date(Date.UTC(2026, 9, 1 + index)),
+        assessment,
+      })),
+    );
+
+    const opinionCells = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[4]!);
+    expect(opinionCells.map((cell) => cell.textContent)).toEqual([
+      'Nota 5',
+      'Nota 3 (baixa)',
+      'Nota 4Manipulação',
+      'Favorável',
     ]);
   });
 
@@ -397,6 +429,32 @@ describe('lote de aprovar e publicar na fila (#776)', () => {
     const reason = document.getElementById(boxes[2]?.getAttribute('aria-describedby') ?? '');
     expect(reason?.textContent).toBe('Fora do lote: tem 2 pendência(s).');
     expect(screen.queryByRole('button', { name: 'Aprovar e publicar selecionados' })).toBeNull();
+  });
+
+  it('a nota abaixo de 4 deixa a caixa desabilitada, com o motivo (workspace#172)', () => {
+    render(
+      <ReviewQueueTable
+        siteId="exemplo-a"
+        timeZone="UTC"
+        rows={[
+          {
+            ...rows[0]!,
+            id: 1,
+            title: 'Nota baixa',
+            ...clean,
+            assessment: { score: 2, low: true, manipulated: false },
+            batchBlockers: ['a nota da avaliação é 2, abaixo de 4'],
+          },
+        ]}
+        canPublish
+        approveBatchAction={vi.fn(done)}
+      />,
+    );
+
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Selecionar Nota baixa' });
+    expect(box.disabled).toBe(true);
+    const reason = document.getElementById(box.getAttribute('aria-describedby') ?? '');
+    expect(reason?.textContent).toBe('Fora do lote: a nota da avaliação é 2, abaixo de 4.');
   });
 
   it('o resumo lista os títulos, e o envio só se habilita com a confirmação de leitura', async () => {

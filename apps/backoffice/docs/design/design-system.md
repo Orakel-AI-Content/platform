@@ -830,6 +830,11 @@ domínio e não mudam com os rótulos.
   - Pauta: aguardando `bg-gray-400`, em produção `bg-info`, entregue à revisão `bg-warning` (a
     mesma de "Em revisão" do conteúdo), parada por falha `bg-error`, descartada `bg-gray-600`
     (`BRIEF_STATE_TAG`).
+  - Parecer da fila de revisão (`ReviewQueueTable`): sem avaliação do motor, favorável
+    `bg-success`, com ressalvas `bg-warning`, pendente `bg-info`, falhou `bg-error`, sem parecer
+    `bg-gray-400`; com avaliação (workspace#172), "Nota N" em `bg-success` com 4 ou 5 e
+    "Nota N (baixa)" em `bg-warning` abaixo de 4, mais "Manipulação" em `bg-error` ao lado
+    quando há sinal de manipulação.
 - **Botão de ícone:** `IconButton` (`src/components/shared/IconButton.tsx`), sobre o `Button`
   (`plain`, `xs`: 32 px, acima do mínimo de 24 px) e o `Tooltip` do Ecme, para ações repetidas
   e compactas, como os controles de cada bloco do editor e a ação de editar de cada linha das
