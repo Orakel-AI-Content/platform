@@ -38,6 +38,7 @@ export const SITE_TABLES = [
   'generation_runs',
   'editorial_contexts',
   'site_profiles',
+  'generation_paces',
   'site_extra_instructions',
   'audience_daily_site',
   'audience_daily_article',
