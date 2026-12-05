@@ -1,9 +1,10 @@
 // Registro dos pipelines por id, no molde de recipes/registry.ts. Pipeline novo: crie o módulo
 // ao lado e acrescente-o a PIPELINES. Id desconhecido volta como resultado, não como exceção.
+import { articlePipeline } from './article.ts';
 import { examplePipeline } from './example.ts';
 import type { Pipeline } from './pipeline.ts';
 
-export const PIPELINES: readonly Pipeline[] = [examplePipeline];
+export const PIPELINES: readonly Pipeline[] = [examplePipeline, articlePipeline];
 
 const byId = new Map<string, Pipeline>(PIPELINES.map((pipeline) => [pipeline.id, pipeline]));
 
