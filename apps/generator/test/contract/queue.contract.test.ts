@@ -11,6 +11,7 @@ import { generatorTasks } from '../../src/jobs/task-list.ts';
 import { PROBE_TASK } from '../../src/jobs/tasks/probe.ts';
 import { createTempDatabase, runMigrateCommand, type TempDatabase } from './helpers.ts';
 import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
+import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
 
 // A fila do motor (generator_worker) com o runner de verdade, num banco descartável que também
 // tem a fila do Backoffice (graphile_worker, como o apps/backoffice/src/bin/migrate.ts).
@@ -44,6 +45,7 @@ describe('fila do motor', () => {
       logger,
       db: createDb(db.pool),
       models: singleModel(resolveModel('fixture')),
+      imageModel: fixtureImageModel(),
       log: memoryExecutionLog(),
       stallMinutes: 60,
       maxAttempts: 3,

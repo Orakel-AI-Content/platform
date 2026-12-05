@@ -5,11 +5,17 @@ const TOKEN = 'token-do-backoffice-para-o-motor-0001';
 const DATABASE_URL = 'postgres://orakel:senha-do-banco@postgres:5432/orakel';
 const BACKOFFICE_URL = 'http://backoffice-web:3000';
 const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
+const STORAGE = {
+  S3_ENDPOINT: 'http://s3:8333',
+  S3_ACCESS_KEY_ID: 'chave-de-acesso-do-motor',
+  S3_SECRET_ACCESS_KEY: 'segredo-do-armazenamento-do-motor',
+};
 const FIXTURE = {
   GENERATOR_SERVICE_TOKEN: TOKEN,
   BACKOFFICE_URL,
   GENERATOR_TOKEN,
   DATABASE_URL,
+  ...STORAGE,
   LLM_MODEL: 'fixture',
 };
 
@@ -22,12 +28,35 @@ describe('parseEnv', () => {
       BACKOFFICE_URL,
       GENERATOR_TOKEN,
       DATABASE_URL,
+      ...STORAGE,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
+      IMAGE_MODEL: 'fixture',
       PRODUCTION_STALL_MINUTES: 60,
       PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
       PRODUCTION_COST_CEILING_USD: 1,
       GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+    });
+  });
+
+  describe('armazenamento de mídia', () => {
+    it.each(['S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'])(
+      '%s ausente ou vazia barra o boot citando o nome, sem o valor das outras',
+      (name) => {
+        for (const value of [undefined, '']) {
+          const parse = () => parseEnv({ ...FIXTURE, [name]: value });
+          expect(parse).toThrow(EnvError);
+          expect(parse).toThrow(new RegExp(name));
+          expect(parse).not.toThrow(STORAGE.S3_ACCESS_KEY_ID);
+          expect(parse).not.toThrow(STORAGE.S3_SECRET_ACCESS_KEY);
+        }
+      },
+    );
+
+    it('recusa o endpoint que não é URL citando o nome, sem o valor', () => {
+      const parse = () => parseEnv({ ...FIXTURE, S3_ENDPOINT: 'armazenamento-sem-esquema' });
+      expect(parse).toThrow(/S3_ENDPOINT/);
+      expect(parse).not.toThrow('armazenamento-sem-esquema');
     });
   });
 
@@ -272,6 +301,7 @@ describe('parseEnv', () => {
         BACKOFFICE_URL,
         GENERATOR_TOKEN,
         DATABASE_URL,
+        ...STORAGE,
         LLM_API_KEY: 'chave-do-provedor',
       });
       expect(env.LLM_MODEL).toBe('anthropic:claude-haiku-5-5');
@@ -291,6 +321,23 @@ describe('parseEnv', () => {
     it('recusa provedor desconhecido sem repetir o valor', () => {
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).toThrow(/LLM_MODEL/);
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).not.toThrow(/gpt-x/);
+    });
+  });
+
+  describe('IMAGE_MODEL', () => {
+    it('usa fixture por padrão, sem chave de provedor', () => {
+      const env = parseEnv({ ...FIXTURE, IMAGE_MODEL: '' });
+      expect(env.IMAGE_MODEL).toBe('fixture');
+      expect(env.LLM_API_KEY).toBeUndefined();
+    });
+
+    it('recusa valor fora do formato aceito sem repetir o valor', () => {
+      expect(() => parseEnv({ ...FIXTURE, IMAGE_MODEL: 'google:imagen-x' })).toThrow(
+        /IMAGE_MODEL: Use fixture/,
+      );
+      expect(() => parseEnv({ ...FIXTURE, IMAGE_MODEL: 'google:imagen-x' })).not.toThrow(
+        /imagen-x/,
+      );
     });
   });
 

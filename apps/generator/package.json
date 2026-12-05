@@ -16,7 +16,9 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "catalog:",
+    "@aws-sdk/client-s3": "catalog:",
     "@orakel/content-client": "workspace:*",
+    "@orakel/content-model": "workspace:*",
     "@orakel/generator-contract": "workspace:*",
     "@orakel/monitoring": "workspace:*",
     "ai": "catalog:",
@@ -27,7 +29,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@orakel/content-model": "workspace:*",
     "@orakel/eslint-config": "workspace:*",
     "@orakel/tsconfig": "workspace:*",
     "@orakel/vitest-config": "workspace:*",

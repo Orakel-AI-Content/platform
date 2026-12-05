@@ -508,13 +508,15 @@ export async function amendInReview(
  * pendente: o status não entra no snapshot. A linha de `contents` fica travada, como na
  * edição: o envio não marca uma versão que outra gravação acabou de substituir. Na mesma
  * transação, enfileira a checagem dos links externos da versão (#745) e o parecer automático
- * (workspace#94).
+ * (workspace#94). Com `opinion: false`, o parecer não é enfileirado: a versão chega com a
+ * avaliação do motor (workspace#172), que o substitui.
  */
 export async function submitForReview(
   tx: Executor,
   actor: Actor,
   siteId: string,
   contentId: number,
+  options: { opinion?: boolean } = {},
 ): Promise<Result<{ version: number }>> {
   const allowed = checkWrite(actor);
   if (!allowed.ok) return allowed;
@@ -557,7 +559,9 @@ export async function submitForReview(
       ),
     );
   await enqueueLinkCheck(tx, { siteId, contentId, version: latest.version });
-  await enqueueOpinion(tx, { siteId, contentId, version: latest.version });
+  if (options.opinion !== false) {
+    await enqueueOpinion(tx, { siteId, contentId, version: latest.version });
+  }
   return { ok: true, value: { version: latest.version } };
 }
 

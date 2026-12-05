@@ -1,3 +1,4 @@
+import { ArticleAssessmentSchema } from '@orakel/generator-contract';
 import { z } from 'zod';
 
 import { hasBearer } from '@/auth/internal-tokens.ts';
@@ -11,19 +12,22 @@ import { problem } from '@/lib/problem.ts';
 
 export const dynamic = 'force-dynamic';
 
-// Só o envelope: o conteúdo em si é validado pelo domínio, com a mesma regra da tela.
+// Só o envelope: o conteúdo em si é validado pelo domínio, com a mesma regra da tela. A
+// avaliação é formato do contrato do motor: fora dele, a entrega é recusada aqui, com 400.
 const Body = z.object({
   siteId: z.string().min(1),
   /** Chave de entrega do motor: repetir a mesma no site devolve o conteúdo já criado. */
   deliveryKey: z.string().min(1).max(200).optional(),
   content: z.looseObject({ blocks: z.array(z.looseObject({})) }),
+  /** Avaliação do artigo (workspace#172): gravada na versão criada, no lugar do parecer. */
+  assessment: ArticleAssessmentSchema.optional(),
 });
 
 /**
  * Criação de conteúdo pelo gerador, na rede interna (o hostname público bloqueia
  * /api/internal), com o token do gerador. O conteúdo nasce `em_revisao` em nome do
  * `GENERATOR_ACTOR`, que não aprova nem publica (RN-GEN-02). Com `deliveryKey`, a entrega é
- * idempotente no site (`createForReview`).
+ * idempotente no site (`createForReview`); com `assessment`, a avaliação fica na versão criada.
  */
 export async function POST(request: Request): Promise<Response> {
   if (!hasBearer(request.headers.get('authorization'), getEnv().GENERATOR_TOKEN)) {
@@ -39,13 +43,16 @@ export async function POST(request: Request): Promise<Response> {
   const body = parseInput(Body, json);
   if (!body.ok) return problem(400, 'Corpo inválido', body.issues);
 
-  const { siteId, deliveryKey, content } = body.value;
+  const { siteId, deliveryKey, content, assessment } = body.value;
   const result = await createForReview(
     getDb().db,
     GENERATOR_ACTOR,
     siteId,
     content as unknown as ContentEdit,
-    deliveryKey === undefined ? {} : { deliveryKey },
+    {
+      ...(deliveryKey === undefined ? {} : { deliveryKey }),
+      ...(assessment === undefined ? {} : { assessment }),
+    },
   );
   if (!result.ok) {
     const notFound = result.issues.some((issue) => issue.code === 'site.not_found');

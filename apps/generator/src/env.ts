@@ -12,6 +12,14 @@ export const DEFAULT_LLM_MODEL = 'anthropic:claude-haiku-5-5';
 const LLM_MODEL_FORMAT = /^(fixture|anthropic:[a-z0-9][a-z0-9.-]*)$/;
 const llmModel = z.string().regex(LLM_MODEL_FORMAT, 'Use fixture ou anthropic:<modelo>');
 
+/**
+ * Modelo de imagem do motor (platform#1195): só `fixture` (sem rede) por enquanto; cada provedor
+ * acrescenta aqui o formato `<provedor>:<modelo>` dele (o Google, na platform#1196).
+ */
+export const DEFAULT_IMAGE_MODEL = 'fixture';
+const IMAGE_MODEL_FORMAT = /^fixture$/;
+const imageModel = z.string().regex(IMAGE_MODEL_FORMAT, 'Use fixture');
+
 /** Modelo de cada receita, pelo id dela; a receita fora do mapa usa o LLM_MODEL. */
 export type RecipeModels = Readonly<Record<string, string>>;
 
@@ -81,12 +89,28 @@ const EnvObjectSchema = z.object({
    * `generator` (ADR 0034). O compose a monta a partir de POSTGRES_USER e POSTGRES_PASSWORD.
    */
   DATABASE_URL: blankAsUndefined(z.url()),
+  /**
+   * Armazenamento de mídia (S3: SeaweedFS no local, R2 em produção), onde o motor só grava envios
+   * novos em `media-originals/uploads/` (ADR 0036). Mesmo endpoint do Backoffice, credencial
+   * própria: no R2, um token Object Read & Write restrito ao bucket `media-originals` (o R2 não
+   * restringe por prefixo; quem restringe é o src/storage/uploads.ts). O compose de produção
+   * monta a chave e o segredo a partir de GENERATOR_S3_ACCESS_KEY_ID e
+   * GENERATOR_S3_SECRET_ACCESS_KEY. Nenhum dos dois vai para log, erro, resposta nem banco.
+   */
+  S3_ENDPOINT: blankAsUndefined(z.url('Use a URL do armazenamento S3')),
+  S3_ACCESS_KEY_ID: blankAsUndefined(z.string({ error: 'Defina a chave de acesso do S3' })),
+  S3_SECRET_ACCESS_KEY: blankAsUndefined(z.string({ error: 'Defina o segredo do S3' })),
   /** Modelo padrão do motor; `fixture` responde sem chamar o provedor. */
   LLM_MODEL: blankAsUndefined(llmModel.default(DEFAULT_LLM_MODEL)),
   /** Modelo por receita (workspace#184); a receita que ele não cita usa o LLM_MODEL. */
   LLM_RECIPE_MODELS: blankAsUndefined(llmRecipeModels.default({})),
   /** Chave do provedor; obrigatória fora de `fixture`. */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
+  /**
+   * Modelo da geração de imagem (platform#1195), à parte do LLM_MODEL: outro tipo de modelo,
+   * cobrado por imagem. `fixture` devolve um PNG fixo sem chamar o provedor.
+   */
+  IMAGE_MODEL: blankAsUndefined(imageModel.default(DEFAULT_IMAGE_MODEL)),
   /**
    * Rastreio de erros no projeto do motor no Sentry, separado do Backoffice (o production.env o
    * guarda como GENERATOR_SENTRY_DSN). Vazio desliga, sem barrar o boot.

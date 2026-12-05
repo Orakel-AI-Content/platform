@@ -51,6 +51,35 @@ function call(body: string, token?: string): Promise<Response> {
 
 const valid = JSON.stringify({ siteId: 'exemplo-a', content: { kind: 'article', blocks: [] } });
 
+/** Avaliação dentro do `ArticleAssessmentSchema` do contrato do motor. */
+const assessment = {
+  score: 4,
+  criteria: {
+    estrutura_blocos: 'Blocos bem divididos.',
+    tamanho: 'Dentro da faixa pedida.',
+    valor_original: 'Traz teste próprio.',
+    trechos_repetidos: 'Nenhum trecho repetido.',
+    links_internos: 'Só links do próprio site.',
+  },
+  opinion: {
+    valor_original: {
+      verdict: 'atende',
+      justification: 'Traz comparação própria.',
+      excerpts: ['Testamos os três modelos.'],
+    },
+    politicas_anuncios_afiliados: {
+      verdict: 'atende',
+      justification: 'Sem promoção.',
+      excerpts: ['Testamos os três modelos.'],
+    },
+    linha_editorial: { verdict: 'nao_avaliado' },
+  },
+  manipulationSignals: [],
+};
+
+const withAssessment = (value: unknown) =>
+  JSON.stringify({ siteId: 'exemplo-a', content: { blocks: [] }, assessment: value });
+
 describe('POST /api/internal/v1/contents', () => {
   it.each([
     ['sem token', undefined],
@@ -83,6 +112,27 @@ describe('POST /api/internal/v1/contents', () => {
         content: { blocks: [] },
       }),
     ],
+    ['com avaliação de nota 6', withAssessment({ ...assessment, score: 6 })],
+    ['com avaliação de nota fracionária', withAssessment({ ...assessment, score: 3.5 })],
+    [
+      'com avaliação sem o motivo de um critério',
+      withAssessment({
+        ...assessment,
+        criteria: { ...assessment.criteria, links_internos: undefined },
+      }),
+    ],
+    [
+      'com avaliação sem um ponto do parecer',
+      withAssessment({
+        ...assessment,
+        opinion: { valor_original: assessment.opinion.valor_original },
+      }),
+    ],
+    [
+      'com avaliação sem os sinais de manipulação',
+      withAssessment({ ...assessment, manipulationSignals: undefined }),
+    ],
+    ['com avaliação que não é objeto', withAssessment('nota 4')],
   ])('corpo %s responde 400 com problem()', async (_name, body) => {
     const response = await call(body, GENERATOR_TOKEN);
     expect(response.status).toBe(400);
@@ -131,5 +181,39 @@ describe('POST /api/internal/v1/contents com chave de entrega', () => {
 
     expect(response.status).toBe(201);
     expect(createForReview.mock.calls[0]?.[4]).toEqual({});
+  });
+});
+
+describe('POST /api/internal/v1/contents com avaliação', () => {
+  beforeEach(() => {
+    getDb.mockReturnValue({ db: {} });
+    createForReview.mockReset();
+  });
+
+  it('repassa a avaliação ao domínio, com a chave de entrega', async () => {
+    createForReview.mockResolvedValue({ ok: true, value: { id: 9, version: 1, created: true } });
+
+    const response = await call(
+      JSON.stringify({
+        siteId: 'exemplo-a',
+        deliveryKey: 'producao-43:entrega',
+        content: { blocks: [] },
+        assessment,
+      }),
+      GENERATOR_TOKEN,
+    );
+
+    expect(response.status).toBe(201);
+    expect(createForReview.mock.calls[0]?.[4]).toEqual({
+      deliveryKey: 'producao-43:entrega',
+      assessment,
+    });
+  });
+
+  it('avaliação fora do contrato não chega ao domínio', async () => {
+    const response = await call(withAssessment({ ...assessment, score: 0 }), GENERATOR_TOKEN);
+
+    expect(response.status).toBe(400);
+    expect(createForReview).not.toHaveBeenCalled();
   });
 });

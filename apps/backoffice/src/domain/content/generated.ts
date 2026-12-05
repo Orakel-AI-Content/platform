@@ -1,9 +1,11 @@
 import type { Issue, Result } from '@orakel/content-model';
+import type { ArticleAssessment } from '@orakel/generator-contract';
 import { and, desc, eq } from 'drizzle-orm';
 
 import type { Db, Executor } from '../../db/client.ts';
 import { contents, contentVersions } from '../../db/schema/index.ts';
 import type { Actor } from '../access/rbac.ts';
+import { recordAssessment } from '../reviews/assessments.ts';
 import { pendingReturn } from '../reviews/reviews.ts';
 import { resourcesFor, siteExists } from '../sites/sites.ts';
 import { createContent, submitForReview, updateContent, type ContentEdit } from './contents.ts';
@@ -39,15 +41,19 @@ async function delivered(
  * `(site_id, delivery_key)` é a garantia contra duas entregas simultâneas. A segunda é recusada
  * pela unicidade (`23505`) ou antes dela, por uma validação que já enxerga a primeira (o slug em
  * uso); nos dois casos a transação desfaz e, se a chave criou um conteúdo, ele é a resposta.
+ *
+ * Com `assessment` (workspace#172), a avaliação do motor é gravada na versão criada, na mesma
+ * transação, e o parecer antigo não é enfileirado para ela; a repetição da chave não grava
+ * outra. Sem avaliação, a versão recebe o parecer como antes.
  */
 export async function createForReview(
   db: Db,
   actor: Actor,
   siteId: string,
   input: ContentEdit,
-  options: { deliveryKey?: string } = {},
+  options: { deliveryKey?: string; assessment?: ArticleAssessment } = {},
 ): Promise<Result<{ id: number; version: number; created: boolean }>> {
-  const { deliveryKey } = options;
+  const { deliveryKey, assessment } = options;
   let result: Result<{ id: number; version: number; created: boolean }>;
   try {
     result = await db.transaction(async (tx) => {
@@ -63,11 +69,17 @@ export async function createForReview(
         ...(deliveryKey === undefined ? {} : { deliveryKey }),
       });
       if (!created.ok) return created;
-      const submitted = await submitForReview(tx, actor, siteId, created.value.id);
+      const submitted = await submitForReview(tx, actor, siteId, created.value.id, {
+        opinion: assessment === undefined,
+      });
       // A versão 1 acabou de nascer em rascunho: a recusa aqui é invariante quebrada, e o
       // throw desfaz a criação (nenhum rascunho do gerador fica fora da fila).
       if (!submitted.ok) {
         throw new Error(`Envio para revisão recusado: ${submitted.issues[0]?.code}`);
+      }
+      if (assessment !== undefined) {
+        const target = { siteId, contentId: created.value.id, version: submitted.value.version };
+        await recordAssessment(tx, target, assessment);
       }
       return {
         ok: true,
