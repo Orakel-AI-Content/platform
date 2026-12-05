@@ -4,12 +4,16 @@ import path from 'node:path';
 import {
   EXAMPLE_RECIPE_ID,
   REQUEST_MAX_LENGTH,
+  RESEARCH_RECIPE_ID,
   SUGGESTIONS_MAX_COUNT,
 } from '@orakel/generator-contract';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../llm/fixture.ts';
 import { resolveModel, type ResolvedModel } from '../llm/model.ts';
+import { FIXTURE_PAGE } from '../llm/search.ts';
+import { articleResearchRecipe } from '../recipes/article-research.ts';
 import { briefSuggestionsRecipe } from '../recipes/brief-suggestions.ts';
 import { exampleRecipe } from '../recipes/example.ts';
 import { getRecipe, RECIPES } from '../recipes/registry.ts';
@@ -55,6 +59,7 @@ type CallOptions = Parameters<Extract<DoGenerate, (...args: never[]) => unknown>
 /** Modelo que responde em ordem, como o provedor faria, e guarda o prompt de cada chamada. */
 function scriptedModel(answers: string[]) {
   const prompts: string[] = [];
+  const tools: string[][] = [];
   let call = 0;
   const model: ResolvedModel = {
     id: 'anthropic:claude-haiku-5-5',
@@ -64,6 +69,7 @@ function scriptedModel(answers: string[]) {
       modelId: 'claude-haiku-5-5',
       doGenerate: (options: CallOptions) => {
         prompts.push(JSON.stringify(options.prompt));
+        tools.push((options.tools ?? []).map((tool) => tool.name));
         const text = answers[call++] ?? '{}';
         return Promise.resolve({
           content: [{ type: 'text', text }],
@@ -78,7 +84,7 @@ function scriptedModel(answers: string[]) {
       },
     }),
   };
-  return { model, prompts };
+  return { model, prompts, tools };
 }
 
 const ANSWERS = [
@@ -350,6 +356,59 @@ describe('runCases com lote e títulos publicados', () => {
       }),
     );
     expect(prompts[0]).not.toContain('TITULO');
+  });
+});
+
+describe('runCases com receita que lê a web', () => {
+  const research = EvalCasesSchema.parse({
+    cases: [
+      {
+        name: 'pesquisa',
+        check: 'Roteiro com fontes.',
+        profile: PROFILE,
+        request: 'Marmitas veganas para a semana.',
+        references: ['ANEXO-DO-CASO'],
+      },
+    ],
+  });
+
+  it('chama com as ferramentas de buscar e ler e grava as páginas consultadas no passo', async () => {
+    const fixture: ResolvedModel = {
+      id: 'fixture',
+      provider: 'fixture',
+      languageModel: fixtureModel(),
+    };
+    const result = await runCases(fixture, articleResearchRecipe, research);
+
+    expect(result.cases[0]?.steps).toEqual([
+      expect.objectContaining({
+        output: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID],
+        recipe: { id: RESEARCH_RECIPE_ID, version: articleResearchRecipe.version },
+        pages: [{ url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title }],
+      }),
+    ]);
+  });
+
+  it('com o modelo do provedor, leva a busca dele no pedido', async () => {
+    const { model, tools, prompts } = scriptedModel([
+      JSON.stringify(FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID]),
+    ]);
+    const result = await runCases(model, articleResearchRecipe, research);
+
+    expect(tools[0]?.sort()).toEqual(['web_fetch', 'web_search']);
+    expect(prompts[0]).toContain('ANEXO-DO-CASO');
+    expect(result.cases[0]?.steps[0]).toHaveProperty('pages', []);
+  });
+
+  it('receita que não lê a web segue sem ferramenta e sem páginas no passo', async () => {
+    const { model, tools } = scriptedModel([JSON.stringify({ text: 'Um site.' })]);
+    const result = await runCases(
+      model,
+      exampleRecipe,
+      EvalCasesSchema.parse({ cases: [{ name: 'a', check: 'x', profile: PROFILE }] }),
+    );
+    expect(tools[0]).toEqual([]);
+    expect(result.cases[0]?.steps[0]).not.toHaveProperty('pages');
   });
 });
 

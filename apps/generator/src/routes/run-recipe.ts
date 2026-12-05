@@ -39,6 +39,7 @@ import {
 import type { Logger } from 'pino';
 import type { ExecutionLog } from '../executions.ts';
 import type { ModelSet } from '../llm/model.ts';
+import type { ConsultedPage, WebSearch } from '../llm/search.ts';
 import type { TokenUsage } from '../pricing.ts';
 import { generateLogged, type Logged } from '../recipes/generate.ts';
 import { buildAdjustPrompt, buildRecipePrompt } from '../recipes/prompt.ts';
@@ -86,6 +87,12 @@ export type RunRecipeOptions = {
   /** Leitor do snapshot publicado, para a receita que declara os títulos; os testes o trocam. */
   readPublished?: ReadPublishedTitles;
   publishedTimeoutMs?: number;
+  /**
+   * Busca da leitura externa (platform#1172): só a avaliação a passa, para a receita que declara
+   * `readsWeb`; a rota nunca, e por ela a chamada segue sem ferramenta. Com ela, o resultado
+   * traz também as páginas consultadas.
+   */
+  search?: WebSearch;
 };
 
 export type RunRecipeFailure =
@@ -97,7 +104,14 @@ export type RunRecipeFailure =
       missingSections: ProfileSectionId[];
     };
 
-export type RunRecipeResult = { ok: true; value: RunRecipeResponse } | RunRecipeFailure;
+export type RunRecipeResult =
+  | {
+      ok: true;
+      value: RunRecipeResponse;
+      /** Páginas consultadas; só quando a chamada levou a `search`. */
+      pages?: ConsultedPage[];
+    }
+  | RunRecipeFailure;
 
 export async function runRecipe(
   models: ModelSet,
@@ -109,6 +123,7 @@ export async function runRecipe(
     now = () => new Date(),
     readPublished,
     publishedTimeoutMs = PUBLISHED_READ_TIMEOUT_MS,
+    search,
   }: RunRecipeOptions = {},
 ): Promise<RunRecipeResult> {
   const request = RunRecipeRequestSchema.safeParse(body);
@@ -192,13 +207,16 @@ export async function runRecipe(
     summary: string;
     modelId: string;
     usage: TokenUsage;
+    pages: ConsultedPage[];
   };
+  const web = search === undefined ? {} : { search };
   if (data.mode === 'adjust') {
     const result = await generateLogged(logged, model, opening, {
       ...buildAdjustPrompt(recipe, { ...data, publishedTitles: titles }),
       schema: adjustOutputSchema({ ...recipe, outputSchema: schema }),
       name: outputName(recipe.id, 'adjust'),
       ref,
+      ...web,
     });
     if (!result.ok) return result;
     const { generated } = result;
@@ -209,6 +227,7 @@ export async function runRecipe(
       summary,
       modelId: generated.modelId,
       usage: generated.usage,
+      pages: generated.pages,
     };
   } else {
     const result = await generateLogged(logged, model, opening, {
@@ -224,6 +243,7 @@ export async function runRecipe(
       schema,
       name: outputName(recipe.id, 'generate'),
       ref,
+      ...web,
     });
     if (!result.ok) return result;
     const { generated } = result;
@@ -233,6 +253,7 @@ export async function runRecipe(
       summary: '',
       modelId: generated.modelId,
       usage: generated.usage,
+      pages: generated.pages,
     };
   }
 
@@ -246,5 +267,6 @@ export async function runRecipe(
       summary: produced.summary,
       runId: produced.runId,
     }),
+    ...(search === undefined ? {} : { pages: produced.pages }),
   };
 }

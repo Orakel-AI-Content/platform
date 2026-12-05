@@ -12,6 +12,10 @@
 // mesmas saídas gravam o mesmo arquivo. A chave não vai para o resultado nem para o log, que só
 // leva nomes, códigos e mensagens do contrato (sem a mensagem do provedor).
 //
+// Receita que lê a web (platform#1172): o caso roda com a busca do provedor do modelo, como a
+// etapa do pipeline, e cada passo grava também as páginas consultadas (endereço e título), para
+// quem revisa conferir de onde o roteiro saiu. As buscas são cobradas de quem roda.
+//
 // Receita que lê o publicado (platform#1145): a avaliação não fala com o Backoffice. O caso
 // declara os títulos publicados (`publishedTitles`, vazio quando ausente), servidos por um leitor
 // fixo, com uma origem fixa só para a rota aceitar o pedido. Quantidade e temas existentes vão
@@ -40,6 +44,7 @@ import { z } from 'zod';
 import { EvalEnvSchema } from '../env.ts';
 import type { ExecutionLog } from '../executions.ts';
 import { resolveModel, singleModel, type ResolvedModel } from '../llm/model.ts';
+import { searchFor, type ConsultedPage } from '../llm/search.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import { getRecipe, RECIPES } from '../recipes/registry.ts';
 import { runRecipe, type ReadPublishedTitles, type RunRecipeResult } from '../routes/run-recipe.ts';
@@ -107,6 +112,8 @@ export type EvalStep =
       recipe: RecipeRef;
       model: string;
       usage: Usage;
+      /** Páginas consultadas, só na receita que lê a web. */
+      pages?: ConsultedPage[];
     }
   | { comment?: string; error: StepError };
 
@@ -164,7 +171,8 @@ function toStep(comment: string | undefined, result: RunRecipeResult): EvalStep 
   const head = comment === undefined ? {} : { comment };
   if (result.ok) {
     const { output, summary, recipe, model, usage } = result.value;
-    return { ...head, output, summary, recipe, model, usage };
+    const step = { ...head, output, summary, recipe, model, usage };
+    return result.pages === undefined ? step : { ...step, pages: result.pages };
   }
   const error: StepError = { code: result.code, message: result.message };
   if ('missingSections' in result) error.missingSections = result.missingSections;
@@ -201,11 +209,13 @@ export async function runCases(
   { timeoutMs, log = () => undefined }: RunCasesOptions = {},
 ): Promise<EvalResult> {
   const models = singleModel(model);
+  const web = recipe.readsWeb === true ? { search: searchFor(model.provider) } : {};
   const results: EvalCaseResult[] = [];
   for (const evalCase of cases) {
     const options = {
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       readPublished: fixedTitles(evalCase.publishedTitles ?? []),
+      ...web,
     };
     // O que vai no pedido, como na rota; os títulos vão só ao leitor e à entrada gravada.
     const asked: Omit<EvalCaseResult['input'], 'publishedTitles'> = { profile: evalCase.profile };
