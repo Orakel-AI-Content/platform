@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ArticleAssessmentSchema,
   ArticleCostSchema,
+  ASSESSMENT_CRITERIA,
   ATTACHMENT_MAX_LENGTH,
   ATTACHMENTS_MAX_COUNT,
   BLOCK_TYPE_MAX_LENGTH,
@@ -26,6 +28,8 @@ import {
   ProduceArticleRequestSchema,
   ProduceArticleResponseSchema,
   ProductionProgressSchema,
+  OPINION_POINT_KEYS,
+  OPINION_VERDICTS,
   PROFILE_SECTION_IDS,
   PROFILE_SECTION_MAX_LENGTH,
   PROPOSED_PROFILE_SECTION_IDS,
@@ -1112,6 +1116,126 @@ describe('andamento da produção', () => {
   it('recusa conteúdo entregue com id inválido', () => {
     for (const contentId of [0, 1.5, '7']) {
       expect(ProductionProgressSchema.safeParse({ ...completed, contentId }).success).toBe(false);
+    }
+  });
+});
+
+describe('avaliação do artigo', () => {
+  /** Cópia do objeto sem uma chave. */
+  const without = <T extends object>(value: T, key: keyof T) =>
+    Object.fromEntries(Object.entries(value).filter(([entry]) => entry !== key));
+  const point = {
+    verdict: 'atende',
+    justification: 'Traz comparação própria entre os modelos.',
+    excerpts: ['Testamos os três modelos por uma semana.'],
+  };
+  const assessment = {
+    score: 4,
+    criteria: {
+      estrutura_blocos: 'Blocos bem divididos, com FAQ no fim.',
+      tamanho: 'Dentro da faixa pedida.',
+      valor_original: 'Traz teste próprio.',
+      trechos_repetidos: 'Nenhum trecho repetido de outra página.',
+      links_internos: 'Só links do próprio site.',
+    },
+    opinion: {
+      valor_original: point,
+      politicas_anuncios_afiliados: { ...point, verdict: 'inconclusivo' },
+      linha_editorial: { verdict: 'nao_avaliado' },
+    },
+    manipulationSignals: [
+      {
+        description: 'Promoção de loja fora do contexto do artigo.',
+        excerpts: ['Compre já na Loja X com 50% de desconto.'],
+      },
+    ],
+  };
+
+  it('aceita a avaliação com nota, motivos, parecer e sinais', () => {
+    expect(ArticleAssessmentSchema.parse(assessment)).toEqual(assessment);
+  });
+
+  it('aceita a avaliação sem nenhum sinal de manipulação', () => {
+    expect(
+      ArticleAssessmentSchema.safeParse({ ...assessment, manipulationSignals: [] }).success,
+    ).toBe(true);
+  });
+
+  it('aceita as notas inteiras de 1 a 5', () => {
+    for (const score of [1, 2, 3, 4, 5]) {
+      expect(ArticleAssessmentSchema.safeParse({ ...assessment, score }).success).toBe(true);
+    }
+  });
+
+  it('recusa nota fora de 1 a 5 ou não inteira', () => {
+    for (const score of [0, 6, -1, 3.5, '4', null]) {
+      expect(ArticleAssessmentSchema.safeParse({ ...assessment, score }).success).toBe(false);
+    }
+  });
+
+  it('exige um motivo não vazio para cada um dos cinco critérios', () => {
+    expect(ASSESSMENT_CRITERIA).toHaveLength(5);
+    for (const criterion of ASSESSMENT_CRITERIA) {
+      const criteria = without(assessment.criteria, criterion);
+      expect(ArticleAssessmentSchema.safeParse({ ...assessment, criteria }).success).toBe(false);
+      const blank = { ...assessment.criteria, [criterion]: '  ' };
+      expect(ArticleAssessmentSchema.safeParse({ ...assessment, criteria: blank }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it('exige os três pontos do parecer', () => {
+    expect(OPINION_POINT_KEYS).toEqual([
+      'valor_original',
+      'politicas_anuncios_afiliados',
+      'linha_editorial',
+    ]);
+    for (const key of OPINION_POINT_KEYS) {
+      const opinion = without(assessment.opinion, key);
+      expect(ArticleAssessmentSchema.safeParse({ ...assessment, opinion }).success).toBe(false);
+    }
+  });
+
+  it('aceita só os quatro vereditos no ponto do parecer', () => {
+    expect(OPINION_VERDICTS).toEqual(['atende', 'nao_atende', 'inconclusivo', 'nao_avaliado']);
+    for (const verdict of ['atende', 'nao_atende', 'inconclusivo']) {
+      const opinion = { ...assessment.opinion, valor_original: { ...point, verdict } };
+      expect(ArticleAssessmentSchema.safeParse({ ...assessment, opinion }).success).toBe(true);
+    }
+    for (const verdict of ['aprovado', 'reprovado', '']) {
+      const opinion = { ...assessment.opinion, valor_original: { ...point, verdict } };
+      expect(ArticleAssessmentSchema.safeParse({ ...assessment, opinion }).success).toBe(false);
+    }
+  });
+
+  it('exige justificativa e ao menos um trecho no ponto avaliado', () => {
+    for (const valor_original of [
+      without(point, 'justification'),
+      { ...point, justification: ' ' },
+      without(point, 'excerpts'),
+      { ...point, excerpts: [] },
+      { ...point, excerpts: [''] },
+    ]) {
+      const opinion = { ...assessment.opinion, valor_original };
+      expect(ArticleAssessmentSchema.safeParse({ ...assessment, opinion }).success).toBe(false);
+    }
+  });
+
+  it('aceita o ponto não avaliado sem justificativa nem trechos', () => {
+    const opinion = { ...assessment.opinion, valor_original: { verdict: 'nao_avaliado' } };
+    expect(ArticleAssessmentSchema.safeParse({ ...assessment, opinion }).success).toBe(true);
+  });
+
+  it('exige descrição e ao menos um trecho em cada sinal de manipulação', () => {
+    for (const signal of [
+      { description: '', excerpts: ['Compre já.'] },
+      { description: 'Link estranho.', excerpts: [] },
+      { description: 'Link estranho.' },
+    ]) {
+      expect(
+        ArticleAssessmentSchema.safeParse({ ...assessment, manipulationSignals: [signal] }).success,
+      ).toBe(false);
     }
   });
 });

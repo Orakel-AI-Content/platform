@@ -13,6 +13,7 @@
 //   produzir artigo  Backoffice → motor  ProduceArticleRequestSchema
 //                    motor → Backoffice  ProduceArticleResponseSchema (id da produção)
 //   andamento        motor → Backoffice  ProductionProgressSchema
+//   avaliação        motor → Backoffice  ArticleAssessmentSchema (nota, parecer e sinais)
 //   custo do artigo  motor → Backoffice  ArticleCostSchema (por produção e por etapa)
 //   gerações do site motor → Backoffice  SiteGenerationsSchema (lista, grupos e total no período)
 //   qualquer falha   motor → Backoffice  ErrorResponseSchema
@@ -473,6 +474,88 @@ export const ProductionProgressSchema = z
     return pending === null || !value.completedStages.includes(pending);
   }, 'etapa em curso ou da parada já está entre as concluídas');
 export type ProductionProgress = z.infer<typeof ProductionProgressSchema>;
+
+// Avaliação do artigo (workspace#172): o motor a calcula antes da entrega e o Backoffice a
+// guarda por versão e a mostra na revisão. Só informa: nunca aprova nem barra o artigo. Os
+// pontos e os vereditos do parecer seguem o parecer automático do Backoffice
+// (`domain/reviews/opinion.ts`), para os dois se substituírem sem conversão.
+
+/** Critérios da nota: estrutura de blocos, tamanho, valor original, repetição e links internos. */
+export const ASSESSMENT_CRITERIA = [
+  'estrutura_blocos',
+  'tamanho',
+  'valor_original',
+  'trechos_repetidos',
+  'links_internos',
+] as const;
+export const AssessmentCriterionSchema = z.enum(ASSESSMENT_CRITERIA);
+export type AssessmentCriterion = z.infer<typeof AssessmentCriterionSchema>;
+
+/** Pontos do parecer: valor original, políticas de anúncios e afiliados e linha editorial. */
+export const OPINION_POINT_KEYS = [
+  'valor_original',
+  'politicas_anuncios_afiliados',
+  'linha_editorial',
+] as const;
+export const OpinionPointKeySchema = z.enum(OPINION_POINT_KEYS);
+export type OpinionPointKey = z.infer<typeof OpinionPointKeySchema>;
+
+/** Vereditos de um ponto avaliado. */
+export const EVALUATED_VERDICTS = ['atende', 'nao_atende', 'inconclusivo'] as const;
+/** Todos os vereditos: `nao_avaliado` marca o ponto que não foi avaliado (sem contexto editorial). */
+export const OPINION_VERDICTS = [...EVALUATED_VERDICTS, 'nao_avaliado'] as const;
+export const OpinionVerdictSchema = z.enum(OPINION_VERDICTS);
+export type OpinionVerdict = z.infer<typeof OpinionVerdictSchema>;
+
+export const ASSESSMENT_SCORE_MIN = 1;
+export const ASSESSMENT_SCORE_MAX = 5;
+/** Tetos do texto da avaliação. A justificativa tem o mesmo teto do parecer do Backoffice. */
+export const CRITERION_REASON_MAX_LENGTH = 500;
+export const JUSTIFICATION_MAX_LENGTH = 300;
+export const SIGNAL_DESCRIPTION_MAX_LENGTH = 300;
+export const EXCERPT_MAX_LENGTH = 1000;
+export const EXCERPTS_MAX_COUNT = 10;
+export const MANIPULATION_SIGNALS_MAX_COUNT = 20;
+
+/** Trechos copiados literalmente do artigo (sem `trim`, para não alterá-los): ao menos um. */
+const ExcerptsSchema = z
+  .array(z.string().min(1).max(EXCERPT_MAX_LENGTH))
+  .min(1)
+  .max(EXCERPTS_MAX_COUNT);
+
+/** Ponto do parecer: o avaliado exige justificativa e trechos; o não avaliado não traz nenhum. */
+export const OpinionPointSchema = z.discriminatedUnion('verdict', [
+  z.object({
+    verdict: z.enum(EVALUATED_VERDICTS),
+    justification: z.string().trim().min(1).max(JUSTIFICATION_MAX_LENGTH),
+    excerpts: ExcerptsSchema,
+  }),
+  z.object({ verdict: z.literal('nao_avaliado') }),
+]);
+export type OpinionPoint = z.infer<typeof OpinionPointSchema>;
+
+/** Sinal de manipulação vindo da web ou dos anexos, com os trechos do artigo que o motivaram. */
+export const ManipulationSignalSchema = z.object({
+  description: z.string().trim().min(1).max(SIGNAL_DESCRIPTION_MAX_LENGTH),
+  excerpts: ExcerptsSchema,
+});
+export type ManipulationSignal = z.infer<typeof ManipulationSignalSchema>;
+
+/**
+ * Avaliação de um artigo: nota inteira de 1 a 5, um motivo para cada critério, os três pontos
+ * do parecer e os sinais de manipulação (lista que pode ser vazia). Os registros por critério e
+ * por ponto exigem todas as chaves.
+ */
+export const ArticleAssessmentSchema = z.object({
+  score: z.number().int().min(ASSESSMENT_SCORE_MIN).max(ASSESSMENT_SCORE_MAX),
+  criteria: z.record(
+    AssessmentCriterionSchema,
+    z.string().trim().min(1).max(CRITERION_REASON_MAX_LENGTH),
+  ),
+  opinion: z.record(OpinionPointKeySchema, OpinionPointSchema),
+  manipulationSignals: z.array(ManipulationSignalSchema).max(MANIPULATION_SIGNALS_MAX_COUNT),
+});
+export type ArticleAssessment = z.infer<typeof ArticleAssessmentSchema>;
 
 // Custo por artigo e gerações de um site (workspace#167): as respostas das telas de custo. Cada
 // total traz a lista que ele soma, e o schema confere que bate: o custo conhecido com tolerância
