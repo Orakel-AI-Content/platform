@@ -29,6 +29,7 @@ flowchart LR
     AG --- PG
     GEN ---|schema generator| PG
     BO --- S3
+    GEN -->|só grava media-originals/uploads/| S3
     BO -->|HTTP interno, Bearer| GEN
   end
   subgraph Entrega [Plano de entrega — Cloudflare]
@@ -60,6 +61,8 @@ flowchart LR
   Worker, no mesmo processo do `generator`) fica no schema `generator_worker`, separada do
   `graphile_worker` do Backoffice; nela, cada etapa de uma produção de artigo é um job, na fila
   nomeada da produção, e o resultado de cada etapa fica em `generator.production_steps`.
+  O motor grava as imagens que gera direto no armazenamento, só em `media-originals/uploads/`,
+  com credencial própria; o registro, a ingestão e as variantes continuam no Backoffice (ADR 0036).
 - **Entrega:** a imagem `site-builder` lê a API de exportação e gera o site estático de
   cada `SITE_ID`; o `wrangler.jsonc` de cada site é gerado pelo `build-site`. O SSR do
   `apps/blog` existe só para a visualização no Backoffice: a prévia, um container que o

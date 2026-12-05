@@ -35,6 +35,9 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna: ler o publicado e entregar                    |
 | `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)                   |
 | `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice                              |
+| `S3_ENDPOINT`                       | —                            | Armazenamento de mídia (SeaweedFS no local, R2), o mesmo do Backoffice    |
+| `S3_ACCESS_KEY_ID`                  | —                            | Chave própria do motor (em produção, `GENERATOR_S3_ACCESS_KEY_ID`)        |
+| `S3_SECRET_ACCESS_KEY`              | —                            | Segredo próprio do motor (em produção, `GENERATOR_S3_SECRET_ACCESS_KEY`)  |
 | `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                                         |
 | `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem)                |
 | `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                              |
@@ -409,6 +412,15 @@ de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId`; sem 
   `BACKOFFICE_URL`, com o `GENERATOR_TOKEN`. Somente leitura: o motor não tem chamada que altere
   o publicado. Backoffice fora do ar, token recusado ou snapshot inválido viram `StageError`
   com o site e os códigos, nunca o token: a etapa falha e o job tenta de novo.
+- **Envios ao armazenamento** (`src/storage/`, ADR 0036 da raiz): o `UploadStore` grava um
+  arquivo novo em `media-originals/uploads/<site>/<uuid>.<ext>` e devolve a chave, o mesmo lugar
+  do envio manual do Backoffice. A chave é montada ali (site em kebab-case, UUID novo, extensão
+  jpg, png, webp ou avif); o que sairia do prefixo é recusado (`UploadKeyError`) antes de chamar
+  o S3. Só `PutObject`: o motor não lê, não lista e não apaga. A falha do S3 vira
+  `UploadStoreError` com o tipo e o status HTTP, sem a mensagem nem o erro original, que podem
+  citar a chave de acesso. No R2 o token do motor alcança o bucket inteiro (não há restrição por
+  prefixo); a restrição a `uploads/` é a do cliente. Nos testes, `src/testing/memory-uploads.ts`;
+  o S3 de verdade, em `test/contract/upload-store.contract.test.ts`.
 - **Entrega em revisão** (`src/backoffice/contents.ts`): a etapa entrega o artigo pelo
   `deliver` do contexto — um `POST` em `/api/internal/v1/contents` do `BACKOFFICE_URL`, com o
   `GENERATOR_TOKEN`, o site do pedido e a chave de entrega `production:<id>`, a mesma em toda

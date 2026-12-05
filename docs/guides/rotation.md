@@ -30,13 +30,14 @@ token vencido não avisa: a falha aparece no deploy, na criação de infra ou na
 Trocar todos no mesmo dia mantém as datas alinhadas. A primeira validade é a mais curta entre
 eles: o `orakel-media`, criado por volta de 2026-11-23, vence por volta de **2027-02-21**.
 
-| Item                         | Variáveis no `production.env`                              | Criado em (aprox.) | Vence (aprox.) | Onde ver a validade e recriar                                                                 | Seção do `vps-setup.md` |
-| ---------------------------- | ---------------------------------------------------------- | ------------------ | -------------- | --------------------------------------------------------------------------------------------- | ----------------------- |
-| Token R2 `orakel-media`      | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                 | 2026-11-23         | 2027-02-21     | Cloudflare → **R2 object storage** → **Account Details** → **Manage** (ao lado de API Tokens) | 6 e 15.3                |
-| Token `orakel-zone-read`     | `CLOUDFLARE_ZONE_READ_TOKEN`                               | 2026-11-24         | 2027-02-22     | Cloudflare → **My Profile** → **API Tokens**                                                  | 3.3                     |
-| Token `orakel-sites-deploy`  | `CLOUDFLARE_API_TOKEN`                                     | 2026-11-25         | 2027-02-23     | Cloudflare → **My Profile** → **API Tokens**                                                  | 15.4                    |
-| Token `orakel-sites-infra`   | `CLOUDFLARE_INFRA_TOKEN`                                   | 2026-11-25         | 2027-02-23     | Cloudflare → **My Profile** → **API Tokens**                                                  | 15.5                    |
-| Token R2 `orakel-tofu-state` | `TOFU_STATE_ACCESS_KEY_ID`, `TOFU_STATE_SECRET_ACCESS_KEY` | 2026-11-25         | 2027-02-23     | Cloudflare → **R2 object storage** → **Account Details** → **Manage** (ao lado de API Tokens) | 15.5                    |
+| Item                          | Variáveis no `production.env`                                  | Criado em (aprox.)      | Vence (aprox.) | Onde ver a validade e recriar                                                                 | Seção do `vps-setup.md` |
+| ----------------------------- | -------------------------------------------------------------- | ----------------------- | -------------- | --------------------------------------------------------------------------------------------- | ----------------------- |
+| Token R2 `orakel-media`       | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                     | 2026-11-23              | 2027-02-21     | Cloudflare → **R2 object storage** → **Account Details** → **Manage** (ao lado de API Tokens) | 6 e 15.3                |
+| Token R2 `orakel-motor-media` | `GENERATOR_S3_ACCESS_KEY_ID`, `GENERATOR_S3_SECRET_ACCESS_KEY` | a criar (workspace#192) | 90 dias depois | Cloudflare → **R2 object storage** → **Account Details** → **Manage** (ao lado de API Tokens) | 6                       |
+| Token `orakel-zone-read`      | `CLOUDFLARE_ZONE_READ_TOKEN`                                   | 2026-11-24              | 2027-02-22     | Cloudflare → **My Profile** → **API Tokens**                                                  | 3.3                     |
+| Token `orakel-sites-deploy`   | `CLOUDFLARE_API_TOKEN`                                         | 2026-11-25              | 2027-02-23     | Cloudflare → **My Profile** → **API Tokens**                                                  | 15.4                    |
+| Token `orakel-sites-infra`    | `CLOUDFLARE_INFRA_TOKEN`                                       | 2026-11-25              | 2027-02-23     | Cloudflare → **My Profile** → **API Tokens**                                                  | 15.5                    |
+| Token R2 `orakel-tofu-state`  | `TOFU_STATE_ACCESS_KEY_ID`, `TOFU_STATE_SECRET_ACCESS_KEY`     | 2026-11-25              | 2027-02-23     | Cloudflare → **R2 object storage** → **Account Details** → **Manage** (ao lado de API Tokens) | 15.5                    |
 
 Ao recriar um token, repita o que o original tinha:
 
