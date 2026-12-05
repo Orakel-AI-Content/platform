@@ -1165,6 +1165,9 @@ describe('saída da receita de pesquisa do artigo', () => {
       ],
     });
     refuse({ angle: 'Poda' });
+  });
+});
+
 describe('avaliação do artigo', () => {
   /** Cópia do objeto sem uma chave. */
   const without = <T extends object>(value: T, key: keyof T) =>
