@@ -26,12 +26,20 @@ import { exampleRecipe } from './recipes/example.ts';
 import { PRODUCE_MAX_BODY_BYTES } from './routes/productions.ts';
 import { RUN_MAX_BODY_BYTES } from './routes/run-recipe.ts';
 import { memoryExecutionLog } from './testing/memory-executions.ts';
+import { TITLES_RECIPE_ID } from './testing/titles-recipe.ts';
+import type { ReadPublished } from './backoffice/published.ts';
+import type { ReadSnapshot } from '@orakel/content-client/v1';
 import {
   createGeneratorServer,
   hasBearer,
   MAX_BODY_BYTES,
   MISSING_SECTIONS_STATUS,
 } from './server.ts';
+
+vi.mock('./recipes/registry.ts', async (importOriginal) => {
+  const { withTitlesRecipe } = await import('./testing/titles-recipe.ts');
+  return withTitlesRecipe(await importOriginal());
+});
 
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
 
@@ -732,5 +740,91 @@ describe('hasBearer', () => {
     expect(hasBearer(`Bearer ${TOKEN}${TOKEN}`, TOKEN)).toBe(false);
     expect(hasBearer(TOKEN, TOKEN)).toBe(false);
     expect(hasBearer(undefined, TOKEN)).toBe(false);
+  });
+});
+
+describe('POST /v1/run-recipe com títulos publicados', () => {
+  const BODY = JSON.stringify({
+    mode: 'generate',
+    recipeId: TITLES_RECIPE_ID,
+    profile: { theme_audience: 'Receitas veganas.' },
+    source: { siteId: 'jardim' },
+  });
+
+  async function withTitlesServer(
+    readPublished: ReadPublished | undefined,
+    doGenerate: MockLanguageModelV4['doGenerate'],
+    test: (res: Response) => Promise<void>,
+  ): Promise<void> {
+    const srv = createGeneratorServer(
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+      },
+      singleModel({
+        id: 'anthropic:claude-haiku-5-5',
+        provider: 'anthropic',
+        languageModel: new MockLanguageModelV4({ modelId: 'claude-haiku-5-5', doGenerate }),
+      }),
+      db,
+      undefined,
+      {
+        executions: memoryExecutionLog(),
+        ...(readPublished === undefined ? {} : { readPublished }),
+      },
+    );
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/v1/run-recipe`;
+    try {
+      await test(
+        await fetch(url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${TOKEN}` },
+          body: BODY,
+        }),
+      );
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+  }
+
+  it('usa o leitor injetado e leva os títulos ao pedido do LLM', async () => {
+    const readPublished = vi.fn<ReadPublished>(() =>
+      Promise.resolve({
+        contents: [{ kind: 'article', title: 'Tofu crocante' }],
+      } as unknown as ReadSnapshot),
+    );
+    const doGenerate = vi.fn<MockLanguageModelV4['doGenerate']>(() =>
+      Promise.resolve({
+        content: [{ type: 'text' as const, text: JSON.stringify({ text: 'ok' }) }],
+        finishReason: { unified: 'stop' as const, raw: undefined },
+        usage: {
+          inputTokens: { total: 30, noCache: 30, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 12, text: 12, reasoning: undefined },
+        },
+        response: { modelId: 'claude-haiku-5-5' },
+        warnings: [],
+      }),
+    );
+
+    await withTitlesServer(readPublished, doGenerate, async (res) => {
+      expect(res.status).toBe(200);
+      expect(RunRecipeResponseSchema.parse(await res.json()).output).toEqual({ text: 'ok' });
+    });
+    expect(readPublished.mock.calls[0]?.[0]).toBe('jardim');
+    expect(JSON.stringify(doGenerate.mock.calls[0]?.[0].prompt)).toContain('- Tofu crocante');
+  });
+
+  it('leitura que falha: 500 internal do contrato, sem chamar o LLM', async () => {
+    const doGenerate = vi.fn<MockLanguageModelV4['doGenerate']>();
+    const readPublished = vi.fn<ReadPublished>(() => Promise.reject(new Error('fora do ar')));
+
+    await withTitlesServer(readPublished, doGenerate, async (res) => {
+      expect(res.status).toBe(500);
+      expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('internal');
+    });
+    expect(doGenerate).not.toHaveBeenCalled();
   });
 });

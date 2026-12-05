@@ -21,13 +21,11 @@ import {
   buildAdjustPrompt,
   buildRecipePrompt,
 } from '../recipes/prompt.ts';
-import { getRecipe } from '../recipes/registry.ts';
 import { siteProfileRecipe } from '../recipes/site-profile.ts';
 import { memoryExecutionLog, type MemoryExecutionLog } from '../testing/memory-executions.ts';
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ReadPublished } from '../backoffice/published.ts';
-import type { Recipe } from '../recipes/recipe.ts';
-import type * as Registry from '../recipes/registry.ts';
+import { TITLES_RECIPE_ID, titlesRecipe } from '../testing/titles-recipe.ts';
 import {
   PUBLISHED_READ_TIMEOUT_MS,
   RUN_PROVIDER_TIMEOUT_MS,
@@ -35,27 +33,9 @@ import {
   type RunRecipeOptions,
 } from './run-recipe.ts';
 
-/** Receita só deste teste, que declara precisar dos títulos publicados (nenhuma real declara ainda). */
-const TITLES_RECIPE_ID = 'titulos-publicados-teste';
-
 vi.mock('../recipes/registry.ts', async (importOriginal) => {
-  const original = await importOriginal<typeof Registry>();
-  const { z } = await import('zod');
-  const titlesRecipe: Recipe = {
-    id: 'titulos-publicados-teste',
-    version: 1,
-    requiredSections: ['theme_audience'],
-    outputSchema: z.object({ text: z.string() }),
-    instructions: 'INSTRUCOES-TITULOS',
-    readsPublishedTitles: true,
-  };
-  return {
-    ...original,
-    getRecipe: (recipeId: string) =>
-      recipeId === titlesRecipe.id
-        ? { ok: true, recipe: titlesRecipe }
-        : original.getRecipe(recipeId),
-  };
+  const { withTitlesRecipe } = await import('../testing/titles-recipe.ts');
+  return withTitlesRecipe(await importOriginal());
 });
 
 const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
@@ -780,11 +760,6 @@ describe('runRecipe', () => {
       vi.fn<ReadPublished>(() => Promise.resolve(SNAPSHOT as unknown as ReadSnapshot));
     const answered = () =>
       vi.fn<DoGenerate>(() => Promise.resolve(answer(JSON.stringify({ text: 'ok' }))));
-    const titlesRecipe = () => {
-      const found = getRecipe(TITLES_RECIPE_ID);
-      if (!found.ok) throw new Error('receita de teste ausente');
-      return found.recipe;
-    };
 
     it('leva ao pedido só os títulos dos artigos do site de origem, no prompt, nunca no system', async () => {
       const doGenerate = answered();
@@ -800,7 +775,7 @@ describe('runRecipe', () => {
       expect(readPublished.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
       const titles = ['Tofu crocante em 15 minutos', 'Marmita vegana da semana'];
       const { system, prompt } = buildRecipePrompt(
-        titlesRecipe(),
+        titlesRecipe,
         PROFILE,
         undefined,
         undefined,
@@ -840,7 +815,7 @@ describe('runRecipe', () => {
       });
 
       expect(result).toMatchObject({ ok: true, value: { summary: 'resumo' } });
-      const { prompt } = buildAdjustPrompt(titlesRecipe(), {
+      const { prompt } = buildAdjustPrompt(titlesRecipe, {
         ...adjust,
         publishedTitles: ['Tofu crocante em 15 minutos', 'Marmita vegana da semana'],
       });

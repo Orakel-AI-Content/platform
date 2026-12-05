@@ -106,7 +106,11 @@ export async function serve(
   const models = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, parsed.LLM_API_KEY);
   const pool = createPool(parsed.DATABASE_URL, logger);
   const db = createDb(pool);
-  const server = createGeneratorServer(parsed, models, db, logger);
+  const readPublished = createPublishedReader({
+    baseUrl: parsed.BACKOFFICE_URL,
+    token: parsed.GENERATOR_TOKEN,
+  });
+  const server = createGeneratorServer(parsed, models, db, logger, { readPublished });
   // Sinal antes de a fila subir: não há o que parar.
   let stopQueue = (): Promise<void> => Promise.resolve();
   const closed = closeOnSignal(server, logger, { beforeClose: () => stopQueue() });
@@ -141,10 +145,7 @@ export async function serve(
     log: createExecutionLog(db),
     stallMinutes: parsed.PRODUCTION_STALL_MINUTES,
     ...admission,
-    readPublished: createPublishedReader({
-      baseUrl: parsed.BACKOFFICE_URL,
-      token: parsed.GENERATOR_TOKEN,
-    }),
+    readPublished,
     deliverContent: createContentDeliverer({
       baseUrl: parsed.BACKOFFICE_URL,
       token: parsed.GENERATOR_TOKEN,
