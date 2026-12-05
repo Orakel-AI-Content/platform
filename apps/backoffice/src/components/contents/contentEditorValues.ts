@@ -20,9 +20,15 @@ import type { FormActionResult } from '@/components/shared/actionResult.ts';
 
 /**
  * Metadados: o conteúdo sem ID e sem blocos. O título vem antes do slug (#590): a ordem das
- * chaves é a ordem da tela, e o slug nasce do título.
+ * chaves é a ordem da tela, e o slug nasce do título. Lê o `shape` porque o `ContentSchema` tem
+ * refinamento e o Zod recusa `.omit()` nele. O texto alternativo da capa (`coverAlt`) ainda não
+ * entra no editor.
  */
-const { kind, title, slug, ...meta } = ContentSchema.omit({ id: true, blocks: true }).shape;
+const META_EXCLUDED = new Set(['id', 'blocks', 'coverAlt']);
+const { kind, title, slug, ...rest } = ContentSchema.shape;
+const meta = Object.fromEntries(
+  Object.entries(rest).filter(([key]) => !META_EXCLUDED.has(key)),
+) as Omit<typeof rest, 'id' | 'blocks' | 'coverAlt'>;
 export const ContentMetaSchema = z.object({ kind, title, slug, ...meta });
 
 /**

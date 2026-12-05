@@ -14,6 +14,9 @@ const site = validateSnapshot(lines); // Result<Snapshot>: estrutura, referênci
 if (!site.ok) console.error(site.issues); // [{ code, message, path }]
 ```
 
+A capa do conteúdo é `coverMediaId`; o texto alternativo dela, `coverAlt`, é opcional, não pode
+ser vazio e só vale quando há capa (o `ContentSchema` acusa a issue em `coverAlt`).
+
 Fixtures dos sites de exemplo: `@orakel/content-model/fixtures/v1/exemplo-a.ndjson` e
 `exemplo-b.ndjson`.
 
