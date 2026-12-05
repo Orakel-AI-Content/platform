@@ -72,6 +72,7 @@ export const BRIEF_ATTACHMENT_KINDS = ['note', 'link', 'reference'] as const;
  * Anexos da pauta (workspace#169, R2): sempre texto, lidos na ordem de criação. Os tetos de
  * quantidade e tamanho são do `@orakel/generator-contract` e ficam no domínio, para mudar o teto
  * não pedir migração. Excluir a pauta leva os anexos (cascade), inclusive na limpeza do E2E.
+ * O texto de referência enviado como arquivo `.txt`/`.md` guarda o nome dele; o arquivo não.
  */
 export const briefAttachments = pgTable(
   'brief_attachments',
@@ -82,6 +83,8 @@ export const briefAttachments = pgTable(
       .references(() => briefs.id, { onDelete: 'cascade' }),
     kind: text({ enum: BRIEF_ATTACHMENT_KINDS }).notNull(),
     value: text().notNull(),
+    /** Nome do arquivo de onde veio o texto de referência, quando enviado como arquivo. */
+    fileName: text(),
     /** E-mail de quem acrescentou. */
     createdBy: text().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -89,5 +92,9 @@ export const briefAttachments = pgTable(
   (t) => [
     index('brief_attachments_brief_idx').on(t.briefId),
     check('brief_attachments_kind_check', sql`${t.kind} in ('note', 'link', 'reference')`),
+    check(
+      'brief_attachments_file_name_check',
+      sql`${t.fileName} is null or ${t.kind} = 'reference'`,
+    ),
   ],
 );

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Executor } from '../../db/client.ts';
 import type { Actor } from '../access/rbac.ts';
+import { ATTACHMENT_FILE_NAME_MAX_LENGTH } from './attachment-files.ts';
 import { addBriefAttachment, listBriefAttachments, removeBriefAttachment } from './attachments.ts';
 
 // A permissão e a validação vêm antes de qualquer consulta: o executor recusa ser usado.
@@ -21,8 +22,8 @@ const forbidden = (action: string) => ({
   issues: [{ code: 'forbidden', message: `Sem permissão para ${action}`, path: [] }],
 });
 
-const add = (kind: unknown, value: unknown) =>
-  addBriefAttachment(untouchable, editor, 'exemplo-a', 1, { kind, value });
+const add = (kind: unknown, value: unknown, fileName?: unknown) =>
+  addBriefAttachment(untouchable, editor, 'exemplo-a', 1, { kind, value, fileName });
 
 describe('anexos da pauta', () => {
   it('recusa listar sem site.read', async () => {
@@ -70,4 +71,29 @@ describe('anexos da pauta', () => {
       });
     },
   );
+
+  it.each(['anexo.pdf', 'anexo.docx', 'notas', '.md', '   ', 42])(
+    'recusa nome de arquivo que não é .txt nem .md: %s',
+    async (fileName) => {
+      await expect(add('reference', 'Texto', fileName)).resolves.toMatchObject({
+        ok: false,
+        issues: [{ code: 'brief.attachment_file_type_invalid', path: ['fileName'] }],
+      });
+    },
+  );
+
+  it('recusa nome de arquivo longo demais ou em anexo que não é texto de referência', async () => {
+    await expect(
+      add('reference', 'Texto', `${'a'.repeat(ATTACHMENT_FILE_NAME_MAX_LENGTH)}.md`),
+    ).resolves.toMatchObject({
+      ok: false,
+      issues: [{ code: 'brief.attachment_file_name_too_long', path: ['fileName'] }],
+    });
+    for (const kind of ['note', 'link']) {
+      await expect(add(kind, 'https://exemplo.com', 'notas.md')).resolves.toMatchObject({
+        ok: false,
+        issues: [{ code: 'brief.attachment_file_kind_invalid', path: ['fileName'] }],
+      });
+    }
+  });
 });
