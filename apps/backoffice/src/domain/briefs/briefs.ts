@@ -33,7 +33,8 @@ export type Brief = {
 
 export type BriefInput = { topic: unknown; authorId: unknown };
 
-const COLUMNS = {
+/** Colunas de `Brief`, para quem lê ou grava a pauta fora deste módulo. */
+export const BRIEF_COLUMNS = {
   id: briefs.id,
   topic: briefs.topic,
   authorId: briefs.authorId,
@@ -61,7 +62,7 @@ export async function listBriefs(
   const allowed = requireRole(actor, 'site.read');
   if (!allowed.ok) return allowed;
   const rows = await db
-    .select(COLUMNS)
+    .select(BRIEF_COLUMNS)
     .from(briefs)
     .where(eq(briefs.siteId, siteId))
     .orderBy(asc(briefs.position), asc(briefs.id));
@@ -97,7 +98,7 @@ export async function createBrief(
       position: (last?.position ?? -1) + 1,
       createdBy: actor.email,
     })
-    .returning(COLUMNS);
+    .returning(BRIEF_COLUMNS);
   if (row === undefined) throw new Error('Falha ao criar a pauta');
   return { ok: true, value: row };
 }
@@ -126,7 +127,7 @@ export async function updateBrief(
     .update(briefs)
     .set({ ...parsed.value, updatedAt: new Date() })
     .where(eq(briefs.id, briefId))
-    .returning(COLUMNS);
+    .returning(BRIEF_COLUMNS);
   if (row === undefined) throw new Error('Falha ao editar a pauta');
   return { ok: true, value: row };
 }
