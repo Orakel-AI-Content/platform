@@ -61,6 +61,12 @@ export async function carryAssessment(
 }
 
 /**
+ * Avaliação guardada de uma versão: a do motor e, quando herdada de uma correção feita à mão na
+ * revisão, a versão de onde veio (`copiedFromVersion`; `null` na entregue pelo motor).
+ */
+export type StoredAssessment = { assessment: ArticleAssessment; copiedFromVersion: number | null };
+
+/**
  * Avaliação da versão, para a revisão; `null` quando a versão não tem avaliação (escrita à mão
  * ou entregue antes dela existir). Quem edita também lê (`site.read`).
  */
@@ -68,13 +74,16 @@ export async function assessmentFor(
   db: Executor,
   actor: Actor,
   target: AssessmentTarget,
-): Promise<Result<ArticleAssessment | null>> {
+): Promise<Result<StoredAssessment | null>> {
   const allowed = requireRole(actor, 'site.read');
   if (!allowed.ok) return allowed;
 
   const [row] = await db
-    .select({ assessment: reviewAssessments.assessment })
+    .select({
+      assessment: reviewAssessments.assessment,
+      copiedFromVersion: reviewAssessments.copiedFromVersion,
+    })
     .from(reviewAssessments)
     .where(versionIs(target));
-  return { ok: true, value: row?.assessment ?? null };
+  return { ok: true, value: row ?? null };
 }

@@ -840,6 +840,10 @@ domínio e não mudam com os rótulos.
     `bg-gray-400`; com avaliação (workspace#172), "Nota N" em `bg-success` com 4 ou 5 e
     "Nota N (baixa)" em `bg-warning` abaixo de 4, mais "Manipulação" em `bg-error` ao lado
     quando há sinal de manipulação.
+  - Avaliação automática na tela de revisão (`ReviewOpinion`, workspace#172): as mesmas cores
+    da nota da fila ("Nota N de 5", com "(baixa)" abaixo de 4); os sinais de manipulação num
+    `Alert` do Ecme `type="danger"`, e sem sinais uma linha de texto que diz que nenhum foi
+    encontrado; os vereditos dos três pontos com as mesmas cores do parecer antigo.
 - **Botão de ícone:** `IconButton` (`src/components/shared/IconButton.tsx`), sobre o `Button`
   (`plain`, `xs`: 32 px, acima do mínimo de 24 px) e o `Tooltip` do Ecme, para ações repetidas
   e compactas, como os controles de cada bloco do editor e a ação de editar de cada linha das

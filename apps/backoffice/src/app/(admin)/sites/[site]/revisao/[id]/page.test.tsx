@@ -13,7 +13,8 @@ import type { Role } from '@/db/schema/index.ts';
 // versão não aparece embutida (#880). Sem a permissão, ou fora de revisão, nada de editor (nem as opções
 // dele são lidas), e o "Corrigir" da rota provisória (#751) não existe mais. O parecer automático
 // da versão vista (workspace#94) vai ao painel com os rótulos dos três pontos. O custo do artigo
-// (#1125) vai ao bloco próprio, e o motor fora do ar não tira o painel da tela.
+// (#1125) vai ao bloco próprio, e o motor fora do ar não tira o painel da tela. A avaliação do
+// motor da versão vista (workspace#172) vai ao mesmo cartão, sem entrar no bloqueio.
 
 const state = vi.hoisted(() => ({
   roles: ['revisor'] as Role[],
@@ -27,6 +28,10 @@ const options = vi.hoisted(() => ({
 
 const opinion = vi.hoisted(() => ({
   read: vi.fn(() => Promise.resolve({ ok: true, value: { state: 'pendente' } })),
+}));
+
+const assessment = vi.hoisted(() => ({
+  read: vi.fn(() => Promise.resolve<{ ok: true; value: unknown }>({ ok: true, value: null })),
 }));
 
 const cost = vi.hoisted(() => ({
@@ -71,6 +76,7 @@ vi.mock('@/domain/reviews/link-checks.ts', () => ({
 vi.mock('@/domain/reviews/opinions.ts', () => ({
   opinionFor: opinion.read,
 }));
+vi.mock('@/domain/reviews/assessments.ts', () => ({ assessmentFor: assessment.read }));
 vi.mock('@/domain/reviews/confirmations.ts', () => ({
   reviewConfirmations: () => Promise.resolve({ ok: true, value: [] }),
 }));
@@ -173,6 +179,33 @@ describe('tela de revisão, parecer automático (workspace#94)', () => {
     ]);
     // Só informa: não entra no bloqueio das aprovações.
     expect(panel.props.blocked).toBe(false);
+  });
+});
+
+describe('tela de revisão, avaliação automática (workspace#172)', () => {
+  it('lê a avaliação da versão vista e a passa ao cartão, sem bloquear a aprovação', async () => {
+    const stored = { assessment: { score: 1 }, copiedFromVersion: 1 };
+    assessment.read.mockResolvedValueOnce({ ok: true, value: stored });
+    const page = await render();
+    expect(assessment.read).toHaveBeenCalledWith({}, expect.anything(), {
+      siteId: 'exemplo-a',
+      contentId: 7,
+      version: 2,
+    });
+    const panel = findAll(page, ReviewPanel)[0]!;
+    const section = findAll(panel.props.opinion as ReactNode, ReviewOpinion)[0]!;
+    expect(section.props.assessment).toBe(stored);
+    // Nota 1 só informa: aprovar continua disponível.
+    expect(panel.props.blocked).toBe(false);
+    expect(panel.props.canApprove).toBe(true);
+  });
+
+  it('sem avaliação, o cartão recebe só o parecer antigo', async () => {
+    const page = await render();
+    const panel = findAll(page, ReviewPanel)[0]!;
+    const section = findAll(panel.props.opinion as ReactNode, ReviewOpinion)[0]!;
+    expect(section.props.assessment).toBeNull();
+    expect(section.props.state).toEqual({ state: 'pendente' });
   });
 });
 

@@ -348,7 +348,7 @@ describe('avaliação do motor na entrega (workspace#172)', () => {
 
     expect(
       await assessmentFor(db, editor, { siteId: SITE, contentId: created.value.id, version: 1 }),
-    ).toEqual({ ok: true, value: assessment });
+    ).toEqual({ ok: true, value: { assessment, copiedFromVersion: null } });
     expect(
       await assessmentFor(db, revisor, { siteId: SITE, contentId: without, version: 1 }),
     ).toEqual({ ok: true, value: null });
@@ -613,6 +613,10 @@ describe('correção à mão na revisão herda a avaliação (workspace#172)', (
       ]);
       expect(await db.select().from(reviewOpinions)).toEqual([]);
       expect(await opinionJobs()).toEqual([]);
+      // A revisão lê a herdada com a origem, para avisar de qual versão ela veio.
+      expect(
+        await assessmentFor(db, revisor, { siteId: SITE, contentId: id, version: next }),
+      ).toEqual({ ok: true, value: { assessment, copiedFromVersion: 1 } });
     },
   );
 

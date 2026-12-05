@@ -13,6 +13,7 @@ import { hasError, reviewCheckItems } from '@/components/review/reviewCheckItems
 import { CONTENT_STATUS_LABEL, CONTENT_STATUS_TAG } from '@/components/shared/siteLabels.ts';
 import { StateTag } from '@/components/sites/SiteStatus';
 import { can } from '@/domain/access/rbac.ts';
+import { assessmentFor } from '@/domain/reviews/assessments.ts';
 import { reviewConfirmations } from '@/domain/reviews/confirmations.ts';
 import { linkCheckFor } from '@/domain/reviews/link-checks.ts';
 import { OPINION_POINTS } from '@/domain/reviews/opinion.ts';
@@ -66,7 +67,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 /**
  * Tela de revisão (#75): as checagens automáticas (workspace#87: as calculadas na leitura e a
  * dos links externos, gravada pelo job), o que mudou desde a última revisão (#768, só quando há
- * uma de versão mais antiga), o parecer automático da versão (workspace#94, só informa), o
+ * uma de versão mais antiga), o parecer automático da versão (workspace#94, só informa) ou, com
+ * a avaliação do motor, a avaliação no lugar dele (workspace#172, também só informa), o
  * checklist com as confirmações gravadas na versão (#752), as decisões (só aprovar, aprovar e
  * publicar agora ou agendar, workspace#89) e a devolução ao editor (#598). Ler exige site.read;
  * aprovar só aparece com content.publish, e o domínio confere tudo de novo. A versão não é
@@ -98,15 +100,25 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
   const latest = versions.value.at(-1)!;
   const target = { siteId, contentId, version: latest.version };
   // O custo (#1125) vem do motor, junto das demais leituras; a falha dele fica no bloco.
-  const [checks, links, opinion, confirmations, changes, cost] = await Promise.all([
+  const [checks, links, opinion, assessment, confirmations, changes, cost] = await Promise.all([
     reviewChecks(db, actor, siteId, contentId),
     linkCheckFor(db, actor, target),
     opinionFor(db, actor, target),
+    assessmentFor(db, actor, target),
     reviewConfirmations(db, actor, siteId, contentId, latest.version),
     reviewChanges(db, actor, siteId, contentId),
     readArticleCost(siteId, contentId),
   ]);
-  if (!checks.ok || !links.ok || !opinion.ok || !confirmations.ok || !changes.ok) return noRead;
+  if (
+    !checks.ok ||
+    !links.ok ||
+    !opinion.ok ||
+    !assessment.ok ||
+    !confirmations.ok ||
+    !changes.ok
+  ) {
+    return noRead;
+  }
   // "O que mudou" só com base (#768): na primeira revisão, nenhuma leitura a mais.
   const diff = changes.value;
   const references =
@@ -169,9 +181,11 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
         }
         canAmend={canAmend}
         opinion={
-          // Só informa (workspace#94): fica fora de `blocked`, que só olha as checagens.
+          // Só informa (workspace#94 e #172): fica fora de `blocked`, que só olha as checagens.
+          // Com a avaliação do motor, ela toma o lugar do parecer antigo.
           <ReviewOpinion
             state={opinion.value}
+            assessment={assessment.value}
             points={OPINION_POINTS.map(({ key, label }) => ({ key, label }))}
           />
         }
