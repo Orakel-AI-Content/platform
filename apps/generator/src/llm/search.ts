@@ -6,6 +6,10 @@
 // no provedor. Não as versões de 2026, que ligam sozinhas a execução de código no provedor
 // (filtragem dinâmica): isso já é mais que buscar e ler. `fixture`: as mesmas duas ferramentas
 // pelo nome, executadas aqui com páginas fixas, sem rede.
+//
+// Páginas consultadas (platform#1171): as que as ferramentas de fato devolveram na chamada —
+// resultado de busca ou leitura bem-sucedida —, nunca as que o modelo cita no texto. Leitura que
+// falhou não entra (o AI SDK a põe em `tool-error`, fora de `toolResults`).
 import { anthropic } from '@ai-sdk/anthropic';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
@@ -20,8 +24,17 @@ export const MAX_WEB_FETCHES = 10;
 /** Teto aproximado de tokens de cada página lida (não vale para PDF, segundo o provedor). */
 export const MAX_FETCH_CONTENT_TOKENS = 20_000;
 
-/** O que o AI SDK devolve de cada passo e a busca precisa ler: o metadado do provedor. */
-export type SearchStep = { readonly providerMetadata?: Readonly<Record<string, unknown>> };
+/** Resultado de ferramenta de um passo do AI SDK: o nome dela e o que devolveu. */
+export type SearchToolResult = { readonly toolName: string; readonly output?: unknown };
+
+/** O que o AI SDK devolve de cada passo e a busca precisa ler: metadado e resultados de ferramenta. */
+export type SearchStep = {
+  readonly providerMetadata?: Readonly<Record<string, unknown>>;
+  readonly toolResults?: readonly SearchToolResult[];
+};
+
+/** Página que uma ferramenta buscou ou leu na chamada: endereço e título, sem o conteúdo. */
+export type ConsultedPage = { readonly url: string; readonly title: string };
 
 export type WebSearch = {
   /** O provedor do modelo que faz a leitura; escolhe o preço da busca. */
@@ -30,6 +43,8 @@ export type WebSearch = {
   readonly tools: ToolSet;
   /** Buscas cobradas na chamada, somadas sobre os passos. */
   readonly billableSearches: (steps: readonly SearchStep[]) => number;
+  /** Páginas consultadas na chamada, tiradas dos resultados das ferramentas, sem repetição. */
+  readonly pages: (steps: readonly SearchStep[]) => ConsultedPage[];
 };
 
 /** Ferramenta fora de READ_TOOL_NAMES numa leitura externa: a chamada não acontece. */
@@ -62,6 +77,45 @@ function anthropicSearches(step: SearchStep): number {
   return typeof requests === 'number' && Number.isFinite(requests) ? requests : 0;
 }
 
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/** Página achada num resultado de ferramenta; o título pode faltar (leitura sem título). */
+type Found = { url: string; title: string | undefined };
+
+/**
+ * O que um resultado da Anthropic traz de página: `web_search` devolve a lista de resultados
+ * (`url`, `title`); `web_fetch`, o `web_fetch_result` com `url` e o título em `content.title`.
+ */
+function anthropicFound({ toolName, output }: SearchToolResult): Found[] {
+  if (toolName === 'web_search' && Array.isArray(output)) {
+    return output.flatMap((item: unknown) => {
+      const result = record(item);
+      const url = text(result?.['url']);
+      return url === undefined ? [] : [{ url, title: text(result?.['title']) }];
+    });
+  }
+  const fetched = record(output);
+  if (toolName === 'web_fetch' && fetched?.['type'] === 'web_fetch_result') {
+    const url = text(fetched['url']);
+    return url === undefined ? [] : [{ url, title: text(record(fetched['content'])?.['title']) }];
+  }
+  return [];
+}
+
+/**
+ * Uma página por endereço, na ordem da primeira ocorrência. Sem título na primeira, vale o de
+ * outra ocorrência do mesmo endereço (a busca, quando a leitura não traz); sem nenhum, o endereço.
+ */
+function uniquePages(found: readonly Found[]): ConsultedPage[] {
+  const byUrl = new Map<string, string | undefined>();
+  for (const { url, title } of found) {
+    if (byUrl.get(url) === undefined) byUrl.set(url, title);
+  }
+  return [...byUrl].map(([url, title]) => ({ url, title: title ?? url }));
+}
+
 export function anthropicSearch(): WebSearch {
   return {
     provider: 'anthropic',
@@ -73,6 +127,8 @@ export function anthropicSearch(): WebSearch {
       }),
     },
     billableSearches: (steps) => steps.reduce((sum, step) => sum + anthropicSearches(step), 0),
+    pages: (steps) =>
+      uniquePages(steps.flatMap((step) => (step.toolResults ?? []).flatMap(anthropicFound))),
   };
 }
 
@@ -100,6 +156,8 @@ export function fixtureSearch(): WebSearch {
     },
     // O modo simulado não chama o provedor: nenhuma busca é cobrada.
     billableSearches: () => 0,
+    // O modelo simulado não chama ferramenta: a página consultada é sempre a fixa.
+    pages: () => [{ url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title }],
   };
 }
 
