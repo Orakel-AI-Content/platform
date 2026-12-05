@@ -13,12 +13,14 @@ const LLM_MODEL_FORMAT = /^(fixture|anthropic:[a-z0-9][a-z0-9.-]*)$/;
 const llmModel = z.string().regex(LLM_MODEL_FORMAT, 'Use fixture ou anthropic:<modelo>');
 
 /**
- * Modelo de imagem do motor (platform#1195): `fixture` (sem rede) ou `google:<modelo>` (ADR 0037
- * da raiz). Cada provedor acrescenta aqui o formato `<provedor>:<modelo>` dele.
+ * Modelo de imagem do motor (platform#1195): `fixture` (sem rede) ou `google:gemini-<modelo>`
+ * (ADR 0037 da raiz). Do Google, só os modelos Gemini de imagem: o `@ai-sdk/google` recusa os
+ * demais na primeira chamada, e aqui a recusa fica no boot. Cada provedor acrescenta aqui o
+ * formato `<provedor>:<modelo>` dele.
  */
 export const DEFAULT_IMAGE_MODEL = 'fixture';
-const IMAGE_MODEL_FORMAT = /^(fixture|google:[a-z0-9][a-z0-9.-]*)$/;
-const imageModel = z.string().regex(IMAGE_MODEL_FORMAT, 'Use fixture ou google:<modelo>');
+const IMAGE_MODEL_FORMAT = /^(fixture|google:gemini-[a-z0-9][a-z0-9.-]*)$/;
+const imageModel = z.string().regex(IMAGE_MODEL_FORMAT, 'Use fixture ou google:gemini-<modelo>');
 
 /** Modelo de cada receita, pelo id dela; a receita fora do mapa usa o LLM_MODEL. */
 export type RecipeModels = Readonly<Record<string, string>>;

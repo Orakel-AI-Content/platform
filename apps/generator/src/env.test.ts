@@ -10,7 +10,7 @@ const STORAGE = {
   S3_ACCESS_KEY_ID: 'chave-de-acesso-do-motor',
   S3_SECRET_ACCESS_KEY: 'segredo-do-armazenamento-do-motor',
 };
-const GOOGLE_IMAGE = 'google:imagem-de-teste-1.0';
+const GOOGLE_IMAGE = 'google:gemini-imagem-de-teste-1.0';
 const IMAGE_KEY = 'chave-do-provedor-de-imagem';
 const FIXTURE = {
   GENERATOR_SERVICE_TOKEN: TOKEN,
@@ -334,15 +334,21 @@ describe('parseEnv', () => {
     });
 
     it('recusa valor fora do formato aceito sem repetir o valor', () => {
-      for (const value of ['openai:imagem-x', 'google:Imagem X', 'google:-x', 'imagem-x']) {
+      for (const value of [
+        'openai:imagem-x',
+        'google:Gemini-X',
+        'google:imagen-x',
+        'google:gemini-_x',
+        'imagem-x',
+      ]) {
         const parse = () => parseEnv({ ...FIXTURE, IMAGE_MODEL: value, IMAGE_API_KEY: IMAGE_KEY });
-        expect(parse).toThrow(/IMAGE_MODEL: Use fixture ou google:<modelo>/);
+        expect(parse).toThrow(/IMAGE_MODEL: Use fixture ou google:gemini-<modelo>/);
         expect(parse).not.toThrow(value);
         expect(parse).not.toThrow(IMAGE_KEY);
       }
     });
 
-    it('aceita google:<modelo> com a chave de imagem', () => {
+    it('aceita google:gemini-<modelo> com a chave de imagem', () => {
       const env = parseEnv({ ...FIXTURE, IMAGE_MODEL: GOOGLE_IMAGE, IMAGE_API_KEY: IMAGE_KEY });
       expect(env.IMAGE_MODEL).toBe(GOOGLE_IMAGE);
       expect(env.IMAGE_API_KEY).toBe(IMAGE_KEY);
