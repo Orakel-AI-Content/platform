@@ -89,6 +89,7 @@ const TABLES = [
   'site_policy_triggers',
   'generation_runs',
   'site_profiles',
+  'generation_paces',
   'site_extra_instructions',
   'editorial_contexts',
   'release_rollout_sites',
