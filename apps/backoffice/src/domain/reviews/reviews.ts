@@ -346,7 +346,7 @@ async function reviewStanding(
   if (!assessment.ok) return assessment;
   const pending = pendingCount(checks, links.value);
   if (assessment.value !== null) {
-    const { score, opinion, manipulationSignals } = assessment.value;
+    const { score, opinion, manipulationSignals } = assessment.value.assessment;
     return {
       ok: true,
       value: {
