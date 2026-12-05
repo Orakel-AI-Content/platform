@@ -8,6 +8,7 @@ import {
   EXISTING_TOPICS_LABEL,
   EXISTING_TOPICS_NOTE,
   EXTRA_INSTRUCTIONS_LABEL,
+  FACTS_RULE,
   NO_EXISTING_TOPICS,
   NO_PREVIOUS_ADJUSTMENTS,
   PRECEDENCE_NOTE,
@@ -21,6 +22,7 @@ import {
   REFERENCE_CLOSE,
   REFERENCE_OPEN,
   REQUEST_LABEL,
+  SOURCES_FACTS_RULE,
   STRUCTURAL_RULES,
   SUMMARY_LABEL,
   buildAdjustPrompt,
@@ -59,6 +61,27 @@ describe('buildRecipePrompt', () => {
     for (const rule of STRUCTURAL_RULES) expect(system).toContain(rule);
     expect(system).not.toContain('EXTRA');
     expect(prompt).not.toContain('INSTRUCOES-DA-RECEITA');
+  });
+
+  it('sem `factsFromSources`, o system leva as regras estruturais de sempre, nada além', () => {
+    const { system } = buildRecipePrompt(recipe, profile);
+    expect(system).toBe(
+      [
+        'INSTRUCOES-DA-RECEITA',
+        'Regras estruturais (valem sempre):',
+        ...STRUCTURAL_RULES.map((rule) => `- ${rule}`),
+      ].join('\n\n'),
+    );
+    expect(system).not.toContain(SOURCES_FACTS_RULE);
+  });
+
+  it('com `factsFromSources`, a regra dos fatos vira a ampliada e as outras ficam', () => {
+    const { system } = buildRecipePrompt({ ...recipe, factsFromSources: true }, profile);
+    for (const rule of STRUCTURAL_RULES.filter((rule) => rule !== FACTS_RULE)) {
+      expect(system).toContain(`- ${rule}`);
+    }
+    expect(system).toContain(`- ${SOURCES_FACTS_RULE}`);
+    expect(system).not.toContain(FACTS_RULE);
   });
 
   it('acrescenta a instrução extra em bloco rotulado, com a frase de precedência', () => {

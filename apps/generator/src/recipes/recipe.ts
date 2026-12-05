@@ -30,6 +30,18 @@ export type Recipe<Output = unknown> = {
    * ignorados.
    */
   readonly batch?: RecipeBatch<Output>;
+  /**
+   * A receita usa como fato também as páginas consultadas e o material de consulta (workspace#171,
+   * platform#1172): a regra estrutural dos fatos vai na versão ampliada (SOURCES_FACTS_RULE).
+   * Ausente: só o perfil é fato, como em toda receita.
+   */
+  readonly factsFromSources?: true;
+  /**
+   * A receita lê a web (workspace#171, platform#1172): a etapa a chama pelo `callRecipeWithWeb`, e
+   * a avaliação (`pnpm eval`) a roda com a busca do provedor ligada. Não liga a web na rota de
+   * executar receita.
+   */
+  readonly readsWeb?: true;
 };
 
 /** Como contar e cortar os itens da saída de uma receita de lote. */
