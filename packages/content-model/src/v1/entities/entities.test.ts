@@ -63,6 +63,35 @@ describe('ContentSchema', () => {
     expect(ContentSchema.safeParse(buildContent({ blocks: [] })).success).toBe(false);
     expect(ContentSchema.safeParse({ ...buildContent(), id: 'abc' }).success).toBe(false);
   });
+
+  describe('texto alternativo da capa', () => {
+    it('aceita capa com texto alternativo', () => {
+      const result = ContentSchema.safeParse(buildContent({ coverAlt: 'Mesa com caderno' }));
+      expect(result.success).toBe(true);
+      expect(result.data?.coverAlt).toBe('Mesa com caderno');
+    });
+
+    it('aceita conteúdo sem o campo', () => {
+      const content: Record<string, unknown> = buildContent();
+      delete content.coverAlt;
+      expect(ContentSchema.safeParse(content).success).toBe(true);
+    });
+
+    it('recusa texto sem capa, no caminho do campo', () => {
+      const content: Record<string, unknown> = buildContent({ coverAlt: 'Mesa com caderno' });
+      delete content.coverMediaId;
+      const result = ContentSchema.safeParse(content);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.path)).toEqual([['coverAlt']]);
+    });
+
+    it.each([
+      ['vazio', ''],
+      ['só de espaços', '   '],
+    ])('recusa texto %s', (_, coverAlt) => {
+      expect(ContentSchema.safeParse(buildContent({ coverAlt })).success).toBe(false);
+    });
+  });
 });
 
 describe('demais entidades', () => {

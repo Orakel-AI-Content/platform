@@ -43,6 +43,7 @@ export function buildContent(overrides: Partial<Content> = {}): Content {
     authorIds: [1],
     taxonomyIds: [1],
     coverMediaId: 1,
+    coverAlt: 'Capa do artigo de teste',
     publishedAt: '2026-09-29T12:00:00-03:00',
     blocks: [
       {
