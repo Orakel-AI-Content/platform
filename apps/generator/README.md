@@ -157,7 +157,15 @@ anexos pelo material de consulta, não lê a web e usa como fato o que está no 
 (`factsFromSources`). Devolve `title`, `description` e `blocks`, com os blocos `text`, `toc`,
 `quote` e `faq` do `@orakel/content-model/v1` sem o número (`n`). É a única receita com schema de
 saída no motor, e não no contrato, porque o contrato não depende do modelo de conteúdo; a etapa
-pede ao modelo o schema estreitado aos tipos do pedido (`articleWriteSchema`).
+pede ao modelo o schema estreitado aos tipos do pedido (`articleWriteSchema`). A receita de SEO
+do artigo (`SEO_RECIPE_ID`, `src/recipes/article-seo.ts`; workspace#171, R4; platform#1174) exige
+as mesmas duas seções, recebe pelo pedido livre o artigo escrito (título, descrição e o texto do
+corpo, sem links) e as categorias e tags do site (id e nome), não lê a web e devolve o
+`SeoRecipeOutputSchema`: `title` até 60 e `description` até 160 caracteres, `categoryIds` (ao
+menos um) e `tagIds` existentes e, à parte, `suggestions` de categoria ou tag nova, só pelo nome.
+A etapa pede ao modelo o schema estreitado aos ids do site (`articleSeoSchema`), como lista
+fechada. No `fixture`, a saída de SEO escolhe o primeiro id de cada lista fechada do schema
+recebido, para valer em qualquer site.
 
 - **Registro** (`registry.ts`): `getRecipe(id)` devolve `{ ok: true, recipe }` ou, para id
   desconhecido, `{ ok: false }`, sem lançar.
@@ -434,7 +442,7 @@ artigo de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId
 autor).
 
 O pipeline do artigo (`article`, `src/pipelines/article.ts`; workspace#171) é a produção real,
-ainda registrada sem ser o padrão: SEO e entrega chegam nas Tasks seguintes. A etapa `research`: confere as seções que a receita de pesquisa exige (sem elas, `StageError`
+ainda registrada sem ser o padrão: a entrega chega na Task seguinte. A etapa `research`: confere as seções que a receita de pesquisa exige (sem elas, `StageError`
 com o motivo, antes de qualquer chamada paga), chama a receita pelo `callRecipeWithWeb`, com a
 pauta no pedido livre e os anexos no material de consulta, e grava `{ outline, sources }`: o
 roteiro e, como fontes, exatamente as páginas que a leitura externa devolveu. Sem nenhuma página
@@ -448,6 +456,16 @@ estreitado e confere todo link do corpo (`href` dos links e `sourceUrl` das cita
 fontes, pelo endereço normalizado: qualquer endereço fora delas, inclusive caminho do site, faz a
 etapa falhar e tentar de novo. Grava `{ title, description, blocks }`, com os blocos numerados a
 partir de 1.
+
+A etapa `seo` (platform#1174) fecha o artigo: com as seções exigidas, lê o resultado da `write`
+(ausente ou inválido, `StageError`) e as categorias e tags do site pelo `readPublished` (séries
+ficam fora). Site sem nenhuma categoria não produz artigo: a etapa falha com esse motivo antes da
+chamada paga. Chama a receita de SEO pelo `callRecipe`, com o schema fechado nos ids do site:
+id inventado, tag no lugar de categoria ou título e descrição acima dos limites são saída
+inválida, e a etapa não conclui e tenta de novo. Grava `{ seo: { title, description },
+categoryIds, tagIds, suggestions }`, com os ids sem repetição e só as sugestões de fato novas
+(sem repetir, sem diferença de caixa, o nome de uma taxonomia do site do mesmo tipo). As
+sugestões nunca viram taxonomia aqui: quem revisa decide.
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
   senão, grava a produção como `queued` e a admite, na mesma transação.
