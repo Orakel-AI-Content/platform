@@ -1,5 +1,6 @@
 import { count, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ProductionProgress } from '@orakel/generator-contract';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Db } from '../../src/db/client.ts';
 import { briefs, pendingChanges } from '../../src/db/schema/index.ts';
@@ -13,6 +14,8 @@ import {
   updateBrief,
   type BriefInput,
 } from '../../src/domain/briefs/briefs.ts';
+import { listBriefQueue } from '../../src/domain/briefs/brief-state.ts';
+import { createContent } from '../../src/domain/content/contents.ts';
 import { createAuthor } from '../../src/domain/content/authors.ts';
 import { EXPORTED_TABLES } from '../../src/domain/pending-changes/record.ts';
 import { createSite } from '../../src/domain/sites/sites.ts';
@@ -250,5 +253,115 @@ describe('fila de pautas', () => {
     });
     expect(await listBriefs(db, revisor, 'exemplo-a')).toMatchObject({ ok: true });
     expect(await topics()).toEqual(['Rega']);
+  });
+});
+
+describe('situação da pauta', () => {
+  const produce = async (topic: string, productionId: string) => {
+    const id = await createOk(topic);
+    await db.update(briefs).set({ productionId }).where(eq(briefs.id, id));
+    return id;
+  };
+
+  /** Artigo entregue à revisão, para a pauta concluída apontar. */
+  const delivered = async () => {
+    const created = await db.transaction((tx) =>
+      createContent(tx, SYSTEM_ACTOR, 'exemplo-a', {
+        kind: 'article',
+        slug: 'entregue-pela-producao',
+        title: 'Entregue pela produção',
+        description: 'Artigo da produção.',
+        authorIds: [],
+        taxonomyIds: [],
+        publishedAt: '2026-12-05T12:00:00-03:00',
+        blocks: [
+          {
+            new: true,
+            type: 'text',
+            content: [{ type: 'paragraph', children: [{ type: 'text', text: 'Frase.' }] }],
+          },
+        ],
+      }),
+    );
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+    return created.value.id;
+  };
+
+  const base = { siteId: 'exemplo-a', pipelineId: 'article', completedStages: [] };
+
+  it('grava o desfecho final e a leitura seguinte não pergunta ao motor', async () => {
+    const contentId = await delivered();
+    const done = await produce('Concluída', 'p-ok');
+    const stopped = await produce('Parada', 'p-parou');
+    const running = await produce('Em curso', 'p-curso');
+    const answers: Record<string, ProductionProgress> = {
+      'p-ok': { ...base, productionId: 'p-ok', status: 'completed', currentStage: null, contentId },
+      'p-parou': {
+        ...base,
+        productionId: 'p-parou',
+        status: 'stopped',
+        currentStage: null,
+        contentId: null,
+        stopReason: 'attempts_exhausted',
+        stoppedAtStage: 'write',
+      },
+      'p-curso': {
+        ...base,
+        productionId: 'p-curso',
+        status: 'running',
+        currentStage: 'write',
+        contentId: null,
+      },
+    };
+    const pendingBefore = await pending();
+    const read = vi.fn((id: string) =>
+      Promise.resolve({ ok: true as const, value: answers[id] as ProductionProgress }),
+    );
+
+    const first = await listBriefQueue(db, editor, 'exemplo-a', read);
+    expect(first).toMatchObject({
+      ok: true,
+      value: {
+        progressUnavailable: false,
+        briefs: [
+          { id: done, situation: { state: 'entregue', contentId } },
+          { id: stopped, situation: { state: 'parada', stopReason: 'attempts_exhausted' } },
+          { id: running, situation: { state: 'em_producao' } },
+        ],
+      },
+    });
+    expect(read).toHaveBeenCalledTimes(3);
+
+    read.mockClear();
+    const second = await listBriefQueue(db, revisor, 'exemplo-a', read);
+    expect(second).toMatchObject({
+      ok: true,
+      value: {
+        briefs: [
+          { id: done, outcome: 'completed', contentId, situation: { state: 'entregue' } },
+          { id: stopped, outcome: 'stopped', stopReason: 'attempts_exhausted' },
+          { id: running, outcome: null },
+        ],
+      },
+    });
+    expect(read.mock.calls).toEqual([['p-curso']]);
+    // Gravar o desfecho não registra mudança pendente: a fila não vai para o site.
+    expect(await pending()).toBe(pendingBefore);
+  });
+
+  it('o banco exige o motivo na pauta parada e o recusa nas demais', async () => {
+    const id = await produce('Parada', 'p-parou');
+    await expect(
+      db.update(briefs).set({ outcome: 'stopped' }).where(eq(briefs.id, id)),
+    ).rejects.toThrow();
+    await expect(
+      db
+        .update(briefs)
+        .set({ outcome: 'completed', stopReason: 'stalled' })
+        .where(eq(briefs.id, id)),
+    ).rejects.toThrow();
+    await expect(
+      db.update(briefs).set({ outcome: 'stopped', stopReason: 'stalled' }).where(eq(briefs.id, id)),
+    ).resolves.toBeDefined();
   });
 });
