@@ -123,6 +123,19 @@ describe('parseEnv: geração (LLM_*)', () => {
     );
   });
 
+  it('o pipeline de artigo é example por padrão, e vazio conta como ausente', () => {
+    expect(parseEnv(valid).GENERATOR_ARTICLE_PIPELINE).toBe('example');
+    expect(parseEnv({ ...valid, GENERATOR_ARTICLE_PIPELINE: '' }).GENERATOR_ARTICLE_PIPELINE).toBe(
+      'example',
+    );
+    expect(
+      parseEnv({ ...valid, GENERATOR_ARTICLE_PIPELINE: 'artigo-v1' }).GENERATOR_ARTICLE_PIPELINE,
+    ).toBe('artigo-v1');
+    expect(() => parseEnv({ ...valid, GENERATOR_ARTICLE_PIPELINE: 'x'.repeat(101) })).toThrow(
+      /GENERATOR_ARTICLE_PIPELINE/,
+    );
+  });
+
   it('lê a tabela de preços em JSON e recusa JSON ou preço inválido', () => {
     const pricing = '{"anthropic:claude-haiku-5-5":{"input":0.1,"output":0.5}}';
     expect(parseEnv({ ...valid, LLM_PRICING: pricing }).LLM_PRICING).toEqual({

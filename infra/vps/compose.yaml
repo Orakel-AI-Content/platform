@@ -77,6 +77,8 @@ services:
       # internal. Mesmo par do backoffice-worker e sem depends_on do motor, pelo mesmo motivo.
       GENERATOR_SERVICE_URL: http://generator:3100
       GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
+      # Pipeline de artigo pedido no disparo de uma pauta; opcional, padrão example.
+      GENERATOR_ARTICLE_PIPELINE: ${GENERATOR_ARTICLE_PIPELINE:-example}
     networks: [internal, export]
     depends_on:
       backoffice-migrate:
@@ -116,6 +118,8 @@ services:
       # mensagem clara com o motor fora do ar.
       GENERATOR_SERVICE_URL: http://generator:3100
       GENERATOR_SERVICE_TOKEN: ${GENERATOR_SERVICE_TOKEN:?defina GENERATOR_SERVICE_TOKEN}
+      # Pipeline de artigo pedido no disparo de uma pauta; opcional, padrão example.
+      GENERATOR_ARTICLE_PIPELINE: ${GENERATOR_ARTICLE_PIPELINE:-example}
     depends_on:
       backoffice-migrate:
         condition: service_completed_successfully
