@@ -6,11 +6,14 @@ import { briefs, pendingChanges } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
+  activeBriefTopics,
   createBrief,
+  createBriefs,
   deleteBrief,
   listBriefs,
   reorderBriefs,
   updateBrief,
+  type BriefBatchInput,
   type BriefInput,
 } from '../../src/domain/briefs/briefs.ts';
 import { createAuthor } from '../../src/domain/content/authors.ts';
@@ -250,5 +253,71 @@ describe('fila de pautas', () => {
     });
     expect(await listBriefs(db, revisor, 'exemplo-a')).toMatchObject({ ok: true });
     expect(await topics()).toEqual(['Rega']);
+  });
+});
+
+describe('sugestões aprovadas', () => {
+  const batch = (siteId: string, input: BriefBatchInput, actor = editor) =>
+    db.transaction((tx) => createBriefs(tx, actor, siteId, input));
+
+  it('cria o lote no fim da fila, na ordem recebida e com o mesmo autor', async () => {
+    await createOk('Rega');
+    const result = await batch('exemplo-a', {
+      topics: [' Poda ', 'Adubação'],
+      authorId: author['exemplo-a'],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: [
+        { topic: 'Poda', authorId: author['exemplo-a'], createdBy: 'editor@exemplo.com' },
+        { topic: 'Adubação', authorId: author['exemplo-a'] },
+      ],
+    });
+    expect(await topics()).toEqual(['Rega', 'Poda', 'Adubação']);
+    expect(await pending()).toBe(0);
+  });
+
+  it('recusa o lote inteiro: vazio, tema vazio, autor de outro site', async () => {
+    await createOk('Rega');
+    // Ids de autor são por site: este só existe no exemplo-b.
+    const onlyInB = await db.transaction((tx) =>
+      createAuthor(tx, editor, 'exemplo-b', { slug: 'so-no-b', name: 'Só no B' }),
+    );
+    if (!onlyInB.ok) throw new Error(JSON.stringify(onlyInB.issues));
+    expect(await batch('exemplo-a', { topics: [], authorId: author['exemplo-a'] })).toMatchObject({
+      ok: false,
+      issues: [{ code: 'brief.topics_required' }],
+    });
+    expect(
+      await batch('exemplo-a', { topics: ['Poda', '  '], authorId: author['exemplo-a'] }),
+    ).toMatchObject({ ok: false, issues: [{ code: 'brief.topic_required' }] });
+    expect(
+      await batch('exemplo-a', { topics: ['Poda'], authorId: onlyInB.value.id }),
+    ).toMatchObject({ ok: false, issues: [{ code: 'brief.author_not_found' }] });
+    expect(
+      await batch('exemplo-a', { topics: ['Poda'], authorId: author['exemplo-a'] }, revisor),
+    ).toMatchObject({ ok: false, issues: [{ code: 'forbidden' }] });
+    expect(await topics()).toEqual(['Rega']);
+  });
+
+  it('temas ativos: todas as pautas não descartadas do site, inclusive as já entregues', async () => {
+    await createOk('Aguardando');
+    const produced = await createOk('Entregue');
+    const discarded = await createOk('Descartada');
+    await createOk('Do outro site', 'exemplo-b');
+    await db
+      .update(briefs)
+      .set({ productionId: 'producao-1', outcome: 'completed' })
+      .where(eq(briefs.id, produced));
+    await db.update(briefs).set({ discardedAt: new Date() }).where(eq(briefs.id, discarded));
+
+    expect(await activeBriefTopics(db, editor, 'exemplo-a')).toEqual({
+      ok: true,
+      value: ['Aguardando', 'Entregue'],
+    });
+    expect(await activeBriefTopics(db, nobody, 'exemplo-a')).toMatchObject({
+      ok: false,
+      issues: [{ code: 'forbidden' }],
+    });
   });
 });
