@@ -1,5 +1,6 @@
 // Registro das receitas por id. Receita nova: crie o módulo ao lado e acrescente-o a RECIPES.
 // Id desconhecido volta como resultado, não como exceção: a rota o traduz em erro do contrato.
+import { articleResearchRecipe } from './article-research.ts';
 import { briefSuggestionsRecipe } from './brief-suggestions.ts';
 import { exampleRecipe } from './example.ts';
 import type { Recipe } from './recipe.ts';
@@ -11,6 +12,7 @@ export const RECIPES: readonly Recipe[] = [
   referenceTestRecipe,
   siteProfileRecipe,
   briefSuggestionsRecipe,
+  articleResearchRecipe,
 ];
 
 const byId = new Map<string, Recipe>(RECIPES.map((recipe) => [recipe.id, recipe]));

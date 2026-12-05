@@ -12,9 +12,11 @@ import {
   SUGGESTIONS_MAX_COUNT,
   type BriefSuggestionsRecipeOutput,
   REFERENCE_TEST_RECIPE_ID,
+  RESEARCH_RECIPE_ID,
   SITE_PROFILE_RECIPE_ID,
   type ExampleRecipeOutput,
   type ReferenceTestRecipeOutput,
+  type ResearchRecipeOutput,
   type SiteProfileRecipeOutput,
 } from '@orakel/generator-contract';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -51,6 +53,15 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
       (_, index) => `Tema de teste ${String(index + 1)} do modo fixture`,
     ),
   } satisfies BriefSuggestionsRecipeOutput,
+  [RESEARCH_RECIPE_ID]: {
+    angle: 'Ângulo de teste do modo fixture.',
+    sections: [
+      {
+        heading: 'Seção de teste do modo fixture',
+        points: ['Argumento de teste do modo fixture.'],
+      },
+    ],
+  } satisfies ResearchRecipeOutput,
 };
 
 /** Resumo fixo que o fixture devolve em todo ajuste. */
