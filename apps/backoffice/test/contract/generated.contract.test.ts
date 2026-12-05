@@ -1,8 +1,14 @@
+import type { ArticleAssessment, OpinionPoint } from '@orakel/generator-contract';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/client.ts';
-import { contents, contentVersions } from '../../src/db/schema/index.ts';
+import {
+  contents,
+  contentVersions,
+  reviewAssessments,
+  reviewOpinions,
+} from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { GENERATOR_ACTOR, SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
@@ -16,6 +22,7 @@ import { correctForReview, createForReview } from '../../src/domain/content/gene
 import { snapshotLines } from '../../src/domain/export/snapshot.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
 import { publishVersion } from '../../src/domain/publications/publish.ts';
+import { assessmentFor } from '../../src/domain/reviews/assessments.ts';
 import { approveVersion, pendingReturn, returnVersion } from '../../src/domain/reviews/reviews.ts';
 import { confirmAndApprove, resetDatabase, setupDatabase } from './helpers.ts';
 
@@ -223,6 +230,155 @@ describe('chave de entrega do motor', () => {
 
     expect(JSON.stringify(lines)).toContain('Artigo gerado');
     expect(JSON.stringify(lines)).not.toContain(KEY);
+  });
+});
+
+describe('avaliação do motor na entrega (workspace#172)', () => {
+  const KEY = 'producao-43:entrega';
+  const point: OpinionPoint = {
+    verdict: 'atende',
+    justification: 'Traz comparação própria.',
+    excerpts: ['Corpo gerado.'],
+  };
+  const assessment: ArticleAssessment = {
+    score: 3,
+    criteria: {
+      estrutura_blocos: 'Um bloco só.',
+      tamanho: 'Curto demais.',
+      valor_original: 'Pouco valor próprio.',
+      trechos_repetidos: 'Nenhum trecho repetido.',
+      links_internos: 'Sem links internos.',
+    },
+    opinion: {
+      valor_original: { ...point, verdict: 'nao_atende' },
+      politicas_anuncios_afiliados: point,
+      linha_editorial: { verdict: 'nao_avaliado' },
+    },
+    manipulationSignals: [
+      { description: 'Promoção fora de contexto.', excerpts: ['Corpo gerado.'] },
+    ],
+  };
+
+  async function opinionJobs(): Promise<unknown[]> {
+    const { rows } = await db.execute<{ payload: unknown }>(
+      sql`select j.payload from graphile_worker._private_jobs j
+        join graphile_worker._private_tasks t on t.id = j.task_id
+        where t.identifier = 'review-opinion'`,
+    );
+    return rows.map((row) => row.payload);
+  }
+
+  it('cria a versão 1 em revisão e grava a avaliação nela', async () => {
+    const created = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      assessment,
+    });
+
+    expect(created).toMatchObject({ ok: true, value: { version: 1, created: true } });
+    if (!created.ok) return;
+    expect((await versions(created.value.id)).map((row) => row.status)).toEqual(['em_revisao']);
+    expect(await db.select().from(reviewAssessments)).toMatchObject([
+      { siteId: SITE, contentId: created.value.id, version: 1, assessment },
+    ]);
+  });
+
+  it('com avaliação, o parecer antigo não é pedido; a checagem de links continua', async () => {
+    const created = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      assessment,
+    });
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+
+    expect(await db.select().from(reviewOpinions)).toEqual([]);
+    expect(await opinionJobs()).toEqual([]);
+    const { rows } = await db.execute(
+      sql`select 1 from graphile_worker._private_jobs j
+        join graphile_worker._private_tasks t on t.id = j.task_id
+        where t.identifier = 'check-content-links'`,
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('sem avaliação, a versão continua recebendo o parecer, e nenhuma avaliação é gravada', async () => {
+    const id = await generate();
+
+    expect(await db.select().from(reviewOpinions)).toMatchObject([
+      { siteId: SITE, contentId: id, version: 1, status: 'pendente' },
+    ]);
+    expect(await opinionJobs()).toEqual([{ siteId: SITE, contentId: id, version: 1 }]);
+    expect(await db.select().from(reviewAssessments)).toEqual([]);
+  });
+
+  it('repetir a chave não cria outro conteúdo nem outra avaliação', async () => {
+    const first = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      deliveryKey: KEY,
+      assessment,
+    });
+    if (!first.ok) throw new Error(JSON.stringify(first.issues));
+    const before = await db.select().from(reviewAssessments);
+
+    const again = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      deliveryKey: KEY,
+      assessment: { ...assessment, score: 5 },
+    });
+
+    expect(again).toEqual({ ok: true, value: { id: first.value.id, version: 1, created: false } });
+    expect(await db.select().from(reviewAssessments)).toEqual(before);
+    expect(await db.select().from(contents).where(eq(contents.deliveryKey, KEY))).toHaveLength(1);
+  });
+
+  it('conteúdo inválido com avaliação não grava nem o conteúdo nem a avaliação', async () => {
+    const before = await db.select().from(contentVersions);
+    const invalid = { ...(await generatedArticle()), slug: 'Slug Inválido' };
+
+    const result = await createForReview(db, GENERATOR_ACTOR, SITE, invalid, { assessment });
+
+    expect(result.ok).toBe(false);
+    expect(await db.select().from(contentVersions)).toHaveLength(before.length);
+    expect(await db.select().from(reviewAssessments)).toEqual([]);
+  });
+
+  it('a leitura devolve a avaliação da versão, e ausência quando ela não tem', async () => {
+    const created = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      assessment,
+    });
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+    const article = { ...(await generatedArticle()), slug: 'artigo-sem-avaliacao' };
+    const plain = await createForReview(db, GENERATOR_ACTOR, SITE, article);
+    if (!plain.ok) throw new Error(JSON.stringify(plain.issues));
+    const without = plain.value.id;
+
+    expect(
+      await assessmentFor(db, editor, { siteId: SITE, contentId: created.value.id, version: 1 }),
+    ).toEqual({ ok: true, value: assessment });
+    expect(
+      await assessmentFor(db, revisor, { siteId: SITE, contentId: without, version: 1 }),
+    ).toEqual({ ok: true, value: null });
+  });
+
+  it('a leitura exige site.read', async () => {
+    const created = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
+      assessment,
+    });
+    if (!created.ok) throw new Error(JSON.stringify(created.issues));
+    const nobody: Actor = { email: 'ninguem@orakel.local', roles: [] };
+
+    expect(
+      await assessmentFor(db, nobody, { siteId: SITE, contentId: created.value.id, version: 1 }),
+    ).toMatchObject({ ok: false, issues: [{ code: 'forbidden' }] });
+  });
+
+  it('a avaliação não entra no snapshot de exportação', async () => {
+    await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), { assessment });
+
+    const lines: unknown[] = [];
+    await db.transaction(
+      async (tx) => {
+        for await (const line of snapshotLines(tx, SITE, 'latest')) lines.push(line);
+      },
+      { isolationLevel: 'repeatable read' },
+    );
+
+    expect(JSON.stringify(lines)).toContain('Artigo gerado');
+    expect(JSON.stringify(lines)).not.toContain('Promoção fora de contexto.');
   });
 });
 

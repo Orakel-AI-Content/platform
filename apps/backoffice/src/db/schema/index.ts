@@ -1,4 +1,5 @@
 export * from './alerts.ts';
+export * from './assessments.ts';
 export * from './audience.ts';
 export * from './briefs.ts';
 export * from './content.ts';
