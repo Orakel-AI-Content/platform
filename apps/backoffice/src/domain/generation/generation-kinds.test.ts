@@ -1,4 +1,8 @@
-import { SITE_PROFILE_RECIPE_ID, type GenerationGroupTotal } from '@orakel/generator-contract';
+import {
+  BRIEF_SUGGESTIONS_RECIPE_ID,
+  SITE_PROFILE_RECIPE_ID,
+  type GenerationGroupTotal,
+} from '@orakel/generator-contract';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -19,6 +23,7 @@ describe('groupKind e generationKind', () => {
   it('produção de artigo é Artigo; receita da tabela, o tipo dela; desconhecida, Outros', () => {
     expect(groupKind({ kind: 'article_production' })).toBe(ARTICLE_KIND);
     expect(groupKind({ kind: 'recipe', recipeId: SITE_PROFILE_RECIPE_ID })).toBe('Perfil do site');
+    expect(groupKind({ kind: 'recipe', recipeId: BRIEF_SUGGESTIONS_RECIPE_ID })).toBe('Pautas');
     expect(groupKind({ kind: 'recipe', recipeId: 'receita-nova' })).toBe(OTHER_KIND);
     expect(groupKind({ kind: 'recipe', recipeId: 'constructor' })).toBe(OTHER_KIND);
     expect(
@@ -31,6 +36,16 @@ describe('groupKind e generationKind', () => {
         startedAt: '2026-12-01T00:00:00Z',
       }),
     ).toBe(OTHER_KIND);
+    expect(
+      generationKind({
+        kind: 'recipe_run',
+        runId: '2',
+        recipe: { id: BRIEF_SUGGESTIONS_RECIPE_ID, version: 1 },
+        outcome: { status: 'succeeded' },
+        costUsd: 0.1,
+        startedAt: '2026-12-01T00:00:00Z',
+      }),
+    ).toBe('Pautas');
   });
 });
 
