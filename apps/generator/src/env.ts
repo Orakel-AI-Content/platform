@@ -12,6 +12,14 @@ export const DEFAULT_LLM_MODEL = 'anthropic:claude-haiku-5-5';
 const LLM_MODEL_FORMAT = /^(fixture|anthropic:[a-z0-9][a-z0-9.-]*)$/;
 const llmModel = z.string().regex(LLM_MODEL_FORMAT, 'Use fixture ou anthropic:<modelo>');
 
+/**
+ * Modelo de imagem do motor (platform#1195): só `fixture` (sem rede) por enquanto; cada provedor
+ * acrescenta aqui o formato `<provedor>:<modelo>` dele (o Google, na platform#1196).
+ */
+export const DEFAULT_IMAGE_MODEL = 'fixture';
+const IMAGE_MODEL_FORMAT = /^fixture$/;
+const imageModel = z.string().regex(IMAGE_MODEL_FORMAT, 'Use fixture');
+
 /** Modelo de cada receita, pelo id dela; a receita fora do mapa usa o LLM_MODEL. */
 export type RecipeModels = Readonly<Record<string, string>>;
 
@@ -87,6 +95,11 @@ const EnvObjectSchema = z.object({
   LLM_RECIPE_MODELS: blankAsUndefined(llmRecipeModels.default({})),
   /** Chave do provedor; obrigatória fora de `fixture`. */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
+  /**
+   * Modelo da geração de imagem (platform#1195), à parte do LLM_MODEL: outro tipo de modelo,
+   * cobrado por imagem. `fixture` devolve um PNG fixo sem chamar o provedor.
+   */
+  IMAGE_MODEL: blankAsUndefined(imageModel.default(DEFAULT_IMAGE_MODEL)),
   /**
    * Rastreio de erros no projeto do motor no Sentry, separado do Backoffice (o production.env o
    * guarda como GENERATOR_SENTRY_DSN). Vazio desliga, sem barrar o boot.

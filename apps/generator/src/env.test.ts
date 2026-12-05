@@ -24,6 +24,7 @@ describe('parseEnv', () => {
       DATABASE_URL,
       LLM_MODEL: 'fixture',
       LLM_RECIPE_MODELS: {},
+      IMAGE_MODEL: 'fixture',
       PRODUCTION_STALL_MINUTES: 60,
       PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
       PRODUCTION_COST_CEILING_USD: 1,
@@ -291,6 +292,23 @@ describe('parseEnv', () => {
     it('recusa provedor desconhecido sem repetir o valor', () => {
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).toThrow(/LLM_MODEL/);
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).not.toThrow(/gpt-x/);
+    });
+  });
+
+  describe('IMAGE_MODEL', () => {
+    it('usa fixture por padrão, sem chave de provedor', () => {
+      const env = parseEnv({ ...FIXTURE, IMAGE_MODEL: '' });
+      expect(env.IMAGE_MODEL).toBe('fixture');
+      expect(env.LLM_API_KEY).toBeUndefined();
+    });
+
+    it('recusa valor fora do formato aceito sem repetir o valor', () => {
+      expect(() => parseEnv({ ...FIXTURE, IMAGE_MODEL: 'google:imagen-x' })).toThrow(
+        /IMAGE_MODEL: Use fixture/,
+      );
+      expect(() => parseEnv({ ...FIXTURE, IMAGE_MODEL: 'google:imagen-x' })).not.toThrow(
+        /imagen-x/,
+      );
     });
   });
 
