@@ -1,3 +1,4 @@
+import { PRODUCTION_STOP_REASONS } from '@orakel/generator-contract';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -20,7 +21,8 @@ export const BRIEF_OUTCOMES = ['completed', 'stopped'] as const;
  * Fila de pautas do site (workspace#169, R1 e R2): tema e autor, na ordem de `position` (desempate
  * por `id`). Não vai para o site: fora do snapshot, sem mudança pendente. A pauta aguarda enquanto
  * não tem produção nem descarte; só essa pode ser editada, excluída ou reordenada. Produção,
- * desfecho, conteúdo entregue e descarte são preenchidos pelas fatias seguintes da Story.
+ * desfecho (com o motivo, na parada), conteúdo entregue e descarte são preenchidos pelas fatias
+ * seguintes da Story; o desfecho, pela leitura da situação (`domain/briefs/brief-state.ts`).
  */
 export const briefs = pgTable(
   'briefs',
@@ -38,6 +40,8 @@ export const briefs = pgTable(
     productionId: text().unique(),
     /** Desfecho final da produção, gravado quando o motor o informa. */
     outcome: text({ enum: BRIEF_OUTCOMES }),
+    /** Motivo da parada, gravado com o desfecho `stopped` (`ProductionStopReason`). */
+    stopReason: text({ enum: PRODUCTION_STOP_REASONS }),
     /** Conteúdo entregue à revisão pela produção. */
     contentId: integer(),
     discardedAt: timestamp({ withTimezone: true }),
@@ -61,6 +65,10 @@ export const briefs = pgTable(
     check(
       'briefs_outcome_check',
       sql`${t.outcome} is null or (${t.outcome} in ('completed', 'stopped') and ${t.productionId} is not null)`,
+    ),
+    check(
+      'briefs_stop_reason_check',
+      sql`(${t.outcome} = 'stopped' and ${t.stopReason} is not null and ${t.stopReason} in ('attempts_exhausted', 'cost_ceiling', 'stalled')) or (${t.outcome} is distinct from 'stopped' and ${t.stopReason} is null)`,
     ),
   ],
 );

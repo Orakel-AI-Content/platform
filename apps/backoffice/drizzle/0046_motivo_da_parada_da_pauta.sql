@@ -1,0 +1,2 @@
+ALTER TABLE "briefs" ADD COLUMN "stop_reason" text;--> statement-breakpoint
+ALTER TABLE "briefs" ADD CONSTRAINT "briefs_stop_reason_check" CHECK (("briefs"."outcome" = 'stopped' and "briefs"."stop_reason" is not null and "briefs"."stop_reason" in ('attempts_exhausted', 'cost_ceiling', 'stalled')) or ("briefs"."outcome" is distinct from 'stopped' and "briefs"."stop_reason" is null));

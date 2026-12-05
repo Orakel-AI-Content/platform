@@ -323,6 +323,13 @@
       "when": 1796482700999,
       "tag": "0045_anexos_da_pauta",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796487679491,
+      "tag": "0046_motivo_da_parada_da_pauta",
+      "breakpoints": true
     }
   ]
 }
