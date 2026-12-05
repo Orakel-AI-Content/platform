@@ -10,12 +10,14 @@ import ConfirmDialog, { dangerConfirmButtonProps } from '@/components/shared/Con
 import DraggableTable, { type DraggableTableColumnDef } from '@/components/shared/DraggableTable';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { IconButton } from '@/components/shared/IconButton';
-import { BRIEF_STATE_LABEL, BRIEF_STATE_TAG } from '@/components/shared/siteLabels.ts';
 import { Truncated } from '@/components/shared/Truncated';
-import { StateTag } from '@/components/sites/SiteStatus';
+import type { BriefSituation as Situation } from '@/domain/briefs/brief-state.ts';
 
-// Fila de pautas do site (workspace#169, R1 e R2), na ordem definida pela pessoa: a
-// `DraggableTable` com tema, autor e situação. Com `content.write`, a alça de arrastar e, por
+import { BriefSituation } from './BriefSituation.tsx';
+
+// Fila de pautas do site (workspace#169, R1, R2 e R4), na ordem definida pela pessoa: a
+// `DraggableTable` com tema, autor e situação (com o motivo da parada ou o link para o artigo
+// entregue). Com `content.write`, a alça de arrastar e, por
 // linha, editar (link para o formulário) e excluir (com confirmação). A nova ordem aparece logo
 // ao soltar e é gravada pelo domínio com a fila inteira das que aguardam; recusada (fila velha,
 // sem permissão), a lista volta à ordem anterior e o motivo vai para o `ActionAlert`. Sem
@@ -27,6 +29,7 @@ export type BriefRow = {
   authorName: string;
   /** Sem produção nem descarte: só ela se edita, exclui e reordena. */
   waiting: boolean;
+  situation: Situation;
 };
 
 export function BriefsTable({
@@ -105,8 +108,12 @@ export function BriefsTable({
       {
         id: 'state',
         header: 'Situação',
-        cell: () => (
-          <StateTag color={BRIEF_STATE_TAG.aguardando}>{BRIEF_STATE_LABEL.aguardando}</StateTag>
+        cell: ({ row }) => (
+          <BriefSituation
+            siteId={siteId}
+            topic={row.original.topic}
+            situation={row.original.situation}
+          />
         ),
       },
     ];
