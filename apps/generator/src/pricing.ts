@@ -49,7 +49,7 @@ export const IMAGE_PRICE_USD = {
   // tabela do provedor publica o equivalente por imagem: US$ 0,0336 na imagem de 1K (1.120
   // tokens), que é o tamanho padrão e o único que o motor pede. Fora deste preço ficam os tokens
   // do pedido e os de raciocínio do modelo, cobrados à parte: o custo registrado é um piso.
-  // https://ai.google.dev/gemini-api/docs/pricing, consultado em 2026-12-05.
+  // https://aistudio.google.com/docs/pricing, consultado em 2026-12-05.
   'google:gemini-nano-banana-2.1': 0.0336,
   // O modo simulado não chama o provedor: custa zero, que é diferente de desconhecido.
   fixture: 0,
