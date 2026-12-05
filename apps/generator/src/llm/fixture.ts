@@ -7,7 +7,10 @@
 // devolve a saída fixa dela em FIXTURE_RECIPE_OUTPUTS, já no formato da receita. No ajuste por
 // comentário, o nome leva o sufixo do ajuste, e a resposta é a mesma saída com um resumo fixo.
 import {
+  BRIEF_SUGGESTIONS_RECIPE_ID,
   EXAMPLE_RECIPE_ID,
+  SUGGESTIONS_MAX_COUNT,
+  type BriefSuggestionsRecipeOutput,
   REFERENCE_TEST_RECIPE_ID,
   SITE_PROFILE_RECIPE_ID,
   type ExampleRecipeOutput,
@@ -41,6 +44,13 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
     monetization: 'Monetização de teste do modo fixture.',
     visual_style: 'Estilo visual de teste do modo fixture.',
   } satisfies SiteProfileRecipeOutput,
+  // O lote máximo: a rota corta para a quantidade pedida, e o fixture acerta qualquer uma.
+  [BRIEF_SUGGESTIONS_RECIPE_ID]: {
+    topics: Array.from(
+      { length: SUGGESTIONS_MAX_COUNT },
+      (_, index) => `Tema de teste ${String(index + 1)} do modo fixture`,
+    ),
+  } satisfies BriefSuggestionsRecipeOutput,
 };
 
 /** Resumo fixo que o fixture devolve em todo ajuste. */
