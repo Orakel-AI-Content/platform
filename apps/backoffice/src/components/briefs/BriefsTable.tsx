@@ -10,6 +10,7 @@ import ConfirmDialog, { dangerConfirmButtonProps } from '@/components/shared/Con
 import DraggableTable, { type DraggableTableColumnDef } from '@/components/shared/DraggableTable';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { IconButton } from '@/components/shared/IconButton';
+import { ROW_LINK_CLASS } from '@/components/shared/rowLink';
 import { Truncated } from '@/components/shared/Truncated';
 import type { BriefSituation as Situation } from '@/domain/briefs/brief-state.ts';
 
@@ -17,7 +18,8 @@ import { BriefSituation } from './BriefSituation.tsx';
 
 // Fila de pautas do site (workspace#169, R1, R2 e R4), na ordem definida pela pessoa: a
 // `DraggableTable` com tema, autor e situação (com o motivo da parada ou o link para o artigo
-// entregue). Com `content.write`, a alça de arrastar e, por
+// entregue). O tema leva à página da pauta, com os anexos, em qualquer situação. Com
+// `content.write`, a alça de arrastar e, por
 // linha, editar (link para o formulário) e excluir (com confirmação). A nova ordem aparece logo
 // ao soltar e é gravada pelo domínio com a fila inteira das que aguardam; recusada (fila velha,
 // sem permissão), a lista volta à ordem anterior e o motivo vai para o `ActionAlert`. Sem
@@ -102,7 +104,12 @@ export function BriefsTable({
       {
         id: 'topic',
         header: 'Tema',
-        cell: ({ row }) => <Truncated className="max-w-md" text={row.original.topic} />,
+        cell: ({ row }) => (
+          <Link href={`/sites/${siteId}/pautas/${row.original.id}`} className={ROW_LINK_CLASS}>
+            <Truncated className="max-w-md" text={row.original.topic} />
+            <span className="sr-only"> (ver anexos)</span>
+          </Link>
+        ),
       },
       { id: 'author', header: 'Autor', cell: ({ row }) => row.original.authorName },
       {

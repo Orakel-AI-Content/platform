@@ -216,6 +216,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -265,6 +271,10 @@
         "brief_attachments_kind_check": {
           "name": "brief_attachments_kind_check",
           "value": "\"brief_attachments\".\"kind\" in ('note', 'link', 'reference')"
+        },
+        "brief_attachments_file_name_check": {
+          "name": "brief_attachments_file_name_check",
+          "value": "\"brief_attachments\".\"file_name\" is null or \"brief_attachments\".\"kind\" = 'reference'"
         }
       },
       "isRLSEnabled": false

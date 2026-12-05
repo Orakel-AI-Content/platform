@@ -100,10 +100,15 @@ describe('fila de pautas', () => {
     expect(first?.textContent).toContain('Ana Souza');
     expect(first?.textContent).toContain('Aguardando');
     expect(topics().map((text) => text?.slice(0, text.indexOf('Aguardando')))).toEqual([
-      'Café coadoAna Souza',
-      'MoagemBruno Lima',
-      'TorraAna Souza',
+      'Café coado (ver anexos)Ana Souza',
+      'Moagem (ver anexos)Bruno Lima',
+      'Torra (ver anexos)Ana Souza',
     ]);
+    expect(
+      within(first as HTMLElement)
+        .getByRole('link', { name: 'Café coado (ver anexos)' })
+        .getAttribute('href'),
+    ).toBe('/sites/exemplo-a/pautas/1');
   });
 
   it('mostra cada situação, o motivo da parada e o link para o artigo entregue', async () => {
@@ -223,7 +228,12 @@ describe('fila de pautas', () => {
     const table = await screen.findByRole('table', { name: 'Fila' });
     expect(topics()).toHaveLength(3);
     expect(within(table).queryAllByRole('button')).toHaveLength(0);
-    expect(within(table).queryAllByRole('link')).toHaveLength(0);
+    // Só o tema, que leva à pauta para ler os anexos; sem "Editar".
+    expect(
+      within(table)
+        .queryAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Café coado (ver anexos)', 'Moagem (ver anexos)', 'Torra (ver anexos)']);
   });
 
   it('sem pautas: o estado vazio com a chamada para cadastrar', async () => {

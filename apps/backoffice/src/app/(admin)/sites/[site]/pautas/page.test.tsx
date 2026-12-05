@@ -1,18 +1,23 @@
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BriefAttachments } from '@/components/briefs/BriefAttachments';
 import { BriefForm } from '@/components/briefs/BriefForm';
+import { BriefSuggestions } from '@/components/briefs/BriefSuggestions';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
 import { ListHeader } from '@/components/shared/PageHeader';
+import ButtonLink from '@/components/ui/Button/ButtonLink';
 import Alert from '@/components/ui/Alert';
 
 // Tela Pautas (workspace#169): a fila do site da URL, com o nome do autor; "Nova pauta" e as
-// ações só com content.write. A edição parte da pauta que aguarda; a que não aguarda é 404.
+// ações só com content.write. A página da pauta abre em qualquer situação: na que aguarda, com
+// content.write, a edição e os anexos com ações; nas demais, ou só com site.read, a leitura.
 
 const state = vi.hoisted(() => ({
   canWrite: true,
   briefs: [] as unknown[],
   list: vi.fn(),
+  attachments: vi.fn(),
   queue: vi.fn(),
   env: {},
   progress: vi.fn(),
@@ -48,6 +53,13 @@ vi.mock('./actions.ts', () => ({
   updateBriefAction: vi.fn(),
   deleteBriefAction: vi.fn(),
   reorderBriefsAction: vi.fn(),
+  addBriefAttachmentAction: vi.fn(),
+  removeBriefAttachmentAction: vi.fn(),
+}));
+vi.mock('@/domain/briefs/attachments.ts', () => ({ listBriefAttachments: state.attachments }));
+vi.mock('./suggestion-actions.ts', () => ({
+  suggestBriefsAction: vi.fn(),
+  approveBriefSuggestionsAction: vi.fn(),
 }));
 vi.mock('@/domain/briefs/briefs.ts', () => ({
   listBriefs: state.list,
@@ -60,7 +72,7 @@ vi.mock('@/domain/generator/client.ts', () => ({ getProductionProgress: state.pr
 vi.mock('@/env.ts', () => ({ getEnv: () => state.env }));
 
 const { default: BriefsPage } = await import('./page.tsx');
-const { default: EditBriefPage } = await import('./[id]/page.tsx');
+const { default: BriefPage } = await import('./[id]/page.tsx');
 
 function find(node: ReactNode, type: unknown): ReactElement<Record<string, unknown>> | undefined {
   if (Array.isArray(node)) {
@@ -88,12 +100,25 @@ const brief = (
   discardedAt: null,
 });
 
+const ATTACHMENTS = [
+  {
+    id: 7,
+    kind: 'reference',
+    value: 'Texto',
+    fileName: 'notas.md',
+    createdBy: 'pessoa@orakel.local',
+    createdAt: new Date(0),
+  },
+];
+
 beforeEach(() => {
   state.canWrite = true;
   state.briefs = [brief(1, 'Café coado', 5), brief(2, 'Moagem', 3)];
   state.list.mockReset();
   state.list.mockImplementation(() => Promise.resolve({ ok: true, value: state.briefs }));
   state.notFound.mockClear();
+  state.attachments.mockReset();
+  state.attachments.mockResolvedValue({ ok: true, value: ATTACHMENTS });
   state.env = {};
   state.progress.mockReset();
   state.queue.mockReset();
@@ -181,10 +206,22 @@ describe('lista de pautas', () => {
 
   it('com content.write, "Nova pauta" no cabeçalho e no estado vazio', async () => {
     const tree = await render();
-    const action = find(tree, ListHeader)?.props.action as ReactElement<{ href: string }>;
+    const header = find(tree, ListHeader)?.props.action as ReactNode;
+    const create = find(header, ButtonLink) as ReactElement<{ href: string }>;
 
-    expect(action.props.href).toBe('/sites/exemplo-a/pautas/nova');
-    expect(find(tree, BriefsTable)?.props.emptyAction).toBe(action);
+    expect(create.props.href).toBe('/sites/exemplo-a/pautas/nova');
+    expect(find(tree, BriefsTable)?.props.emptyAction).toBe(create);
+  });
+
+  it('com content.write, "Sugerir pautas" no cabeçalho, com o site e os autores', async () => {
+    const tree = await render();
+    const suggestions = find(find(tree, ListHeader)?.props.action as ReactNode, BriefSuggestions);
+
+    expect(suggestions?.props.siteId).toBe('exemplo-a');
+    expect(suggestions?.props.authors).toEqual([
+      { id: 3, label: 'Ana Souza' },
+      { id: 5, label: 'Bruno Lima' },
+    ]);
   });
 
   it('só com site.read, a fila sem "Nova pauta" e sem ações', async () => {
@@ -192,31 +229,48 @@ describe('lista de pautas', () => {
     const tree = await render();
 
     expect(find(tree, ListHeader)?.props.action).toBeUndefined();
+    expect(find(tree, BriefSuggestions)).toBeUndefined();
     expect(find(tree, BriefsTable)?.props.canWrite).toBe(false);
     expect(find(tree, BriefsTable)?.props.emptyAction).toBeUndefined();
   });
 });
 
-describe('edição da pauta', () => {
-  const render = (id: string) =>
-    EditBriefPage({ params: Promise.resolve({ site: 'exemplo-a', id }) });
+describe('página da pauta', () => {
+  const render = (id: string) => BriefPage({ params: Promise.resolve({ site: 'exemplo-a', id }) });
 
-  it('parte do tema e do autor da pauta', async () => {
-    const form = find(await render('2'), BriefForm);
+  it('na que aguarda, com content.write, a edição e os anexos com ações', async () => {
+    const tree = await render('2');
+    const form = find(tree, BriefForm);
+    const attachments = find(tree, BriefAttachments);
 
     expect(form?.props.mode).toBe('edit');
     expect(form?.props.defaultValues).toEqual({ topic: 'Moagem', authorId: 3 });
+    expect(state.attachments.mock.calls[0]?.slice(2)).toEqual(['exemplo-a', 2]);
+    expect(attachments?.props.canEdit).toBe(true);
+    expect(attachments?.props.attachments).toEqual([
+      { id: 7, kind: 'reference', value: 'Texto', fileName: 'notas.md' },
+    ]);
   });
 
-  it('pauta que já não aguarda é 404', async () => {
+  it('na que já tem produção, os anexos sem ações e sem a edição', async () => {
     state.briefs = [brief(2, 'Moagem', 3, 'prod-1')];
+    const tree = await render('2');
 
-    await expect(render('2')).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(find(tree, BriefForm)).toBeUndefined();
+    expect(find(tree, BriefAttachments)?.props.canEdit).toBe(false);
+    expect(find(tree, BriefAttachments)?.props.attachments).toHaveLength(1);
   });
 
-  it('sem content.write, a tela de sem permissão', async () => {
+  it('só com site.read, os anexos sem ações e sem a edição', async () => {
     state.canWrite = false;
+    const tree = await render('2');
 
-    expect(await render('2')).toBe('sem-permissao');
+    expect(find(tree, BriefForm)).toBeUndefined();
+    expect(find(tree, BriefAttachments)?.props.canEdit).toBe(false);
+  });
+
+  it('pauta que não existe é 404', async () => {
+    await expect(render('9')).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(state.attachments).not.toHaveBeenCalled();
   });
 });
