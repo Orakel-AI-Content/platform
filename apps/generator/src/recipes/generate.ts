@@ -9,14 +9,21 @@
 //
 // Leitura externa (platform#1090): a chamada com `search` leva as ferramentas da busca
 // (llm/search.ts) e nenhuma outra; conjunto que não seja o de buscar e ler é recusado antes de
-// abrir a execução. O custo é o dos tokens mais o das buscas cobradas.
+// abrir a execução. O custo é o dos tokens mais o das buscas cobradas. A chamada devolve também
+// as páginas que as ferramentas de fato buscaram ou leram (platform#1171), nunca as que o modelo
+// cita no texto.
 import type { ErrorCode, RecipeRef } from '@orakel/generator-contract';
 import { APICallError, generateText, NoObjectGeneratedError, Output, stepCountIs } from 'ai';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
 import type { ExecutionEnd, ExecutionLog, FailureReason, OpenExecution } from '../executions.ts';
 import type { ResolvedModel } from '../llm/model.ts';
-import { assertReadOnlyTools, ToolNotAllowedError, type WebSearch } from '../llm/search.ts';
+import {
+  assertReadOnlyTools,
+  ToolNotAllowedError,
+  type ConsultedPage,
+  type WebSearch,
+} from '../llm/search.ts';
 import { costUsd, costWithSearchesUsd, type TokenUsage } from '../pricing.ts';
 import type { RecipePrompt } from './prompt.ts';
 
@@ -36,6 +43,8 @@ export type Generated<Output> = {
   usage: TokenUsage;
   /** Buscas cobradas; zero sem leitura externa. */
   searches: number;
+  /** Páginas consultadas pelas ferramentas, sem repetição; vazia sem leitura externa. */
+  pages: ConsultedPage[];
 };
 
 /** Falha conhecida da chamada: o erro do contrato, o motivo gravado e o uso informado. */
@@ -137,6 +146,7 @@ async function generate<Output>(
     // Total de todos os passos: igual ao do único passo sem leitura externa.
     usage: toUsage(result.totalUsage) ?? { inputTokens: 0, outputTokens: 0 },
     searches: search === undefined ? 0 : search.billableSearches(result.steps),
+    pages: search === undefined ? [] : search.pages(result.steps),
   };
 }
 

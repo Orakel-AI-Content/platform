@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { DEFAULT_LLM_MODEL } from '../env.ts';
 import { FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE } from '../llm/fixture.ts';
 import { resolveModel, type ResolvedModel } from '../llm/model.ts';
-import { anthropicSearch, fixtureSearch, type WebSearch } from '../llm/search.ts';
+import { anthropicSearch, FIXTURE_PAGE, fixtureSearch, type WebSearch } from '../llm/search.ts';
 import { costUsd, WEB_SEARCH_PRICE_USD } from '../pricing.ts';
 import { memoryExecutionLog } from '../testing/memory-executions.ts';
 import { generateLogged, type GenerateCall } from './generate.ts';
@@ -14,14 +14,21 @@ import { generateLogged, type GenerateCall } from './generate.ts';
 const OUTPUT = { text: 'Um site de receitas veganas para quem trabalha fora.' };
 const USAGE = { input_tokens: 1_200, output_tokens: 80 };
 
-/** Resposta da Messages API com a saída em JSON e o uso, inclusive o de ferramentas de servidor. */
-function messagesResponse(serverToolUse?: Record<string, number>): Response {
+/**
+ * Resposta da Messages API com a saída em JSON e o uso, inclusive o de ferramentas de servidor;
+ * `blocks` vêm antes da saída (ex.: buscas e leituras executadas no provedor).
+ */
+function messagesResponse(
+  serverToolUse?: Record<string, number>,
+  blocks: readonly unknown[] = [],
+  output: unknown = OUTPUT,
+): Response {
   return Response.json({
     id: 'msg_1',
     type: 'message',
     role: 'assistant',
     model: 'claude-haiku-5-5-20261001',
-    content: [{ type: 'text', text: JSON.stringify(OUTPUT) }],
+    content: [...blocks, { type: 'text', text: JSON.stringify(output) }],
     stop_reason: 'end_turn',
     stop_sequence: null,
     usage: { ...USAGE, ...(serverToolUse === undefined ? {} : { server_tool_use: serverToolUse }) },
@@ -68,6 +75,48 @@ const OPENING = {
 const toolsOf = (request: Record<string, unknown>) =>
   (request['tools'] as { type: string; name: string }[] | undefined) ?? [];
 
+/** Busca executada no provedor, com os resultados dados. */
+function searchBlocks(id: string, results: readonly { url: string; title: string }[]) {
+  return [
+    { type: 'server_tool_use', id, name: 'web_search', input: { query: 'roseiras' } },
+    {
+      type: 'web_search_tool_result',
+      tool_use_id: id,
+      content: results.map((r) => ({
+        type: 'web_search_result',
+        ...r,
+        encrypted_content: 'cifrado',
+        page_age: null,
+      })),
+    },
+  ];
+}
+
+/** Leitura executada no provedor: a página com título, ou a falha da leitura. */
+function fetchBlocks(id: string, url: string, title: string | null) {
+  return [
+    { type: 'server_tool_use', id, name: 'web_fetch', input: { url } },
+    {
+      type: 'web_fetch_tool_result',
+      tool_use_id: id,
+      content:
+        title === null
+          ? { type: 'web_fetch_tool_result_error', error_code: 'url_not_accessible' }
+          : {
+              type: 'web_fetch_result',
+              url,
+              retrieved_at: '2026-12-05T10:00:00Z',
+              content: {
+                type: 'document',
+                source: { type: 'text', media_type: 'text/plain', data: 'Texto da página.' },
+                title,
+                citations: { enabled: false },
+              },
+            },
+    },
+  ];
+}
+
 describe('generateLogged com leitura externa', () => {
   it('manda ao provedor só as ferramentas de busca e de leitura da web', async () => {
     const { model, requests } = anthropicWithFakeFetch(() => messagesResponse());
@@ -113,6 +162,69 @@ describe('generateLogged com leitura externa', () => {
     );
   });
 
+  it('devolve as páginas que as ferramentas buscaram e leram, uma vez cada', async () => {
+    const { model } = anthropicWithFakeFetch(() =>
+      messagesResponse({ web_search_requests: 2 }, [
+        ...searchBlocks('srv_1', [
+          { url: 'https://a.example/poda', title: 'Poda de roseiras' },
+          { url: 'https://b.example/inverno', title: 'Jardim no inverno' },
+        ]),
+        ...fetchBlocks('srv_2', 'https://a.example/poda', 'Poda de roseiras: guia'),
+        ...searchBlocks('srv_3', [
+          { url: 'https://b.example/inverno', title: 'Jardim no inverno' },
+        ]),
+      ]),
+    );
+    const { deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(anthropicSearch()));
+
+    expect(result).toMatchObject({
+      ok: true,
+      generated: {
+        output: OUTPUT,
+        pages: [
+          { url: 'https://a.example/poda', title: 'Poda de roseiras' },
+          { url: 'https://b.example/inverno', title: 'Jardim no inverno' },
+        ],
+      },
+    });
+  });
+
+  it('endereço só citado pelo modelo, ou de leitura que falhou, não entra nas páginas', async () => {
+    const cited = { text: 'Segundo https://inventado.example/fonte, pode-se podar em julho.' };
+    const { model } = anthropicWithFakeFetch(() =>
+      messagesResponse(
+        { web_search_requests: 1 },
+        [
+          ...searchBlocks('srv_1', [{ url: 'https://a.example/poda', title: 'Poda de roseiras' }]),
+          ...fetchBlocks('srv_2', 'https://c.example/fora', null),
+        ],
+        cited,
+      ),
+    );
+    const { deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(anthropicSearch()));
+
+    expect(result).toMatchObject({
+      ok: true,
+      generated: {
+        output: cited,
+        pages: [{ url: 'https://a.example/poda', title: 'Poda de roseiras' }],
+      },
+    });
+  });
+
+  it('sem leitura externa, não há página consultada', async () => {
+    const { model } = anthropicWithFakeFetch(() => messagesResponse());
+    const { deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call());
+
+    expect(result).toMatchObject({ ok: true, generated: { pages: [] } });
+  });
+
   it('recusa ferramenta além das de buscar e ler sem abrir execução nem chamar o provedor', async () => {
     const { model, fetch } = anthropicWithFakeFetch(() => messagesResponse());
     const { log, deps } = logged();
@@ -153,7 +265,11 @@ describe('generateLogged com leitura externa', () => {
 
     expect(result).toMatchObject({
       ok: true,
-      generated: { output: FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID], searches: 0 },
+      generated: {
+        output: FIXTURE_RECIPE_OUTPUTS[EXAMPLE_RECIPE_ID],
+        searches: 0,
+        pages: [{ url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title }],
+      },
     });
     expect(log.rows[0]?.close).toMatchObject({ usage: FIXTURE_USAGE, costUsd: 0 });
     expect(fetch).not.toHaveBeenCalled();
