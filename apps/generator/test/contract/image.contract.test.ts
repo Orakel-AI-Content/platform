@@ -11,7 +11,12 @@ import { migrateQueue } from '../../src/jobs/runner.ts';
 import { fixtureModel } from '../../src/llm/fixture.ts';
 import { IMAGE_EXECUTION_REF } from '../../src/llm/generate-image.ts';
 import { fixtureImageModel, FIXTURE_IMAGE_MEDIA_TYPE } from '../../src/llm/image-fixture.ts';
-import { ImageProviderError, type ResolvedImageModel } from '../../src/llm/image.ts';
+import {
+  ImageProviderError,
+  type ImageAspectRatio,
+  type ImageRequest,
+  type ResolvedImageModel,
+} from '../../src/llm/image.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import type { Pipeline } from '../../src/pipelines/pipeline.ts';
 import { noStopNotice } from '../../src/productions/notify-stop.ts';
@@ -41,13 +46,20 @@ vi.mock(import('../../src/pricing.ts'), async (importOriginal) => {
 });
 
 const IMAGE_PIPELINE_ID = 'imagem';
+/** A proporção que a etapa de teste pede; `undefined` é a chamada sem opções, como antes. */
+let stageAspectRatio: ImageAspectRatio | undefined;
 const imagePipeline: Pipeline = {
   id: IMAGE_PIPELINE_ID,
   stages: [
     {
       id: 'cover',
       run: async ({ generateImage }) => {
-        const image = await generateImage('Uma roseira podada no inverno');
+        const image =
+          stageAspectRatio === undefined
+            ? await generateImage('Uma roseira podada no inverno')
+            : await generateImage('Uma roseira podada no inverno', {
+                aspectRatio: stageAspectRatio,
+              });
         return {
           mediaType: image.mediaType,
           signature: [...image.bytes.subarray(0, 8)],
@@ -72,6 +84,7 @@ const CEILING_USD = 1;
 let temp: TempDatabase;
 let db: Db;
 beforeEach(async () => {
+  stageAspectRatio = undefined;
   temp = await createTempDatabase();
   db = createDb(temp.pool);
   await migrateGenerator(db);
@@ -203,6 +216,50 @@ describe('geração de imagem de uma etapa', () => {
       .from(productions)
       .where(eq(productions.id, productionId));
     expect(production).toMatchObject({ state: 'stopped', stopReason: 'cost_ceiling' });
+  });
+
+  it('a proporção pedida pela etapa chega ao provedor, com o mesmo preço por imagem', async () => {
+    const productionId = await start();
+    const requests: ImageRequest[] = [];
+    const priced = pricedModel(1);
+    const recording: ResolvedImageModel = {
+      ...priced,
+      generate: (call) => {
+        requests.push(call);
+        return priced.generate(call);
+      },
+    };
+    stageAspectRatio = '16:9';
+
+    expect(await runStage(deps(recording), { productionId, stage: 'cover' })).toBe(
+      'completed_stage',
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      prompt: 'Uma roseira podada no inverno',
+      aspectRatio: '16:9',
+    });
+    const [row] = await db.select().from(executions);
+    expect(row).toMatchObject({ outcome: 'succeeded', costUsd: PRICE_PER_IMAGE });
+  });
+
+  it('sem proporção na etapa, o pedido ao provedor não leva proporção', async () => {
+    const productionId = await start();
+    const requests: ImageRequest[] = [];
+    const fixture = fixtureImageModel();
+    const recording: ResolvedImageModel = {
+      ...fixture,
+      generate: (call) => {
+        requests.push(call);
+        return fixture.generate(call);
+      },
+    };
+
+    await runStage(deps(recording), { productionId, stage: 'cover' });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).not.toHaveProperty('aspectRatio');
   });
 
   it('falha do provedor falha a etapa e fecha a execução failed, ligada à etapa', async () => {

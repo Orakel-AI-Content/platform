@@ -236,12 +236,13 @@ export async function runStage(
     previous,
     callRecipe: async (recipe, prompt) => (await callPaid(recipe, prompt, false)).output,
     callRecipeWithWeb: (recipe, prompt) => callPaid(recipe, prompt, true),
-    generateImage: async (prompt) => {
+    generateImage: async (prompt, options) => {
       const generated = await generateImageLogged(
         { log: deps.log, now, timeoutMs, logger },
         deps.imageModel,
         { source: { siteId: request.siteId }, inputs, stepId: step.id },
         prompt,
+        options,
       );
       if (!generated.ok) throw new StageError(`Imagem: ${generated.message}`);
       return generated.image;
