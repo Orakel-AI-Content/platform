@@ -293,6 +293,36 @@ export type ResearchRecipeOutput = z.infer<typeof ResearchRecipeOutputSchema>;
  */
 export const WRITE_RECIPE_ID = 'article-write';
 
+/**
+ * Receita de SEO e taxonomias do artigo (workspace#171, R4; platform#1174): a partir do artigo
+ * escrito e das categorias e tags do site, o título e a descrição para buscadores, as categorias
+ * e tags existentes que servem (pelo id) e, à parte, nomes de categorias ou tags novas. Este é o
+ * schema base; a etapa o estreita aos ids do site, e as sugestões nunca viram taxonomia sozinhas.
+ */
+export const SEO_RECIPE_ID = 'article-seo';
+export const SEO_TITLE_MAX_LENGTH = 60;
+export const SEO_DESCRIPTION_MAX_LENGTH = 160;
+export const SEO_SUGGESTIONS_MAX_COUNT = 5;
+export const SEO_SUGGESTION_NAME_MAX_LENGTH = 100;
+/** Os tipos de taxonomia que a etapa escolhe e sugere; séries ficam fora. */
+export const SEO_TAXONOMY_KINDS = ['category', 'tag'] as const;
+export const TaxonomySuggestionSchema = z.object({
+  kind: z.enum(SEO_TAXONOMY_KINDS),
+  name: z.string().trim().min(1).max(SEO_SUGGESTION_NAME_MAX_LENGTH),
+});
+export type TaxonomySuggestion = z.infer<typeof TaxonomySuggestionSchema>;
+export const SeoRecipeOutputSchema = z.object({
+  title: z.string().trim().min(1).max(SEO_TITLE_MAX_LENGTH),
+  description: z.string().trim().min(1).max(SEO_DESCRIPTION_MAX_LENGTH),
+  /** Ids de categorias existentes no site: ao menos uma. */
+  categoryIds: z.array(z.number().int().positive()).min(1),
+  /** Ids de tags existentes no site; pode ser vazio. */
+  tagIds: z.array(z.number().int().positive()),
+  /** Categorias ou tags que ainda não existem, só pelo nome: esperam quem revisa. */
+  suggestions: z.array(TaxonomySuggestionSchema).max(SEO_SUGGESTIONS_MAX_COUNT),
+});
+export type SeoRecipeOutput = z.infer<typeof SeoRecipeOutputSchema>;
+
 /** Códigos estáveis: o Backoffice decide pelo código, nunca pelo texto da mensagem. */
 export const ERROR_CODES = [
   'bad_request',

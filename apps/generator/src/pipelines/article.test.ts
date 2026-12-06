@@ -1,6 +1,10 @@
-import { BlockSchema } from '@orakel/content-model/v1';
+import type { ReadSnapshot } from '@orakel/content-client/v1';
+import { BlockSchema, type Taxonomy } from '@orakel/content-model/v1';
 import {
   ProduceArticleRequestSchema,
+  SEO_RECIPE_ID,
+  SEO_TITLE_MAX_LENGTH,
+  type SeoRecipeOutput,
   WRITE_RECIPE_ID,
   type ResearchRecipeOutput,
 } from '@orakel/generator-contract';
@@ -14,7 +18,14 @@ import {
   type RecipePrompt,
 } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
-import { ARTICLE_PIPELINE_ID, articlePipeline, researchStage, writeStage } from './article.ts';
+import { CATEGORIES_HEADING, TAGS_HEADING } from '../recipes/article-seo.ts';
+import {
+  ARTICLE_PIPELINE_ID,
+  articlePipeline,
+  researchStage,
+  seoStage,
+  writeStage,
+} from './article.ts';
 import { StageError, type StageContext, type WebRead } from './pipeline.ts';
 import { getPipeline } from './registry.ts';
 
@@ -65,8 +76,8 @@ function webRead(read: WebRead<ResearchRecipeOutput>) {
 }
 
 describe('pipeline do artigo', () => {
-  it('tem as etapas research e write, por enquanto, e está no registro', () => {
-    expect(articlePipeline.stages.map((stage) => stage.id)).toEqual(['research', 'write']);
+  it('tem as etapas research, write e seo, por enquanto, e está no registro', () => {
+    expect(articlePipeline.stages.map((stage) => stage.id)).toEqual(['research', 'write', 'seo']);
     expect(getPipeline(ARTICLE_PIPELINE_ID)).toEqual({ ok: true, pipeline: articlePipeline });
   });
 
@@ -267,5 +278,151 @@ describe('etapa write', () => {
     await expect(writeStage.run(writeContext(recipeCall(article([quote])).fn))).rejects.toThrow(
       StageError,
     );
+  });
+});
+
+describe('etapa seo', () => {
+  const written = {
+    title: 'Poda de roseiras',
+    description: 'Como e quando podar.',
+    blocks: [
+      {
+        n: 1,
+        type: 'text',
+        content: [{ type: 'paragraph', children: [{ type: 'text', text: 'TEXTO-DO-ARTIGO' }] }],
+      },
+    ],
+  };
+  const previous = { research: { outline, sources: pages }, write: written };
+  const taxonomies: Taxonomy[] = [
+    { id: 4, kind: 'category', slug: 'jardim', name: 'Jardim' },
+    { id: 9, kind: 'tag', slug: 'roseiras', name: 'Roseiras' },
+    { id: 5, kind: 'series', slug: 'poda', name: 'Série da poda' },
+    { id: 7, kind: 'category', slug: 'plantas', name: 'Plantas' },
+  ];
+  const seo: SeoRecipeOutput = {
+    title: 'Poda de roseiras no inverno',
+    description: 'Quando e como podar a roseira.',
+    categoryIds: [7, 4, 7],
+    tagIds: [9],
+    suggestions: [
+      { kind: 'tag', name: 'Poda' },
+      { kind: 'tag', name: 'roseiras' },
+    ],
+  };
+
+  const published = (list: Taxonomy[]) =>
+    vi.fn(() => Promise.resolve({ taxonomies: list } as unknown as ReadSnapshot));
+
+  /** Chamada sem web simulada: guarda a receita e o pedido e devolve a saída, se o schema aceitar. */
+  function recipeCall(output: unknown) {
+    const calls: { recipe: Recipe<unknown>; prompt: RecipePrompt }[] = [];
+    const fn = vi.fn(<Output>(recipe: Recipe<Output>, prompt: RecipePrompt) => {
+      calls.push({ recipe, prompt });
+      return Promise.resolve(recipe.outputSchema.parse(output));
+    }) as unknown as StageContext['callRecipe'];
+    return { fn, calls };
+  }
+
+  function seoContext(
+    callRecipe: StageContext['callRecipe'],
+    overrides: Partial<StageContext> = {},
+  ) {
+    const unexpected = vi.fn(() => Promise.reject(new Error('leitura externa inesperada')));
+    return context(unexpected, {
+      previous,
+      callRecipe,
+      readPublished: published(taxonomies),
+      ...overrides,
+    });
+  }
+
+  it('grava o SEO, os ids escolhidos sem repetição e só as sugestões de fato novas', async () => {
+    const call = recipeCall(seo);
+    const ctx = seoContext(call.fn);
+
+    expect(await seoStage.run(ctx)).toEqual({
+      seo: { title: seo.title, description: seo.description },
+      categoryIds: [7, 4],
+      tagIds: [9],
+      suggestions: [{ kind: 'tag', name: 'Poda' }],
+    });
+    expect(call.calls[0]?.recipe.id).toBe(SEO_RECIPE_ID);
+    expect(ctx.callRecipeWithWeb).not.toHaveBeenCalled();
+  });
+
+  it('pede ao modelo um schema fechado nos ids do site e nos limites de tamanho', async () => {
+    const call = recipeCall(seo);
+    await seoStage.run(seoContext(call.fn));
+    const schema = call.calls[0]?.recipe.outputSchema;
+
+    expect(schema?.safeParse(seo).success).toBe(true);
+    expect(schema?.safeParse({ ...seo, categoryIds: [99] }).success).toBe(false);
+    expect(schema?.safeParse({ ...seo, categoryIds: [9] }).success).toBe(false);
+    expect(schema?.safeParse({ ...seo, tagIds: [5] }).success).toBe(false);
+    const long = { ...seo, title: 'a'.repeat(SEO_TITLE_MAX_LENGTH + 1) };
+    expect(schema?.safeParse(long).success).toBe(false);
+  });
+
+  it('com id fora do site ou título acima do limite na saída, a etapa não conclui', async () => {
+    await expect(
+      seoStage.run(seoContext(recipeCall({ ...seo, categoryIds: [99] }).fn)),
+    ).rejects.toThrow();
+    const long = { ...seo, title: 'a'.repeat(SEO_TITLE_MAX_LENGTH + 1) };
+    await expect(seoStage.run(seoContext(recipeCall(long).fn))).rejects.toThrow();
+  });
+
+  it('leva o artigo e as categorias e tags no pedido, sem séries', async () => {
+    const call = recipeCall(seo);
+    await seoStage.run(seoContext(call.fn));
+    const { system, prompt } = call.calls[0]?.prompt ?? { system: '', prompt: '' };
+
+    const asked = prompt.indexOf(`# ${REQUEST_LABEL}`);
+    expect(asked).toBeGreaterThan(-1);
+    expect(prompt.indexOf('TEXTO-DO-ARTIGO')).toBeGreaterThan(asked);
+    expect(prompt).toContain(`## ${CATEGORIES_HEADING}\n- 4: Jardim\n- 7: Plantas`);
+    expect(prompt).toContain(`## ${TAGS_HEADING}\n- 9: Roseiras`);
+    expect(prompt).not.toContain('Série da poda');
+    expect(system).not.toContain('TEXTO-DO-ARTIGO');
+  });
+
+  it('site sem tag: só aceita a lista de tags vazia', async () => {
+    const call = recipeCall({ ...seo, categoryIds: [4], tagIds: [] });
+    const ctx = seoContext(call.fn, { readPublished: published(taxonomies.slice(0, 1)) });
+
+    expect((await seoStage.run(ctx)).tagIds).toEqual([]);
+    expect(call.calls[0]?.recipe.outputSchema.safeParse(seo).success).toBe(false);
+  });
+
+  it('site sem categoria, falha com o motivo e sem chamada paga', async () => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    const ctx = seoContext(callRecipe, {
+      readPublished: published(taxonomies.filter((tx) => tx.kind !== 'category')),
+    });
+
+    await expect(seoStage.run(ctx)).rejects.toThrow(
+      new StageError('Site sem nenhuma categoria: o artigo não tem onde ser classificado'),
+    );
+    expect(callRecipe).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ausente', { research: previous.research }],
+    ['inválido', { ...previous, write: { title: 'Só o título' } }],
+  ])('com o resultado da escrita %s, falha sem chamada paga', async (_, prior) => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    await expect(seoStage.run(seoContext(callRecipe, { previous: prior }))).rejects.toThrow(
+      new StageError('Resultado da escrita ausente ou inválido'),
+    );
+    expect(callRecipe).not.toHaveBeenCalled();
+  });
+
+  it('com a leitura do publicado falhando, falha sem chamada paga', async () => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    const readPublished = vi.fn(() => Promise.reject(new StageError('Leitura falhou: network')));
+    await expect(seoStage.run(seoContext(callRecipe, { readPublished }))).rejects.toThrow(
+      StageError,
+    );
+    expect(callRecipe).not.toHaveBeenCalled();
   });
 });

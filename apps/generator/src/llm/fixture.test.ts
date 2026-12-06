@@ -1,6 +1,8 @@
+import { SEO_RECIPE_ID } from '@orakel/generator-contract';
 import { generateText, Output } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { articleSeoSchema } from '../recipes/article-seo.ts';
 import { adjustOutputSchema, outputName } from '../recipes/recipe.ts';
 import { RECIPES } from '../recipes/registry.ts';
 import {
@@ -26,6 +28,23 @@ describe('fixtureModel', () => {
     expect(result.usage.inputTokens).toBe(FIXTURE_USAGE.inputTokens);
     expect(result.usage.outputTokens).toBe(FIXTURE_USAGE.outputTokens);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('fixtureModel com a receita de SEO estreitada aos ids do site', () => {
+  it.each([
+    ['com tags', [12, 30], [8, 5], { categoryIds: [12], tagIds: [8] }],
+    ['sem tags', [3], [], { categoryIds: [3], tagIds: [] }],
+  ])('%s, escolhe o primeiro id de cada lista, válido pelo schema', async (_, cats, tags, ids) => {
+    const schema = articleSeoSchema(cats as [number, ...number[]], tags);
+    const result = await generateText({
+      model: fixtureModel(),
+      prompt: 'qualquer pedido',
+      output: Output.object({ schema, name: SEO_RECIPE_ID }),
+    });
+
+    expect(result.output).toEqual({ ...(FIXTURE_RECIPE_OUTPUTS[SEO_RECIPE_ID] as object), ...ids });
+    expect(schema.safeParse(result.output).success).toBe(true);
   });
 });
 

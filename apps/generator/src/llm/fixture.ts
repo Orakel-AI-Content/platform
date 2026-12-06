@@ -6,6 +6,9 @@
 // estruturada (executar receita): a rota nomeia a saída com o id da receita, e o fixture
 // devolve a saída fixa dela em FIXTURE_RECIPE_OUTPUTS, já no formato da receita. No ajuste por
 // comentário, o nome leva o sufixo do ajuste, e a resposta é a mesma saída com um resumo fixo.
+// Na receita de SEO, a etapa estreita os ids às taxonomias do site: o fixture escolhe o primeiro
+// id do enum de cada lista no schema recebido (no molde do fixture da geração antiga do
+// Backoffice), e a lista sem enum fica vazia, para a saída valer em qualquer site.
 import {
   BRIEF_SUGGESTIONS_RECIPE_ID,
   EXAMPLE_RECIPE_ID,
@@ -13,10 +16,12 @@ import {
   type BriefSuggestionsRecipeOutput,
   REFERENCE_TEST_RECIPE_ID,
   RESEARCH_RECIPE_ID,
+  SEO_RECIPE_ID,
   SITE_PROFILE_RECIPE_ID,
   type ExampleRecipeOutput,
   type ReferenceTestRecipeOutput,
   type ResearchRecipeOutput,
+  type SeoRecipeOutput,
   type SiteProfileRecipeOutput,
   WRITE_RECIPE_ID,
 } from '@orakel/generator-contract';
@@ -95,6 +100,14 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
       },
     ],
   } satisfies ArticleWriteOutput,
+  // Ids do schema base; com o schema estreitado da etapa, valem os primeiros ids do site.
+  [SEO_RECIPE_ID]: {
+    title: 'Título de SEO de teste do modo fixture',
+    description: 'Descrição de SEO de teste do modo fixture.',
+    categoryIds: [1],
+    tagIds: [],
+    suggestions: [{ kind: 'tag', name: 'Tag sugerida de teste do modo fixture' }],
+  } satisfies SeoRecipeOutput,
 };
 
 /** Resumo fixo que o fixture devolve em todo ajuste. */
@@ -112,11 +125,36 @@ export function fixtureText(prompt: string): string {
   return `Resposta de teste do modo fixture para: ${prompt}`;
 }
 
+/**
+ * Os valores fechados dos itens da lista `key` do schema enviado (`enum`, ou `const` quando há
+ * um só); `undefined` sem nenhum dos dois.
+ */
+function schemaIdEnum(schema: unknown, key: string): unknown[] | undefined {
+  const properties = (schema as { properties?: Record<string, unknown> } | undefined)?.properties;
+  const items = (properties?.[key] as { items?: { enum?: unknown; const?: unknown } } | undefined)
+    ?.items;
+  if (Array.isArray(items?.enum)) return items.enum as unknown[];
+  return items !== undefined && 'const' in items ? [items.const] : undefined;
+}
+
+/**
+ * A saída de SEO para o schema enviado: com enum de ids (o schema da etapa), o primeiro de cada
+ * lista, ou nenhum quando o enum de tags não existe; sem enum de categorias, a saída fixa.
+ */
+function seoOutput(schema: unknown): unknown {
+  const fixed = FIXTURE_RECIPE_OUTPUTS[SEO_RECIPE_ID] as SeoRecipeOutput;
+  const categories = schemaIdEnum(schema, 'categoryIds');
+  if (categories === undefined) return fixed;
+  const tags = schemaIdEnum(schema, 'tagIds') ?? [];
+  return { ...fixed, categoryIds: categories.slice(0, 1), tagIds: tags.slice(0, 1) };
+}
+
 /** A saída da receita nomeada: a fixa dela, ou, no ajuste, a fixa com o resumo fixo. */
-function recipeOutput(name: string): unknown {
+function recipeOutput(name: string, schema?: unknown): unknown {
   const adjust = name.endsWith(ADJUST_OUTPUT_SUFFIX);
   const recipeId = adjust ? name.slice(0, -ADJUST_OUTPUT_SUFFIX.length) : name;
-  const output = FIXTURE_RECIPE_OUTPUTS[recipeId];
+  const output =
+    recipeId === SEO_RECIPE_ID && !adjust ? seoOutput(schema) : FIXTURE_RECIPE_OUTPUTS[recipeId];
   if (output === undefined) {
     throw new Error(`Fixture sem saída para a receita ${name === '' ? '(sem nome)' : name}`);
   }
@@ -126,7 +164,7 @@ function recipeOutput(name: string): unknown {
 /** O texto da resposta: a saída da receita nomeada, em JSON, ou o eco do prompt. */
 function responseText({ prompt, responseFormat }: CallOptions): string {
   if (responseFormat?.type === 'json') {
-    return JSON.stringify(recipeOutput(responseFormat.name ?? ''));
+    return JSON.stringify(recipeOutput(responseFormat.name ?? '', responseFormat.schema));
   }
   return fixtureText(userText(prompt));
 }
