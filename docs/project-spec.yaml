@@ -221,7 +221,7 @@ decisions:
   # Bloco 6 – Qualidade
   quality.tests:
     {
-      value: 'Vitest (config comum em @orakel/vitest-config); Playwright para E2E e axe; componente em happy-dom, sem camada em navegador real (ADR 0032, que substitui o 0020: axe, teclado, foco e tema do Backoffice sem verificação automática); E2E em duas camadas — telas (Next + Postgres + access-mock, sem Docker: job e2e-telas em todo PR e local:e2e:telas opcional no local) e pilha completa fora do PR (ADR 0017, que substitui o item 3 do 0016); definição de pronto: lint, typecheck, test e, se tocar o domínio, test:contract; cobertura 90% linhas/branches em content-model, core e events, sem meta nos demais',
+      value: 'Vitest (config comum em @orakel/vitest-config); Playwright para E2E e axe; componente em happy-dom, sem camada em navegador real (ADR 0032, que substitui o 0020: axe, teclado, foco e tema do Backoffice sem verificação automática); E2E só contra a pilha completa, fora do PR e por disparo manual (a camada de telas do ADR 0017 foi removida); definição de pronto: lint, typecheck, test e, se tocar o domínio, test:contract; cobertura 90% linhas/branches em content-model, core e events, sem meta nos demais',
       source: user,
       input_ref: 'Testes',
     }
@@ -395,7 +395,6 @@ commands:
   local_load: pnpm local:load [<site>]
   local_trust: pnpm local:trust
   local_e2e: pnpm local:e2e
-  local_e2e_telas: pnpm local:e2e:telas <área>
 
 structure:
   tree: |

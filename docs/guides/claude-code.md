@@ -13,11 +13,9 @@ trocar a branch do checkout principal entre dois comandos. Sempre pelo `pnpm wor
 A tarefa está pronta com `lint`, `typecheck`, `test` e, se tocar o domínio, `test:contract`
 (ADR 0017). Tela nova exige teste de contrato do domínio que ela usa; teste de
 componente só para comportamento não trivial, e nenhuma camada de teste nova (ADR 0029). O E2E
-do Backoffice é só de fluxos críticos (ADR 0019). O E2E local é opcional e só na camada de telas:
-`pnpm local:e2e:telas <área>` roda o spec da área contra o `next dev` do worktree, numa das
-vagas da máquina, com um banco só da sessão e sem build (`docs/guides/local-setup.md`,
-"Sessões em paralelo"). A sessão não roda a suíte inteira: as telas rodam no PR (job
-`e2e-telas`) e a pilha completa, fora dele (`e2e.yml`).
+do Backoffice é só de fluxos críticos (ADR 0019). Não há E2E no PR nem na sessão: os
+fluxos rodam só contra a pilha completa, no `e2e.yml`, por disparo manual
+(`docs/guides/local-setup.md`, "Sessões em paralelo").
 Cada unidade também terá `CLAUDE.md`, regras e `settings.json` próprios, para quando
 a sessão for aberta direto nela.
 
