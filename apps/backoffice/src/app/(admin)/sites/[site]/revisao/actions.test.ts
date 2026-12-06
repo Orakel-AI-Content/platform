@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  acceptSuggestionAction,
   amendAction,
   approveAction,
   approveBatchAction,
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   approveAndPublishBatch: vi.fn(),
   approveAndSchedule: vi.fn(),
   amendInReview: vi.fn(),
+  acceptTaxonomySuggestion: vi.fn(),
   nextInReviewQueue: vi.fn(),
   returnVersion: vi.fn(),
   resourcesFor: vi.fn(),
@@ -38,6 +40,9 @@ vi.mock('@/db/client.ts', () => ({
 vi.mock('@/domain/content/contents.ts', () => ({
   amendInReview: mocks.amendInReview,
   nextInReviewQueue: mocks.nextInReviewQueue,
+}));
+vi.mock('@/domain/content/taxonomies.ts', () => ({
+  acceptTaxonomySuggestion: mocks.acceptTaxonomySuggestion,
 }));
 vi.mock('@/domain/sites/sites.ts', () => ({ resourcesFor: mocks.resourcesFor }));
 vi.mock('@/domain/reviews/reviews.ts', () => ({
@@ -575,6 +580,70 @@ describe('corrigir na revisão (#751)', () => {
       ok: true,
       message: 'Nenhuma alteração; a versão 2 continua em revisão.',
       id: 1,
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe('aceitar taxonomia sugerida (#1178)', () => {
+  const suggestion = { kind: 'tag' as const, name: 'Café' };
+
+  it('sem sessão não chama o domínio nem revalida', async () => {
+    mocks.currentActor.mockResolvedValue({ ok: false, issues: [] });
+
+    expect(await acceptSuggestionAction('exemplo-a', 1, 2, suggestion)).toEqual({
+      ok: false,
+      message: 'Sessão inválida; entre de novo.',
+    });
+    expect(mocks.acceptTaxonomySuggestion).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('chama o domínio com a versão vista e a sugestão, e revalida revisão e taxonomias', async () => {
+    mocks.acceptTaxonomySuggestion.mockResolvedValue({
+      ok: true,
+      value: { taxonomyId: 4, created: true, version: 3 },
+    });
+
+    expect(await acceptSuggestionAction('exemplo-a', 1, 2, suggestion)).toEqual({
+      ok: true,
+      message: 'Tag “Café” criada e aplicada na versão 3.',
+    });
+    expect(mocks.acceptTaxonomySuggestion).toHaveBeenCalledWith(
+      {},
+      revisor,
+      'exemplo-a',
+      1,
+      2,
+      suggestion,
+      { release: 'r1' },
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/revisao/1');
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/taxonomias');
+  });
+
+  it('taxonomia existente: diz que só aplicou e não revalida as taxonomias', async () => {
+    mocks.acceptTaxonomySuggestion.mockResolvedValue({
+      ok: true,
+      value: { taxonomyId: 2, created: false, version: 3 },
+    });
+
+    expect(await acceptSuggestionAction('exemplo-a', 1, 2, suggestion)).toEqual({
+      ok: true,
+      message: 'Tag “Café” já existia e foi aplicada na versão 3.',
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalledWith('/sites/exemplo-a/taxonomias');
+  });
+
+  it('recusa do domínio volta como mensagem e não revalida', async () => {
+    mocks.acceptTaxonomySuggestion.mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'forbidden', message: 'Sem permissão para content.amend', path: [] }],
+    });
+
+    expect(await acceptSuggestionAction('exemplo-a', 1, 2, suggestion)).toEqual({
+      ok: false,
+      message: 'Sem permissão para content.amend',
     });
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });

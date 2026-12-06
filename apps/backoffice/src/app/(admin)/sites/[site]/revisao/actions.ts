@@ -1,6 +1,7 @@
 'use server';
 
 import type { Issue, Result } from '@orakel/content-model';
+import type { TaxonomySuggestion } from '@orakel/generator-contract';
 import { revalidatePath } from 'next/cache';
 
 import { currentActor } from '@/auth/request-actor.ts';
@@ -10,11 +11,12 @@ import type {
   BatchItemResult,
 } from '@/components/review/ApproveBatchDialog.tsx';
 import type { SchemaFormIssue } from '@/components/forms/SchemaForm';
-import type { FormActionResult } from '@/components/shared/actionResult.ts';
-import { formatDateTime } from '@/components/shared/siteLabels.ts';
+import type { ActionResult, FormActionResult } from '@/components/shared/actionResult.ts';
+import { formatDateTime, TAXONOMY_KIND_LABEL } from '@/components/shared/siteLabels.ts';
 import { getDb, type Executor } from '@/db/client.ts';
 import type { Actor } from '@/domain/access/rbac.ts';
 import { amendInReview, nextInReviewQueue, type ContentEdit } from '@/domain/content/contents.ts';
+import { acceptTaxonomySuggestion } from '@/domain/content/taxonomies.ts';
 import { PUBLISH_DAY_TIME_ZONE } from '@/domain/publications/publish.ts';
 import { setAllConfirmations, setConfirmation } from '@/domain/reviews/confirmations.ts';
 import {
@@ -345,6 +347,44 @@ export async function amendAction(
   revalidateReview(siteId, contentId);
   revalidatePath(`/sites/${siteId}/conteudos`);
   return { ok: true, message: `Correção salva na versão ${saved}.`, id: contentId };
+}
+
+/**
+ * Aceita a categoria ou tag sugerida pela produção (#1178): o domínio cria a taxonomia (ou acha
+ * a de mesmo tipo e nome) e a aplica numa correção em revisão, a N+1, tudo ou nada. A taxonomia
+ * nova também muda a tela de taxonomias.
+ */
+export async function acceptSuggestionAction(
+  siteId: string,
+  contentId: number,
+  version: number,
+  suggestion: TaxonomySuggestion,
+): Promise<ActionResult> {
+  const actor = await currentActor();
+  if (!actor.ok) return { ok: false, message: INVALID_SESSION };
+  const result = await getDb().db.transaction(async (tx) =>
+    acceptTaxonomySuggestion(
+      tx,
+      actor.value,
+      siteId,
+      contentId,
+      version,
+      suggestion,
+      await resourcesFor(tx, siteId),
+    ),
+  );
+  if (!result.ok) {
+    return { ok: false, message: result.issues.map((issue) => issue.message).join(' ') };
+  }
+  revalidateReview(siteId, contentId);
+  const label = TAXONOMY_KIND_LABEL[suggestion.kind];
+  if (result.value.created) revalidatePath(`/sites/${siteId}/taxonomias`);
+  return {
+    ok: true,
+    message: result.value.created
+      ? `${label} “${suggestion.name}” criada e aplicada na versão ${result.value.version}.`
+      : `${label} “${suggestion.name}” já existia e foi aplicada na versão ${result.value.version}.`,
+  };
 }
 
 /** A fila, a tela de revisão, o conteúdo e o editor mudam com a decisão. */
