@@ -21,8 +21,21 @@
 // e título e descrição acima dos limites são saída inválida: a etapa não conclui e tenta de novo.
 // Grava o título e a descrição de SEO, os ids escolhidos e, à parte, as sugestões de categoria ou
 // tag nova que não repetem uma do site; quem revisa decide se viram taxonomia.
+//
+// `assess`: a receita de avaliação (workspace#172, platform#1182), pela chamada sem web, numa
+// chamada só. O código calcula os fatos exatos do artigo escrito (tamanho, blocos, links internos
+// e trechos repetidos contra o snapshot do `readPublished`) e os leva no bloco do pedido, com o
+// artigo; as fontes da pesquisa e os anexos vão no material de consulta. Grava a avaliação, no
+// formato do contrato. A nota só informa: com qualquer nota, a produção segue para a etapa
+// seguinte, e a etapa nunca reescreve nem descarta o artigo.
 import { ResearchRecipeOutputSchema } from '@orakel/generator-contract';
 import { z } from 'zod';
+import {
+  articleAssessRecipe,
+  articleFacts,
+  assessReferences,
+  assessRequest,
+} from '../recipes/article-assess.ts';
 import { articleResearchRecipe } from '../recipes/article-research.ts';
 import {
   articleSeoRecipe,
@@ -47,6 +60,7 @@ export const ARTICLE_PIPELINE_ID = 'article';
 export const RESEARCH_STAGE_ID = 'research';
 export const WRITE_STAGE_ID = 'write';
 export const SEO_STAGE_ID = 'seo';
+export const ASSESS_STAGE_ID = 'assess';
 
 /** O resultado gravado pela etapa `research`, como a `write` o lê. */
 export const ResearchResultSchema = z.object({
@@ -177,7 +191,32 @@ export const seoStage: Stage = {
   },
 };
 
+export const assessStage: Stage = {
+  id: ASSESS_STAGE_ID,
+  run: async ({ request, previous, callRecipe, readPublished }) => {
+    const missing = missingSections(articleAssessRecipe, request.profile);
+    if (missing.length > 0) {
+      throw new StageError(`Perfil sem as seções exigidas: ${missing.join(', ')}`);
+    }
+    const research = ResearchResultSchema.safeParse(previous[RESEARCH_STAGE_ID]);
+    if (!research.success) throw new StageError('Resultado da pesquisa ausente ou inválido');
+    const written = WriteResultSchema.safeParse(previous[WRITE_STAGE_ID]);
+    if (!written.success) throw new StageError('Resultado da escrita ausente ou inválido');
+    const facts = articleFacts(written.data.blocks, await readPublished());
+
+    const prompt = buildRecipePrompt(
+      articleAssessRecipe,
+      request.profile,
+      request.extraInstructions,
+      assessReferences(request.attachments, research.data.sources),
+      assessRequest({ article: written.data, facts }),
+    );
+    const assessment = await callRecipe(articleAssessRecipe, prompt);
+    return { assessment };
+  },
+};
+
 export const articlePipeline: Pipeline = {
   id: ARTICLE_PIPELINE_ID,
-  stages: [researchStage, writeStage, seoStage],
+  stages: [researchStage, writeStage, seoStage, assessStage],
 };
