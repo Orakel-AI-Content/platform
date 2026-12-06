@@ -10,6 +10,10 @@
 // do problema e os códigos das issues, nunca o token nem o corpo enviado. A recusa é um
 // DeliveryRefusedError, que também carrega os códigos: a etapa que entrega decide por eles (ex.:
 // slug em uso), sem interpretar a mensagem.
+//
+// A avaliação do artigo (workspace#172, platform#1184) vai no corpo, ao lado do conteúdo, só quando
+// a etapa a manda: sem ela, o corpo é o mesmo de antes, sem o campo `assessment`.
+import type { ArticleAssessment } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { StageError } from '../pipelines/pipeline.ts';
 
@@ -39,6 +43,8 @@ export type Delivery = {
   /** Chave de entrega: a mesma em toda tentativa da mesma produção. */
   readonly deliveryKey: string;
   readonly content: DeliveredContent;
+  /** Avaliação da etapa `assess`, guardada pelo Backoffice na versão criada; opcional. */
+  readonly assessment?: ArticleAssessment;
 };
 
 /** Recusa da rota interna: um StageError com o status e os códigos das issues, sem repetição. */
@@ -64,7 +70,7 @@ const Problem = z.object({
 
 export function createContentDeliverer(target: DeliveryTarget): DeliverContent {
   const doFetch = target.fetch ?? fetch;
-  return async ({ siteId, deliveryKey, content }) => {
+  return async ({ siteId, deliveryKey, content, assessment }) => {
     let response: Response;
     try {
       response = await doFetch(new URL(CONTENTS_PATH, target.baseUrl), {
@@ -73,7 +79,12 @@ export function createContentDeliverer(target: DeliveryTarget): DeliverContent {
           authorization: `Bearer ${target.token}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ siteId, deliveryKey, content }),
+        body: JSON.stringify({
+          siteId,
+          deliveryKey,
+          content,
+          ...(assessment === undefined ? {} : { assessment }),
+        }),
         signal: AbortSignal.timeout(target.timeoutMs ?? DELIVERY_TIMEOUT_MS),
       });
     } catch (error) {
