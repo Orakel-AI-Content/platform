@@ -44,6 +44,7 @@
 // site, a etapa entrega de novo com o id da produção no fim do slug. Qualquer outra recusa faz a
 // etapa falhar, com os códigos das issues no motivo. Grava o `contentId`, que vira o da produção.
 import {
+  type ArticleAssessment,
   ArticleAssessmentSchema,
   ImagePlanRecipeOutputSchema,
   ResearchRecipeOutputSchema,
@@ -56,6 +57,7 @@ import {
   articleFacts,
   assessReferences,
   assessRequest,
+  type AssessRequestInputs,
 } from '../recipes/article-assess.ts';
 import {
   articleImagePlanRecipe,
@@ -81,7 +83,7 @@ import {
 } from '../recipes/article-write.ts';
 import { buildRecipePrompt } from '../recipes/prompt.ts';
 import { missingSections } from '../recipes/recipe.ts';
-import { StageError, type Pipeline, type Stage } from './pipeline.ts';
+import { StageError, type Pipeline, type Stage, type StageContext } from './pipeline.ts';
 
 export const ARTICLE_PIPELINE_ID = 'article';
 export const RESEARCH_STAGE_ID = 'research';
@@ -264,30 +266,44 @@ export const imagePlanStage: Stage = {
   },
 };
 
+/**
+ * A avaliação de um artigo, a mesma nos pipelines `article` e `correction` (platform#1189): confere
+ * as seções do perfil, calcula os fatos contra o publicado e chama a receita de avaliação, uma vez.
+ * Quem chama diz de onde vêm o artigo e as fontes (a correção não tem pesquisa: lista vazia).
+ */
+export async function assessArticle(
+  { request, callRecipe, readPublished }: StageContext,
+  article: AssessRequestInputs['article'],
+  sources: readonly { url: string; title: string }[],
+): Promise<ArticleAssessment> {
+  const missing = missingSections(articleAssessRecipe, request.profile);
+  if (missing.length > 0) {
+    throw new StageError(`Perfil sem as seções exigidas: ${missing.join(', ')}`);
+  }
+  const facts = articleFacts(article.blocks, await readPublished());
+
+  const prompt = buildRecipePrompt(
+    articleAssessRecipe,
+    request.profile,
+    request.extraInstructions,
+    assessReferences(request.attachments, sources),
+    assessRequest({ article, facts }),
+  );
+  return callRecipe(articleAssessRecipe, prompt);
+}
+
 /** O resultado gravado pela etapa `assess`, como a `deliver` o lê. */
 export const AssessResultSchema = z.object({ assessment: ArticleAssessmentSchema });
 
 export const assessStage: Stage = {
   id: ASSESS_STAGE_ID,
-  run: async ({ request, previous, callRecipe, readPublished }) => {
-    const missing = missingSections(articleAssessRecipe, request.profile);
-    if (missing.length > 0) {
-      throw new StageError(`Perfil sem as seções exigidas: ${missing.join(', ')}`);
-    }
+  run: async (context) => {
+    const { previous } = context;
     const research = ResearchResultSchema.safeParse(previous[RESEARCH_STAGE_ID]);
     if (!research.success) throw new StageError('Resultado da pesquisa ausente ou inválido');
     const written = WriteResultSchema.safeParse(previous[WRITE_STAGE_ID]);
     if (!written.success) throw new StageError('Resultado da escrita ausente ou inválido');
-    const facts = articleFacts(written.data.blocks, await readPublished());
-
-    const prompt = buildRecipePrompt(
-      articleAssessRecipe,
-      request.profile,
-      request.extraInstructions,
-      assessReferences(request.attachments, research.data.sources),
-      assessRequest({ article: written.data, facts }),
-    );
-    const assessment = await callRecipe(articleAssessRecipe, prompt);
+    const assessment = await assessArticle(context, written.data, research.data.sources);
     return { assessment };
   },
 };

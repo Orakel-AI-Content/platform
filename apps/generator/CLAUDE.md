@@ -24,8 +24,10 @@ gerais no `CLAUDE.md` da raiz.
 - Acesso ao Backoffice só em `src/backoffice/`, com `BACKOFFICE_URL` e `GENERATOR_TOKEN`; a
   leitura do publicado é pelo `@orakel/content-client/v1`, nunca cliente próprio. A etapa o usa
   pelo `readPublished` do contexto, já preso ao site do pedido. As escritas são a entrega do
-  artigo "em revisão" (`POST /api/internal/v1/contents`, pelo `deliver` do contexto) e o registro
-  de envio de mídia já gravado (`POST /api/internal/v1/media-uploads`, com a consulta pelo `GET`
+  artigo "em revisão" (`POST /api/internal/v1/contents`, pelo `deliver` do contexto), a entrega
+  da versão corrigida, também "em revisão" (`POST /api/internal/v1/contents/<id>/versions`, pelo
+  `deliverVersion` do contexto, preso ao conteúdo e à versão-base do pedido de correção), e o
+  registro de envio de mídia já gravado (`POST /api/internal/v1/media-uploads`, com a consulta pelo `GET`
   da mesma rota, pelo `storeImage` do contexto); o motor nunca chama rota de aprovação ou
   publicação.
 - A única outra escrita (ADR 0036 da raiz) é gravar envio novo no armazenamento de mídia, só pelo

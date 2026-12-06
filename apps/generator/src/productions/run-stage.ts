@@ -13,7 +13,8 @@
 //    também ligada à etapa, com o custo por imagem no mesmo teto; a guarda da imagem como mídia,
 //    ao site do pedido (platform#1199); a entrega do artigo, ao site e à chave de entrega da
 //    produção (`production:<id>`, a mesma em toda tentativa), que torna a repetição da entrega
-//    idempotente no Backoffice (platform#1074).
+//    idempotente no Backoffice (platform#1074); a entrega da versão corrigida, ao site, ao
+//    conteúdo e à versão-base do bloco `correction` do pedido (platform#1189).
 // 4. Numa transação só: grava o resultado e o fim da etapa, marca o progresso da produção e
 //    enfileira a etapa seguinte — ou, na última, fecha a produção como `completed`, com o
 //    `contentId` que o resultado dela traz (o conteúdo entregue), e admite a mais antiga em
@@ -31,6 +32,7 @@ import { z } from 'zod';
 import type { DeliverContent } from '../backoffice/contents.ts';
 import type { StoreImage } from '../backoffice/media-uploads.ts';
 import type { ReadPublished } from '../backoffice/published.ts';
+import type { DeliverVersion } from '../backoffice/versions.ts';
 import type { Db } from '../db/client.ts';
 import { executions, productionSteps, productions } from '../db/schema.ts';
 import type { ExecutionLog } from '../executions.ts';
@@ -65,6 +67,8 @@ export type RunStageDeps = {
   readPublished: ReadPublished;
   /** Entrega do artigo ao Backoffice (src/backoffice/contents.ts). */
   deliverContent: DeliverContent;
+  /** Entrega da versão corrigida ao Backoffice (src/backoffice/versions.ts). */
+  deliverVersion: DeliverVersion;
   /** Guarda de imagem gerada como mídia do site (src/backoffice/media-uploads.ts). */
   storeImage: StoreImage;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
@@ -263,6 +267,20 @@ export async function runStage(
         content,
         ...(assessment === undefined ? {} : { assessment }),
       }),
+    deliverVersion: ({ content, assessment }) => {
+      const { correction } = request;
+      // Só o pedido de correção diz qual conteúdo e qual versão-base: sem ele, nada é entregue.
+      if (correction === undefined) {
+        return Promise.reject(new StageError('Pedido sem os dados da correção'));
+      }
+      return deps.deliverVersion({
+        siteId: request.siteId,
+        contentId: correction.contentId,
+        baseVersion: correction.baseVersion,
+        content,
+        assessment,
+      });
+    },
   };
   const result = await stage.run(context);
 

@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import type { DeliverContent } from '../backoffice/contents.ts';
 import type { StoreImage } from '../backoffice/media-uploads.ts';
 import type { ReadPublished } from '../backoffice/published.ts';
+import type { DeliverVersion } from '../backoffice/versions.ts';
 import type { Db } from '../db/client.ts';
 import type { ExecutionLog } from '../executions.ts';
 import type { ResolvedImageModel } from '../llm/image.ts';
@@ -28,6 +29,7 @@ export interface GeneratorTaskDeps {
   maxAttempts: number;
   readPublished: ReadPublished;
   deliverContent: DeliverContent;
+  deliverVersion: DeliverVersion;
   storeImage: StoreImage;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
   costCeilingUsd: number;

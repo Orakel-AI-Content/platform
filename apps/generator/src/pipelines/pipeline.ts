@@ -7,7 +7,8 @@
 // `generateImage`, também registrada e ligada à etapa; a guarda da imagem como mídia do site, pelo
 // `storeImage`, presa ao site do pedido; a leitura do publicado, pelo `readPublished`, já presa ao
 // site do pedido; a entrega do artigo, pelo `deliver`, presa ao site e à chave de entrega da
-// produção.
+// produção; a entrega da versão corrigida, pelo `deliverVersion`, presa ao site, ao conteúdo e à
+// versão-base do pedido de correção.
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ArticleAssessment, ProduceArticleRequest } from '@orakel/generator-contract';
 import type { DeliveredContent } from '../backoffice/contents.ts';
@@ -85,6 +86,18 @@ export type StageContext = {
     content: DeliveredContent,
     assessment?: ArticleAssessment,
   ) => Promise<{ id: number }>;
+  /**
+   * Entrega a versão corrigida ao Backoffice (platform#1189), que grava a versão seguinte do
+   * conteúdo devolvido "em revisão", com a avaliação (rota interna de versões), e devolve o id do
+   * conteúdo no site. A etapa não escolhe o site, o conteúdo nem a versão-base (os do bloco
+   * `correction` do pedido; sem ele, StageError) e não vê a credencial. Se o editor já mexeu no
+   * artigo, a recusa traz o motivo de versão-base desatualizada; recusa ou Backoffice fora do ar
+   * viram StageError. A etapa que entrega devolve `{ contentId }`, como a do `deliver`.
+   */
+  readonly deliverVersion: (version: {
+    readonly content: DeliveredContent;
+    readonly assessment: ArticleAssessment;
+  }) => Promise<{ id: number }>;
 };
 
 export type Stage = {

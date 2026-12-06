@@ -33,6 +33,7 @@ import pino, { type Logger } from 'pino';
 import { createContentDeliverer } from '../backoffice/contents.ts';
 import { createImageStore } from '../backoffice/media-uploads.ts';
 import { createPublishedReader } from '../backoffice/published.ts';
+import { createVersionDeliverer } from '../backoffice/versions.ts';
 import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
 import { createExecutionLog } from '../executions.ts';
@@ -154,6 +155,10 @@ export async function serve(
     ...admission,
     readPublished,
     deliverContent: createContentDeliverer({
+      baseUrl: parsed.BACKOFFICE_URL,
+      token: parsed.GENERATOR_TOKEN,
+    }),
+    deliverVersion: createVersionDeliverer({
       baseUrl: parsed.BACKOFFICE_URL,
       token: parsed.GENERATOR_TOKEN,
     }),

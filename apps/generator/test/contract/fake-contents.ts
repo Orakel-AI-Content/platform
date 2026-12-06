@@ -9,6 +9,7 @@ import {
   type DeliveredContent,
 } from '../../src/backoffice/contents.ts';
 import { createImageStore, type StoreImage } from '../../src/backoffice/media-uploads.ts';
+import { createVersionDeliverer, type DeliverVersion } from '../../src/backoffice/versions.ts';
 import { memoryUploadStore, type MemoryUploadStore } from '../../src/testing/memory-uploads.ts';
 
 export type ContentsCall = {
@@ -62,6 +63,73 @@ export function fakeContents(
     },
   });
   return { deliverContent, calls, created };
+}
+
+// Rota interna de versões do Backoffice, simulada (platform#1189): grava a versão seguinte de um
+// conteúdo (201, com o id dele e a versão nova) quando a `baseVersion` ainda é a mais recente que a
+// rota conhece dele, e recusa com 409 quando não é — inclusive a repetição da mesma entrega, como
+// o `correctForReview`, que não tem chave de entrega. Guarda cada chamada recebida.
+export type VersionsCall = {
+  readonly method: string;
+  readonly url: URL;
+  readonly authorization: string | null;
+  readonly body: {
+    siteId: string;
+    baseVersion: number;
+    content: DeliveredContent;
+    assessment: unknown;
+  };
+};
+
+export type FakeVersions = {
+  readonly deliverVersion: DeliverVersion;
+  /** Chamadas recebidas, em ordem. */
+  readonly calls: VersionsCall[];
+  /** Versão mais recente de cada conteúdo, pela chave `<site>/<id do conteúdo>`. */
+  readonly latest: Map<string, number>;
+};
+
+export function fakeVersions(
+  baseUrl: string,
+  token: string,
+  reply?: (call: VersionsCall) => Response | undefined,
+): FakeVersions {
+  const calls: VersionsCall[] = [];
+  const latest = new Map<string, number>();
+  const deliverVersion = createVersionDeliverer({
+    baseUrl,
+    token,
+    fetch: (input, init) => {
+      const call: VersionsCall = {
+        method: init?.method ?? 'GET',
+        url: new URL(
+          input instanceof URL ? input.href : typeof input === 'string' ? input : input.url,
+        ),
+        authorization: new Headers(init?.headers).get('authorization'),
+        body: JSON.parse(init?.body as string) as VersionsCall['body'],
+      };
+      calls.push(call);
+      const custom = reply?.(call);
+      if (custom !== undefined) return Promise.resolve(custom);
+      const contentId = Number(/\/contents\/(\d+)\/versions$/.exec(call.url.pathname)?.[1]);
+      const key = `${call.body.siteId}/${String(contentId)}`;
+      if ((latest.get(key) ?? call.body.baseVersion) !== call.body.baseVersion) {
+        return Promise.resolve(
+          Response.json(
+            {
+              title: 'Versão-base desatualizada',
+              issues: [{ code: 'content.base_outdated', message: 'x', path: ['baseVersion'] }],
+            },
+            { status: 409 },
+          ),
+        );
+      }
+      const version = call.body.baseVersion + 1;
+      latest.set(key, version);
+      return Promise.resolve(Response.json({ id: contentId, version }, { status: 201 }));
+    },
+  });
+  return { deliverVersion, calls, latest };
 }
 
 // Rotas internas de envio de mídia do Backoffice, simuladas (platform#1198/#1199): o registro

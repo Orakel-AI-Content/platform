@@ -72,6 +72,7 @@ function deps(maxRunning = LIMIT): RunStageDeps {
       'http://backoffice-web:3000',
       'token-do-motor-para-o-backoffice-0001',
     ).deliverContent,
+    deliverVersion: () => Promise.reject(new Error('entrega de versão inesperada')),
     storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     bodyImagesMax: 2,

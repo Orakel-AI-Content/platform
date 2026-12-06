@@ -113,6 +113,7 @@ function deps(imageModel: ResolvedImageModel): RunStageDeps {
     maxAttempts: 3,
     readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
+    deliverVersion: () => Promise.reject(new Error('entrega de versão inesperada')),
     storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
     costCeilingUsd: CEILING_USD,
     bodyImagesMax: 2,

@@ -1,11 +1,22 @@
-import { ProduceArticleRequestSchema } from '@orakel/generator-contract';
+import type { ReadSnapshot } from '@orakel/content-client/v1';
+import { ProduceArticleRequestSchema, type ArticleAssessment } from '@orakel/generator-contract';
 import { describe, expect, it, vi } from 'vitest';
+import { DeliveryRefusedError } from '../backoffice/contents.ts';
+import { FACTS_HEADING, articleAssessRecipe } from '../recipes/article-assess.ts';
+import { ARTICLE_HEADING } from '../recipes/article-seo.ts';
 import type { ArticleCorrectOutput } from '../recipes/article-correct.ts';
 import { COMMENT_HEADING } from '../recipes/article-correct.ts';
 import { EXTRA_INSTRUCTIONS_LABEL, REQUEST_LABEL, type RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import { IMAGE_BLOCK, RETURNED_VERSION, textBlock } from '../testing/correction-version.ts';
-import { CORRECTION_PIPELINE_ID, correctStage, correctionPipeline } from './correction.ts';
+import { assessStage as articleAssessStage } from './article.ts';
+import {
+  assessStage,
+  CORRECTION_PIPELINE_ID,
+  correctStage,
+  correctionPipeline,
+  deliverStage,
+} from './correction.ts';
 import { StageError, type StageContext } from './pipeline.ts';
 import { getPipeline } from './registry.ts';
 
@@ -52,13 +63,18 @@ function context(overrides: Partial<StageContext> = {}): StageContext {
     storeImage: vi.fn(() => Promise.reject(new Error('guarda de imagem inesperada'))),
     readPublished: vi.fn(() => Promise.reject(new Error('leitura do publicado inesperada'))),
     deliver: vi.fn(() => Promise.reject(new Error('entrega inesperada'))),
+    deliverVersion: vi.fn(() => Promise.reject(new Error('entrega de versão inesperada'))),
     ...overrides,
   };
 }
 
 describe('pipeline de correção', () => {
-  it('tem só a etapa correct, por enquanto, e está no registro', () => {
-    expect(correctionPipeline.stages.map((stage) => stage.id)).toEqual(['correct']);
+  it('tem as etapas correct, assess e deliver e está no registro', () => {
+    expect(correctionPipeline.stages.map((stage) => stage.id)).toEqual([
+      'correct',
+      'assess',
+      'deliver',
+    ]);
     expect(getPipeline(CORRECTION_PIPELINE_ID)).toEqual({
       ok: true,
       pipeline: correctionPipeline,
@@ -124,5 +140,163 @@ describe('pipeline de correção', () => {
       correctStage.run(context({ callRecipe, request: { ...request, ...change } })),
     ).rejects.toBeInstanceOf(StageError);
     expect(callRecipe).not.toHaveBeenCalled();
+  });
+});
+
+/** O artigo corrigido, como a etapa `correct` o grava. */
+const corrected = {
+  ...RETURNED_VERSION,
+  title: output.title,
+  description: output.description,
+  blocks: [output.blocks[0], IMAGE_BLOCK, output.blocks[1]],
+};
+
+const assessment: ArticleAssessment = {
+  score: 5,
+  criteria: {
+    estrutura_blocos: 'Organizado.',
+    tamanho: 'Adequado.',
+    valor_original: 'Original.',
+    trechos_repetidos: 'Nenhum.',
+    links_internos: 'Nenhum.',
+  },
+  opinion: {
+    valor_original: { verdict: 'atende', justification: 'Ok.', excerpts: ['Pode'] },
+    politicas_anuncios_afiliados: { verdict: 'atende', justification: 'Ok.', excerpts: ['Pode'] },
+    linha_editorial: { verdict: 'atende', justification: 'Ok.', excerpts: ['Pode'] },
+  },
+  manipulationSignals: [],
+};
+
+const snapshot = {
+  config: {},
+  contents: [],
+  taxonomies: [],
+  authors: [],
+  redirects: [],
+} as unknown as ReadSnapshot;
+
+describe('etapa assess da correção', () => {
+  function assessContext(overrides: Partial<StageContext> = {}) {
+    return context({
+      previous: { correct: corrected },
+      readPublished: vi.fn(() => Promise.resolve(snapshot)),
+      ...overrides,
+    });
+  }
+
+  it('avalia o artigo corrigido com a mesma receita e a mesma versão do pipeline article', async () => {
+    const call = recipeCall(assessment);
+    expect(await assessStage.run(assessContext({ callRecipe: call.fn }))).toEqual({ assessment });
+
+    // A do `article`, com os resultados da pesquisa e da escrita, para comparar a receita chamada.
+    const article = recipeCall(assessment);
+    await articleAssessStage.run(
+      assessContext({
+        callRecipe: article.fn,
+        previous: {
+          research: {
+            outline: { angle: 'A', sections: [{ heading: 'H', points: ['P'] }] },
+            sources: [{ url: 'https://a.invalid/poda', title: 'Poda' }],
+          },
+          write: { title: 'T', description: 'D', blocks: [textBlock(1, 'Texto.')] },
+        },
+      }),
+    );
+
+    expect(call.calls).toHaveLength(1);
+    expect(call.calls[0]?.recipe).toBe(articleAssessRecipe);
+    expect(article.calls[0]?.recipe).toBe(call.calls[0]?.recipe);
+    expect(assessStage.id).toBe(articleAssessStage.id);
+  });
+
+  it('leva ao pedido o artigo corrigido e os fatos, sem a imagem, sem fontes e com os anexos', async () => {
+    const call = recipeCall(assessment);
+    await assessStage.run(
+      assessContext({
+        callRecipe: call.fn,
+        request: { ...request, attachments: ['ANEXO-FICHA'] },
+      }),
+    );
+    const { system, prompt } = call.calls[0]?.prompt ?? { system: '', prompt: '' };
+
+    expect(prompt).toContain(`## ${ARTICLE_HEADING}\nTítulo: ${output.title}`);
+    expect(prompt).toContain('Pode no fim do inverno, antes da brotação.');
+    expect(prompt).toContain(`## ${FACTS_HEADING}`);
+    expect(prompt).toContain('- Blocos: 2 (text: 2)');
+    expect(prompt).toContain('ANEXO-FICHA');
+    expect(prompt).not.toContain(IMAGE_BLOCK.alt);
+    expect(prompt).not.toContain('Fontes consultadas pela pesquisa');
+    expect(system).not.toContain('ANEXO-FICHA');
+  });
+
+  it('versão sem descrição também é avaliada', async () => {
+    const call = recipeCall(assessment);
+    const withoutDescription: Record<string, unknown> = { ...corrected };
+    delete withoutDescription.description;
+    const ctx = assessContext({ callRecipe: call.fn, previous: { correct: withoutDescription } });
+
+    expect(await assessStage.run(ctx)).toEqual({ assessment });
+  });
+
+  it.each([
+    ['sem o resultado da correção', { previous: {} }],
+    ['com o resultado da correção fora do modelo de conteúdo', { previous: { correct: {} } }],
+    [
+      'sem nenhum bloco escrito pelo motor no artigo corrigido',
+      { previous: { correct: { ...corrected, blocks: [IMAGE_BLOCK] } } },
+    ],
+    [
+      'sem as seções do perfil exigidas',
+      { request: { ...request, profile: { theme_audience: 'Jardim' } } },
+    ],
+  ])('%s, falha antes da chamada paga', async (_, overrides) => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    await expect(
+      assessStage.run(assessContext({ callRecipe, ...overrides })),
+    ).rejects.toBeInstanceOf(StageError);
+    expect(callRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe('etapa deliver da correção', () => {
+  const previous = { correct: corrected, assess: { assessment } };
+
+  it('entrega o artigo corrigido e a avaliação e grava o contentId, sem chamada paga', async () => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    const deliverVersion = vi.fn<StageContext['deliverVersion']>(() => Promise.resolve({ id: 12 }));
+    const ctx = context({ previous, callRecipe, deliverVersion });
+
+    expect(await deliverStage.run(ctx)).toEqual({ contentId: 12 });
+    expect(deliverVersion).toHaveBeenCalledExactlyOnceWith({ content: corrected, assessment });
+    expect(callRecipe).not.toHaveBeenCalled();
+    expect(ctx.deliver).not.toHaveBeenCalled();
+  });
+
+  it('a recusa por versão-base desatualizada faz a etapa falhar com esse motivo', async () => {
+    const refused = new DeliveryRefusedError(
+      'Entrega da versão do conteúdo 12 ao site jardim recusada (409): versão-base 3 desatualizada',
+      409,
+      ['content.base_outdated'],
+    );
+    const deliverVersion = vi.fn(() => Promise.reject(refused));
+
+    await expect(deliverStage.run(context({ previous, deliverVersion }))).rejects.toBe(refused);
+    expect(deliverVersion).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['sem o resultado da correção', { assess: { assessment } }],
+    ['sem o resultado da avaliação', { correct: corrected }],
+    [
+      'com a avaliação fora do contrato',
+      { correct: corrected, assess: { assessment: { ...assessment, score: 9 } } },
+    ],
+  ])('%s, falha sem entregar', async (_, prior) => {
+    const deliverVersion = vi.fn(() => Promise.reject(new Error('entrega inesperada')));
+    await expect(
+      deliverStage.run(context({ previous: prior, deliverVersion })),
+    ).rejects.toBeInstanceOf(StageError);
+    expect(deliverVersion).not.toHaveBeenCalled();
   });
 });

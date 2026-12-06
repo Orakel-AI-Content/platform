@@ -530,8 +530,8 @@ a etapa falhar, com os códigos das issues no motivo (`DeliveryRefusedError`). G
 
 O pipeline de correção (`correction`, `src/pipelines/correction.ts`; workspace#172, R4) corrige a
 versão devolvida na revisão. O pedido traz `correction` (`contentId`, `baseVersion`, `comment` e
-`version`); pedido `correction` sem ele é recusado pelo contrato, antes de gravar a produção. Por
-ora tem só a etapa `correct` (avaliação e entrega chegam na platform#1189): com as seções exigidas
+`version`); pedido `correction` sem ele é recusado pelo contrato, antes de gravar a produção. Tem três
+etapas: `correct`, `assess` e `deliver`. A `correct`, com as seções exigidas
 e os tipos de `blockTypes` que o motor escreve (sem eles, falha antes da chamada paga), confere a
 versão pelo `ContentSchema` e chama a receita de correção pelo `callRecipe`. Os blocos que o motor
 não escreve (como as imagens) não vão ao modelo e voltam depois do último bloco escrito que os
@@ -539,6 +539,16 @@ precedia e sobreviveu (no início, se nenhum); bloco novo ganha o número seguin
 versão. Número de bloco que não é de bloco escrito da versão, ou repetido, faz a etapa falhar e
 tentar de novo. Grava o artigo corrigido inteiro, no formato da versão (o conteúdo sem o id), com
 slug, autores, taxonomias, capa e datas da versão devolvida.
+
+A `assess` da correção (platform#1189) é a mesma avaliação do pipeline `article`: a mesma receita,
+na mesma versão, numa chamada paga, com os fatos calculados contra o `readPublished`. Avalia o
+título, a descrição e os blocos do artigo corrigido que o motor escreve (as imagens ficam fora). A
+correção não tem pesquisa: a avaliação vai sem fontes, só com os anexos do pedido. Grava
+`{ assessment }`; a nota só informa. A `deliver`, sem chamada paga, entrega o artigo corrigido e a
+avaliação pelo `deliverVersion` do contexto, que grava a versão seguinte do conteúdo "em revisão"
+sobre a `baseVersion` do pedido, e grava `{ contentId }`, que vira o da produção concluída. Se o
+editor já mexeu no artigo, o Backoffice responde 409: a etapa falha com o motivo de versão-base
+desatualizada e o artigo continua devolvido.
 
 - **Iniciar** (`src/productions/start.ts`): pipeline desconhecido é recusado sem gravar nada;
   senão, grava a produção como `queued` e a admite, na mesma transação.
@@ -622,6 +632,19 @@ slug, autores, taxonomias, capa e datas da versão devolvida.
   status, o título do problema e os códigos das issues, nunca o token nem o artigo: a etapa falha
   e o job tenta de novo. O artigo de exemplo vai sem autor nem taxonomia, com o slug
   `exemplo-producao-<id>`; quem valida o formato é a rota.
+- **Entrega da versão corrigida** (`src/backoffice/versions.ts`): a etapa entrega pelo
+  `deliverVersion` do contexto — um `POST` em `/api/internal/v1/contents/<id>/versions` do
+  `BACKOFFICE_URL`, com o `GENERATOR_TOKEN`, o site, o `contentId` e a `baseVersion` do bloco
+  `correction` do pedido (sem ele, a entrega falha), o artigo corrigido e a avaliação. O Backoffice
+  grava a versão seguinte `em_revisao`, em nome do ator do gerador, com a avaliação no lugar do
+  parecer. A rota não tem chave de entrega: só o 201 é sucesso. O 409 (a versão-base não é mais a
+  devolução pendente, porque o editor mexeu no artigo) vira `DeliveryRefusedError` com o motivo
+  de versão-base desatualizada; o motor não tenta de novo por conta própria além das tentativas
+  da fila. Se o motor cai entre o 201 e a gravação da etapa, a nova tentativa também recebe 409 e
+  a produção para, com a versão já gravada no Backoffice. As demais recusas (401, 404, 422),
+  resposta sem id, rede ou prazo (30 s) viram `StageError` com o site, o conteúdo, o status, o
+  título do problema e os códigos das issues, nunca o token nem o artigo. Nos testes de contrato,
+  a rota simulada é o `fakeVersions` de `test/contract/fake-contents.ts`.
 
 ## Aviso de produção parada
 
