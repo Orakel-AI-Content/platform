@@ -27,7 +27,7 @@
 // "em revisão". O slug sai do título; se o Backoffice recusar só porque o slug já está em uso no
 // site, a etapa entrega de novo com o id da produção no fim do slug. Qualquer outra recusa faz a
 // etapa falhar, com os códigos das issues no motivo. Grava o `contentId`, que vira o da produção.
-import { ResearchRecipeOutputSchema } from '@orakel/generator-contract';
+import { ResearchRecipeOutputSchema, TaxonomySuggestionSchema } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { DeliveryRefusedError, type DeliveredContent } from '../backoffice/contents.ts';
 import { articleResearchRecipe } from '../recipes/article-research.ts';
@@ -143,7 +143,7 @@ export const WriteResultSchema = z.object({
     .min(1),
 });
 
-/** O resultado gravado pela etapa `seo`, como a consulta das fontes e sugestões o lê. */
+/** O resultado gravado pela etapa `seo`, como a `deliver` e a consulta das fontes e sugestões o leem. */
 export const SeoResultSchema = z.object({
   seo: z.object({ title: z.string().min(1), description: z.string().min(1) }),
   categoryIds: z.array(z.number().int().positive()).min(1),
@@ -192,13 +192,6 @@ export const seoStage: Stage = {
     };
   },
 };
-
-/** O resultado gravado pela etapa `seo`, como a `deliver` o lê; as sugestões ficam no motor. */
-export const SeoResultSchema = z.object({
-  seo: z.object({ title: z.string().min(1), description: z.string().min(1) }),
-  categoryIds: z.array(z.number().int().positive()).min(1),
-  tagIds: z.array(z.number().int().positive()),
-});
 
 /** Código com que o Backoffice recusa um slug já usado por outro conteúdo do site. */
 export const SLUG_IN_USE_CODE = 'content.slug_in_use';
