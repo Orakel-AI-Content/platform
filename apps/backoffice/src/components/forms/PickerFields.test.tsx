@@ -8,7 +8,12 @@ import * as z from 'zod';
 
 import type { MediaItem } from '@/components/media/MediaLibrary.tsx';
 import { APP_ELEMENT_ID } from '@/components/ui/utils/modalApp.ts';
-import { entityField, mediaField, type MediaSource } from './PickerFields.tsx';
+import {
+  entityField,
+  mediaField,
+  type MediaFieldRequest,
+  type MediaSource,
+} from './PickerFields.tsx';
 import { SchemaForm } from './SchemaForm.tsx';
 import { fieldLabel } from '@/test/fieldLabel.ts';
 
@@ -230,5 +235,83 @@ describe('seletores', () => {
     renderForm(vi.fn(), []);
 
     expect(screen.getByText('Nenhum autor cadastrado.')).toBeTruthy();
+  });
+});
+
+describe('pedir outra imagem (#1204)', () => {
+  /** Pedido falso: o motor devolve o envio, que já está pronto como a mídia 2. */
+  function fakeRequest() {
+    return {
+      actions: {
+        request: vi.fn(() => Promise.resolve({ ok: true as const, uploadKey: 'k', alt: 'Novo' })),
+        status: vi.fn(() =>
+          Promise.resolve([
+            { uploadKey: 'k', status: 'pronta' as const, reason: null, mediaId: 2 },
+          ]),
+        ),
+      },
+      context: vi.fn<MediaFieldRequest['context']>(() => ({
+        title: 'Café',
+        currentAlt: 'Antigo',
+      })),
+      applyAlt: vi.fn<MediaFieldRequest['applyAlt']>(),
+    } satisfies MediaFieldRequest;
+  }
+
+  function renderWithRequest(
+    request: MediaFieldRequest | undefined,
+    defaults: Record<string, unknown>,
+  ) {
+    const onSubmit = vi.fn();
+    const media = fakeSource();
+    render(
+      <SchemaForm
+        schema={schema}
+        defaultValues={defaults}
+        labels={{ mediaId: 'Mídia', coverMediaId: 'Capa', authorIds: 'Autores' }}
+        fields={{
+          mediaId: mediaField(media),
+          coverMediaId: mediaField(media, { optional: true, request }),
+          authorIds: entityField(authors, 'Nenhum autor cadastrado.'),
+        }}
+        submitLabel="Salvar"
+        onSubmit={onSubmit}
+      />,
+      { container: app },
+    );
+    return onSubmit;
+  }
+
+  it('sem o pedido (avatar, criação) ou sem imagem, o campo não tem a ação', () => {
+    renderWithRequest(undefined, { mediaId: 1, coverMediaId: 1, authorIds: [] });
+    expect(screen.queryByRole('button', { name: 'Pedir outra imagem' })).toBeNull();
+    cleanup();
+
+    renderWithRequest(fakeRequest(), { mediaId: 1, coverMediaId: undefined, authorIds: [] });
+    expect(screen.queryByRole('button', { name: 'Pedir outra imagem' })).toBeNull();
+  });
+
+  it('pronta a imagem nova, troca a mídia do campo e o texto alternativo pelo nome dele', async () => {
+    const user = userEvent.setup();
+    const request = fakeRequest();
+    const onSubmit = renderWithRequest(request, { mediaId: 1, coverMediaId: 1, authorIds: [] });
+
+    const field = screen.getByRole('group', { name: 'Capa' });
+    await user.click(within(field).getByRole('button', { name: 'Pedir outra imagem' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Pedir outra imagem para Capa?' });
+    await user.type(within(dialog).getByRole('textbox', { name: /Comentário/ }), 'Mais clara');
+    await user.click(within(dialog).getByRole('button', { name: 'Pedir imagem' }));
+
+    // A primeira leitura do envio sai no intervalo padrão do campo (2 s).
+    await waitFor(() => expect(request.applyAlt).toHaveBeenCalledWith('coverMediaId', 'Novo'), {
+      timeout: 4000,
+    });
+    expect(request.context).toHaveBeenCalledWith('coverMediaId');
+    await waitFor(() =>
+      expect(within(field).getByText('Mídia 2 · 800×600', { selector: 'p' })).toBeTruthy(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ coverMediaId: 2 });
   });
 });

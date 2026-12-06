@@ -161,7 +161,7 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
     return { state: 'suggestions', suggestions: pendingSuggestions(proposed, applied) };
   }
   const amendable = canAmend && latest.status === 'em_revisao';
-  const options = amendable ? await editorOptions(db, actor, siteId) : undefined;
+  const options = amendable ? await editorOptions(db, actor, siteId, contentId) : undefined;
   const suggestions = await suggestionsFor(research);
 
   return (

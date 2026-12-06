@@ -8,6 +8,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { toast, ToastProvider } from '@/components/ui/toast';
 import type { ContentEdit } from '@/domain/content/contents.ts';
 
+import type { ImageRequestActions } from '@/components/media/imageRequestActions.ts';
+
 import type { ContentFormResult } from './contentEditorValues.ts';
 import { LEAVE_MESSAGE } from '@/components/shared/useLeaveGuard.ts';
 
@@ -85,6 +87,8 @@ type RenderProps = {
   submitAction?: (input: ContentEdit) => Promise<ContentFormResult>;
   /** Salvar e publicar (ADR 0025); sem ela, o botão não aparece. */
   publishAction?: (input: ContentEdit) => Promise<ContentFormResult>;
+  /** "Pedir outra imagem" (#1204); sem ela, os campos de mídia não têm a ação. */
+  imageRequest?: ImageRequestActions;
 };
 
 function renderEditor({
@@ -97,6 +101,7 @@ function renderEditor({
   respond = () => Promise.resolve(result),
   submitAction,
   publishAction,
+  imageRequest,
 }: RenderProps = {}) {
   const action = vi.fn<(input: ContentEdit) => Promise<ContentFormResult>>(respond);
   render(
@@ -106,7 +111,7 @@ function renderEditor({
         siteId="exemplo-a"
         timeZone="America/Sao_Paulo"
         defaultValues={defaultValues}
-        options={{ ...options, blockTypes }}
+        options={{ ...options, blockTypes, imageRequest }}
         action={action}
         submitAction={submitAction}
         publishAction={publishAction}
@@ -1371,5 +1376,88 @@ describe('texto alternativo da capa (#1193)', () => {
 
     await waitFor(() => expect(action).toHaveBeenCalledOnce());
     expect(action.mock.calls[0]?.[0]).toMatchObject({ coverAlt: 'Horta em vasos' });
+  });
+});
+
+describe('pedir outra imagem (#1204)', () => {
+  /** O motor devolve o envio, que já está pronto como a mídia 2, com o texto alternativo novo. */
+  const imageRequest = () => ({
+    request: vi.fn<ImageRequestActions['request']>(() =>
+      Promise.resolve({ ok: true, uploadKey: 'k', alt: 'Horta com tomates maduros' }),
+    ),
+    status: vi.fn<ImageRequestActions['status']>(() =>
+      Promise.resolve([{ uploadKey: 'k', status: 'pronta', reason: null, mediaId: 2 }]),
+    ),
+  });
+
+  async function ask(user: ReturnType<typeof userEvent.setup>, group: HTMLElement) {
+    await user.click(within(group).getByRole('button', { name: 'Pedir outra imagem' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.type(within(dialog).getByRole('textbox', { name: /Comentário/ }), 'Mais tomates');
+    await user.click(within(dialog).getByRole('button', { name: 'Pedir imagem' }));
+    // A primeira leitura do envio sai no intervalo padrão do campo (2 s).
+    await waitFor(
+      () =>
+        expect(within(group).getByText('Imagem trocada. Salve para manter a troca.')).toBeTruthy(),
+      { timeout: 4000 },
+    );
+  }
+
+  it('sem a action (criação), a capa e o bloco de imagem não têm a ação', () => {
+    renderEditor({
+      defaultValues: {
+        ...meta,
+        coverMediaId: 1,
+        blocks: [{ n: 1, type: 'image', mediaId: 1 }],
+      },
+    });
+    expect(screen.queryByRole('button', { name: 'Pedir outra imagem' })).toBeNull();
+  });
+
+  it('na capa, pede com o título e o texto atuais e troca imagem e texto só ao salvar', async () => {
+    const user = userEvent.setup();
+    const actions = imageRequest();
+    const action = renderEditor({
+      defaultValues: { ...meta, coverMediaId: 1, coverAlt: 'Horta', blocks: [toc(1, 'A')] },
+      imageRequest: actions,
+    });
+
+    await ask(user, screen.getByRole('group', { name: 'Capa' }));
+
+    expect(actions.request).toHaveBeenCalledWith({
+      title: 'Guia',
+      currentAlt: 'Horta',
+      comment: 'Mais tomates',
+    });
+    expect(screen.getByLabelText(fieldLabel('Texto alternativo da capa'))).toHaveProperty(
+      'value',
+      'Horta com tomates maduros',
+    );
+    expect(action).not.toHaveBeenCalled();
+    await save(user);
+
+    await waitFor(() => expect(action).toHaveBeenCalledOnce());
+    expect(action.mock.calls[0]?.[0]).toMatchObject({
+      coverMediaId: 2,
+      coverAlt: 'Horta com tomates maduros',
+    });
+  });
+
+  it('no bloco decorativo, a imagem nova vem com o texto alternativo e deixa de ser decorativa', async () => {
+    const user = userEvent.setup();
+    const actions = imageRequest();
+    const action = renderEditor({
+      defaultValues: { ...meta, blocks: [{ n: 1, type: 'image', mediaId: 1, decorative: true }] },
+      imageRequest: actions,
+    });
+
+    await ask(user, screen.getByRole('group', { name: 'Mídia' }));
+    expect(actions.request).toHaveBeenCalledWith(expect.objectContaining({ currentAlt: '' }));
+    await save(user);
+
+    await waitFor(() => expect(action).toHaveBeenCalledOnce());
+    const [block] = action.mock.calls[0]?.[0]?.blocks ?? [];
+    expect(block).toMatchObject({ type: 'image', mediaId: 2, alt: 'Horta com tomates maduros' });
+    expect(block).not.toMatchObject({ decorative: true });
   });
 });

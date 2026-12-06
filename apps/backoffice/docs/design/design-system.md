@@ -363,7 +363,7 @@ usa o gerador, #47).
   `src/components/forms/PickerFields.tsx`: `mediaField(source)` (miniatura do valor atual lida
   por ID, "Escolher imagem"/"Trocar" pelo `MediaPicker` e, com `{ optional: true }` para capa e
   avatar, "Remover"; `source` são as actions da leitura paginada e por IDs ligadas ao site pela
-  página) e `entityField(opções, aviso)` (`Select` múltiplo para `authorIds` e `taxonomyIds`,
+  página; com `{ request }`, "Pedir outra imagem", só no editor de conteúdo) e `entityField(opções, aviso)` (`Select` múltiplo para `authorIds` e `taxonomyIds`,
   com os IDs na ordem das opções). Para listas de texto, feature flags e opções de `RESOURCES`:
   `linesField`, `flagsField` e `choiceField` (`src/components/forms/SiteFields.tsx`).
 - **Rich text:** TipTap só com o que o `RichTextSchema` aceita (`src/components/forms/`).
@@ -464,6 +464,17 @@ usa o gerador, #47).
     pelo `SchemaFields`, como o "Texto alternativo" do bloco de imagem, sempre visível e
     opcional. Sem capa, o envio descarta o texto (`ContentEditorSchema`): remover a capa e
     salvar grava a versão sem ele.
+  - **Pedir outra imagem** (#1204): na capa e em cada bloco de imagem com imagem, só na edição
+    e na correção da revisão de um conteúdo salvo (`imageRequest` nas opções; a criação e o
+    avatar do autor não têm). O botão abre o `ConfirmDialog` `info` "Pedir outra imagem para
+    <campo>?" com o "Comentário" obrigatório (`Input textArea`), no molde do
+    `PauseSiteDialog`. Confirmado, o diálogo fecha, o foco volta ao botão, que fica
+    `aria-disabled` com "Pedindo imagem…", e a espera é anunciada no `role="status"` do campo
+    ("Gerando outra imagem…", "Preparando a imagem nova…"), lendo o envio por chave no padrão
+    do `UploadQueue` (mesmo intervalo e prazo). Pronta, a imagem e o texto alternativo do
+    campo (`coverAlt` ou `blocks.N.alt`; o bloco deixa de ser decorativo) mudam no formulário,
+    como alteração: nada é gravado até salvar. Falha do motor, recusa da imagem ou prazo
+    esgotado ficam no mesmo `role="status"`, em `text-error`, com "A imagem atual continua."
   - **SEO recolhível:** cartão próprio, fechado ao abrir a tela. Abre e fecha pelo
     `IconButton` "Campos de SEO" (`aria-expanded`, `aria-controls`) ao lado do título. Abre
     sozinho quando a validação ou o servidor recusa um campo dele, antes de o foco ir ao
