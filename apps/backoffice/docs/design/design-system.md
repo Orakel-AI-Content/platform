@@ -507,6 +507,16 @@ página de uma coisa só (site, conteúdo, versão, revisão), definido na #368:
   (`grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-y-7 gap-x-4`); no diálogo da mídia (uma
   coluna) e nos "Dados" da versão, o padrão do `InfoList` (`gap-4`). Nunca a grade
   `grid-cols-[auto_1fr]`, que estoura a 375 px.
+- **Blocos do motor na revisão:** entre o cabeçalho e o painel da revisão, fora do wizard, um
+  `Card` por leitura do motor, só informativo, com `h2` de seção (`SECTION_TITLE_CLASS`):
+  "Custo da geração" (`ReviewCost`, #1125) e, logo abaixo, "Fontes" (`ReviewSources`, #1177),
+  as páginas que a pesquisa do artigo consultou, numa lista com divisórias: o título em
+  `font-semibold` e, embaixo, o endereço como link em nova aba (`rel="noopener noreferrer"`,
+  "(abre em nova aba)" em `sr-only`, `wrap-anywhere`); endereço que não é `http(s)` aparece
+  como texto, sem link. Sem dado no motor, a dica em `SECTION_HINT_CLASS` ("Não há fontes
+  registradas…"); com o motor fora do ar ou não configurado, o `Alert` `warning` avisa, e o resto
+  da revisão segue. A leitura nunca lança (`revisao/[id]/article-cost.ts` e
+  `content-research.ts`).
 - **Página do site** (#595): no cabeçalho, só "Editar configuração" (site.configure). As ações
   de operação (`src/components/sites/SiteOperations.tsx`, só com operations.run) ficam nas
   etapas da aba "Publicação" (#648), cada uma abaixo do estado da sua etapa (ver "Sequência de
