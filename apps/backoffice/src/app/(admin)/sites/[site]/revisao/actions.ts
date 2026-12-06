@@ -270,7 +270,7 @@ export async function approveBatchAction(
 
 /**
  * Devolve ao editor a versão que o revisor viu, com o comentário do que corrigir. Com
- * `autoCorrect`, pede também a correção automática (workspace#95, ADR 0023 da unidade).
+ * `autoCorrect`, pede também a correção ao motor (workspace#172, R4).
  */
 export async function returnAction(
   siteId: string,

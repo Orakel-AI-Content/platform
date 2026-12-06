@@ -11,6 +11,7 @@ import { ROLLBACK_TASK } from '../domain/builds/schedule.ts';
 import { CHECK_SITE_INFRA_TASK, CHECK_SITE_UP_TASK } from '../domain/builds/site-state.ts';
 import { PUBLISH_SCHEDULED_TASK } from '../domain/publications/schedule.ts';
 import { RECONCILE_PREVIEW_TASK } from '../domain/preview/preview.ts';
+import { REQUEST_CORRECTION_TASK } from '../domain/reviews/correction-requests.ts';
 import { LINK_CHECK_TASK } from '../domain/reviews/link-checks.ts';
 import { REVIEW_OPINION_TASK } from '../domain/reviews/opinions.ts';
 import { CHECK_RELEASE_IMAGE_TASK, RELEASE_RUN_TASK } from '../domain/releases/releases.ts';
@@ -69,6 +70,7 @@ import {
 } from './tasks/reconcile-preview.ts';
 import { createRestoreSiteMediaTask } from './tasks/restore-site-media.ts';
 import { createReleaseRunTask, type ReleaseRunTaskDeps } from './tasks/release-run.ts';
+import { createRequestCorrectionTask } from './tasks/request-correction.ts';
 import { createReviewOpinionTask } from './tasks/review-opinion.ts';
 import { createRollbackTask } from './tasks/rollback.ts';
 import {
@@ -101,6 +103,7 @@ export function workerTasks(deps: WorkerTaskDeps): TaskList {
     [PUBLISH_SCHEDULED_TASK]: createPublishScheduledTask(deps),
     [GENERATE_ARTICLE_TASK]: createGenerateArticleTask(deps),
     [CORRECT_ARTICLE_TASK]: createCorrectArticleTask(deps),
+    [REQUEST_CORRECTION_TASK]: createRequestCorrectionTask(deps),
     [AGGREGATE_AUDIENCE_TASK]: createAggregateAudienceTask(deps),
     [CHECK_SITE_INFRA_TASK]: createCheckSiteInfraTask(deps),
     [CHECK_SITE_UP_TASK]: createCheckSiteUpTask(deps),

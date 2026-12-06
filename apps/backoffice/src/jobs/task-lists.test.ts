@@ -20,6 +20,7 @@ import type { ObjectStore } from '../domain/media/store.ts';
 import { EMPTY_SITE_MEDIA_TASK } from '../domain/media/variants.ts';
 import { RECONCILE_PREVIEW_TASK } from '../domain/preview/preview.ts';
 import { CHECK_RELEASE_IMAGE_TASK, RELEASE_RUN_TASK } from '../domain/releases/releases.ts';
+import { REQUEST_CORRECTION_TASK } from '../domain/reviews/correction-requests.ts';
 import { LINK_CHECK_TASK } from '../domain/reviews/link-checks.ts';
 import { REVIEW_OPINION_TASK } from '../domain/reviews/opinions.ts';
 import type { WorkerRemover, ZoneChecker } from '../lib/cloudflare.ts';
@@ -186,6 +187,8 @@ describe('backoffice-worker', () => {
     expect(CORRECT_ARTICLE_TASK).toBe('correct-article');
     expect(tasks[GENERATE_ARTICLE_TASK]).toBeTypeOf('function');
     expect(tasks[CORRECT_ARTICLE_TASK]).toBeTypeOf('function');
+    expect(REQUEST_CORRECTION_TASK).toBe('request-correction');
+    expect(tasks[REQUEST_CORRECTION_TASK]).toBeTypeOf('function');
   });
 
   it('registra o esvaziamento da mídia do site no worker, o único com as credenciais S3', () => {

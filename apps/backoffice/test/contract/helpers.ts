@@ -73,6 +73,7 @@ const TABLES = [
   'content_link_checks',
   'brief_attachments',
   'briefs',
+  'correction_requests',
   'review_assessments',
   'review_opinions',
   'review_confirmations',

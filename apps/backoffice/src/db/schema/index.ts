@@ -3,6 +3,7 @@ export * from './assessments.ts';
 export * from './audience.ts';
 export * from './briefs.ts';
 export * from './content.ts';
+export * from './correction-requests.ts';
 export * from './extra-instructions.ts';
 export * from './generation-pace.ts';
 export * from './generation-rounds.ts';

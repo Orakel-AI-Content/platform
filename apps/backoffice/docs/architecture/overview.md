@@ -65,6 +65,17 @@ pautas que aguardam vão ao motor por `dispatchBrief`, até a quantidade diária
 em `generation_rounds`, uma linha por site e dia de São Paulo, reivindicada antes do disparo:
 a segunda rodada do mesmo dia pula o site. A falha de um site não para os outros.
 
+## Correção pelo motor na devolução (workspace#172)
+
+Devolver com "Pedir correção automática" grava, na transação da devolução, o pedido em
+`correction_requests` (um por devolução) e o job `request-correction`, numa tentativa só. O job
+(`requestCorrection`, `src/domain/reviews/correction-requests.ts`) pede ao motor a produção no
+pipeline `correction`, com a versão devolvida, o comentário, o perfil, a instrução extra e os
+tipos de bloco, e grava o id da produção. Motor fora do ar ou não configurado fica no pedido, e
+o artigo continua devolvido. A versão corrigida chega pela rota interna de versões, e a fila a
+reconhece como a N+1 do `generator` sobre o pedido. A rotina antiga `correct-article` (ADR 0023)
+não é mais enfileirada e sai na workspace#188.
+
 ## Regras
 
 - Regra de negócio só em `src/domain`; rotas, telas e jobs delegam.

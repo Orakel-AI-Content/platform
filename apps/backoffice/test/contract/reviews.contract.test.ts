@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Db } from '../../src/db/client.ts';
 import {
   contentVersions,
+  correctionRequests,
   generationRuns,
   publications,
   reviewConfirmations,
@@ -23,7 +24,11 @@ import {
   updateContent,
 } from '../../src/domain/content/contents.ts';
 import { correctForReview } from '../../src/domain/content/generated.ts';
-import { CORRECT_ARTICLE_TASK, finishRun } from '../../src/domain/generation/runs.ts';
+import {
+  CORRECT_ARTICLE_TASK,
+  enqueueCorrection,
+  finishRun,
+} from '../../src/domain/generation/runs.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
 import { PUBLISH_SCHEDULED_TASK } from '../../src/domain/publications/schedule.ts';
 import {
@@ -50,6 +55,7 @@ import {
   recordLinkCheck,
 } from '../../src/domain/reviews/link-checks.ts';
 import { recordAssessment } from '../../src/domain/reviews/assessments.ts';
+import { REQUEST_CORRECTION_TASK } from '../../src/domain/reviews/correction-requests.ts';
 import type { Opinion, OpinionPoint } from '../../src/domain/reviews/opinion.ts';
 import {
   enqueueOpinion,
@@ -70,7 +76,8 @@ import { resetDatabase, setupDatabase } from './helpers.ts';
 // Aprovar e publicar ou agendar numa decisão só, com transbordo para a próxima vaga (#759).
 // Fila de revisão com pendências, links e devolvido de cada item (#772) e o parecer (#774).
 // O que mudou desde a última revisão (#768): a base é a versão da revisão mais recente.
-// Correção automática na fila e no que mudou (#804): derivada da execução `correcao` `ok`.
+// Correção automática na fila e no que mudou (#804): derivada da execução `correcao` `ok` da
+// rotina antiga e, pelo motor (workspace#172), da N+1 do `generator` sobre um pedido de correção.
 
 // Recursos da release: `resourcesFor` devolve os RESOURCES até o registro por release
 // (workspace#26); aqui o teste troca o retorno para simular uma release sem o bloco faq.
@@ -673,33 +680,59 @@ const giveBack = (
   options: { autoCorrect?: boolean } = {},
 ) => db.transaction((tx) => returnVersion(tx, actor, SITE, contentId, version, comment, options));
 
-type CorrectionJob = { payload: { runId: number }; max_attempts: number; key: string | null };
+type CorrectionJob = { payload: unknown; max_attempts: number; key: string | null };
 
-/** Jobs `correct-article` (a view `jobs` não expõe o payload; a tabela privada sim). */
-async function correctionJobs(): Promise<CorrectionJob[]> {
+/**
+ * Jobs da correção, `request-correction` por padrão ou `correct-article` (a view `jobs` não expõe
+ * o payload; a tabela privada sim).
+ */
+async function correctionJobs(task = REQUEST_CORRECTION_TASK): Promise<CorrectionJob[]> {
   const result = await db.execute(sql`
     select j.payload, j.max_attempts, j.key
     from graphile_worker._private_jobs j
     join graphile_worker._private_tasks t on t.id = j.task_id
-    where t.identifier = ${CORRECT_ARTICLE_TASK}`);
+    where t.identifier = ${task}`);
   return result.rows as CorrectionJob[];
 }
 
 /**
- * Devolve a versão pedindo a correção automática e termina a execução como o job
- * `correct-article`: no `ok`, grava a versão corrigida pela guarda da rota interna
- * (`correctForReview`), que já a envia à fila; na `falha`, nada é gravado.
+ * Devolve a versão pedindo a correção automática e a termina. Pelo motor (padrão): no `ok`, o
+ * motor entrega a versão corrigida pela guarda da rota interna (`correctForReview`), que já a
+ * envia à fila; na `falha`, nada chega. Pela rotina antiga (`rotina`, até a workspace#188): a
+ * execução `correcao` pedida direto, terminada como o job `correct-article`.
  */
 async function autoCorrect(
   contentId: number,
   version: number,
   status: 'ok' | 'falha',
   comment = 'Falta a fonte da tabela de plantio.',
+  via: 'motor' | 'rotina' = 'motor',
 ): Promise<number | undefined> {
-  const returned = await giveBack(contentId, version, comment, role('revisor'), {
-    autoCorrect: true,
-  });
+  if (via === 'motor') {
+    const returned = await giveBack(contentId, version, comment, role('revisor'), {
+      autoCorrect: true,
+    });
+    if (!returned.ok) throw new Error(JSON.stringify(returned.issues));
+    if (status === 'falha') return undefined;
+    const base = (await versions(contentId)).at(-1)!.data;
+    const corrected = await correctForReview(db, GENERATOR_ACTOR, SITE, contentId, version, {
+      ...base,
+      title: 'Título corrigido',
+    });
+    if (!corrected.ok) throw new Error(JSON.stringify(corrected.issues));
+    return corrected.value.version;
+  }
+  const returned = await giveBack(contentId, version, comment);
   if (!returned.ok) throw new Error(JSON.stringify(returned.issues));
+  await db.transaction((tx) =>
+    enqueueCorrection(tx, {
+      siteId: SITE,
+      contentId,
+      baseVersion: version,
+      reviewId: returned.value.reviewId,
+      createdBy: 'revisor@orakel.local',
+    }),
+  );
   const [run] = await db
     .select({ id: generationRuns.id })
     .from(generationRuns)
@@ -809,7 +842,7 @@ describe('devolver ao editor (#598)', () => {
     });
   });
 
-  it('com a correção pedida, grava a execução correcao pendente e o job na mesma transação (#798)', async () => {
+  it('com a correção pedida, grava o pedido ao motor e o job na mesma transação (workspace#172)', async () => {
     const version = await draft(1);
 
     const result = await giveBack(1, version, 'Corrija a fonte.', role('revisor'), {
@@ -817,31 +850,34 @@ describe('devolver ao editor (#598)', () => {
     });
 
     if (!result.ok) throw new Error(JSON.stringify(result.issues));
-    const { reviewId, runId } = result.value;
-    expect(runId).toBeTypeOf('number');
+    const { reviewId, requestId } = result.value;
+    expect(requestId).toBeTypeOf('number');
     expect(await db.select().from(reviews)).toMatchObject([
       { id: reviewId, version, decision: 'devolvido', comment: 'Corrija a fonte.' },
     ]);
     expect((await versions(1)).at(-1)?.status).toBe('rascunho');
-    expect(await db.select().from(generationRuns)).toMatchObject([
+    expect(await db.select().from(correctionRequests)).toMatchObject([
       {
-        id: runId,
-        kind: 'correcao',
+        id: requestId,
         siteId: SITE,
         contentId: 1,
         baseVersion: version,
         reviewId,
-        status: 'pendente',
-        topic: null,
-        authorId: null,
-        editorialContextVersion: null,
+        productionId: null,
+        failure: null,
         createdBy: 'revisor@orakel.local',
-        finishedAt: null,
       },
     ]);
     expect(await correctionJobs()).toEqual([
-      { payload: { runId }, max_attempts: 1, key: `${CORRECT_ARTICLE_TASK}:${String(reviewId)}` },
+      {
+        payload: { requestId },
+        max_attempts: 1,
+        key: `${REQUEST_CORRECTION_TASK}:${String(reviewId)}`,
+      },
     ]);
+    // A rotina antiga deixa de ser pedida pela devolução (workspace#188 a remove).
+    expect(await db.select().from(generationRuns)).toEqual([]);
+    expect(await correctionJobs(CORRECT_ARTICLE_TASK)).toEqual([]);
   });
 
   it('sem a opção, a devolução não grava execução nem job (#798)', async () => {
@@ -852,6 +888,7 @@ describe('devolver ao editor (#598)', () => {
     if (!result.ok) throw new Error(JSON.stringify(result.issues));
     expect(Object.keys(result.value)).toEqual(['reviewId']);
     expect(await db.select().from(generationRuns)).toEqual([]);
+    expect(await db.select().from(correctionRequests)).toEqual([]);
     expect(await correctionJobs()).toEqual([]);
   });
 
@@ -868,7 +905,7 @@ describe('devolver ao editor (#598)', () => {
     });
 
     expect(await db.select().from(reviews)).toEqual([]);
-    expect(await db.select().from(generationRuns)).toEqual([]);
+    expect(await db.select().from(correctionRequests)).toEqual([]);
     expect(await correctionJobs()).toEqual([]);
     expect((await versions(1)).at(-1)?.status).toBe('em_revisao');
   });
@@ -992,6 +1029,19 @@ describe('o que mudou desde a última revisão (#768)', () => {
         base,
         fields: [{ field: 'title', before: base.title, after: 'Título corrigido' }],
         blocks: [],
+        correction: { reviewer: 'revisor@orakel.local', comment: 'Corrija o título.' },
+      },
+    });
+  });
+
+  it('da correção pela rotina antiga, também traz o comentário (#804)', async () => {
+    const returned = await draft(1);
+    await autoCorrect(1, returned, 'ok', 'Corrija o título.', 'rotina');
+
+    expect(await changesOf()).toMatchObject({
+      ok: true,
+      value: {
+        baseVersion: returned,
         correction: { reviewer: 'revisor@orakel.local', comment: 'Corrija o título.' },
       },
     });
@@ -1247,6 +1297,18 @@ describe('fila de revisão com pendências e devolvidos (#772)', () => {
       ]),
     );
     expect(queue).toHaveLength(3);
+  });
+
+  it('a versão criada pela rotina antiga também aparece como correção automática (#804)', async () => {
+    const legacy = await draft(1);
+    await autoCorrect(1, legacy, 'ok', undefined, 'rotina');
+
+    const queue = await queueOf();
+
+    expect(queue.find((item) => item.id === 1)).toMatchObject({
+      returned: true,
+      autoCorrected: true,
+    });
   });
 
   it('só a versão criada pela correção automática ok aparece como correção automática (#804)', async () => {

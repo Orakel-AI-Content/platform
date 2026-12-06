@@ -1,6 +1,7 @@
 # 0023 – Correção automática pedida na devolução
 
-- Status: aceito
+- Status: aceito (desde a workspace#172 a devolução pede a correção ao motor; a rotina sai na
+  workspace#188)
 - Data: 2026-11-13
 
 ## Contexto

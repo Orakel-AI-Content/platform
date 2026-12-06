@@ -376,8 +376,8 @@ describe('devolver ao editor na tela de revisão (#598)', () => {
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/revisao/1');
   });
 
-  it('com a correção automática, a pede na devolução e diz isso na mensagem (workspace#95)', async () => {
-    mocks.returnVersion.mockResolvedValue({ ok: true, value: { reviewId: 9, runId: 3 } });
+  it('com a correção automática, a pede ao motor na devolução e diz isso na mensagem (workspace#172)', async () => {
+    mocks.returnVersion.mockResolvedValue({ ok: true, value: { reviewId: 9, requestId: 3 } });
 
     expect(await returnAction('exemplo-a', 1, 2, 'Corrija a fonte.', true)).toEqual({
       ok: true,
