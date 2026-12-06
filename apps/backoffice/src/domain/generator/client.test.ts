@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ProduceArticleRequest, RunRecipeRequest } from '@orakel/generator-contract';
+import type {
+  ProduceArticleRequest,
+  RegenerateImageRequest,
+  RunRecipeRequest,
+} from '@orakel/generator-contract';
 
 import {
+  GENERATOR_IMAGE_TIMEOUT_MS,
   GENERATOR_RUN_TIMEOUT_MS,
   GENERATOR_TIMEOUT_MS,
   PRODUCTIONS_PATH,
+  REGENERATE_IMAGE_PATH,
   RUN_RECIPE_PATH,
   TEST_CALL_PATH,
   getArticleCost,
@@ -16,6 +22,7 @@ import {
   getSiteCost,
   getSiteGenerations,
   produceArticle,
+  regenerateImage,
   runRecipe,
   testCall,
   type GeneratorClientOptions,
@@ -646,6 +653,116 @@ describe('produceArticle', () => {
     const doFetch = vi.fn<typeof fetch>();
     const options = { baseUrl: 'http://generator:8080', token: TOKEN, fetch: doFetch };
     await expect(produceArticle(options, { ...request, brief: '   ' })).rejects.toThrow();
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('regenerateImage', () => {
+  const request: RegenerateImageRequest = {
+    source: { siteId: 'jardim', contentId: 7 },
+    profile: { theme_audience: 'Jardinagem.', visual_style: 'Fotos claras.' },
+    title: 'Como podar roseiras',
+    currentAlt: 'Roseira recém-podada',
+    comment: 'Mostre a tesoura em primeiro plano.',
+  };
+  const done = {
+    uploadKey: 'uploads/jardim/3f0e8a52-6f0b-4c53-9a44-2f8f4b0a1c11.png',
+    alt: 'Tesoura de poda cortando um galho',
+  };
+
+  function imageClient(response: Response | Error, timeoutMs?: number) {
+    const doFetch = vi.fn<typeof fetch>(() =>
+      response instanceof Error ? Promise.reject(response) : Promise.resolve(response),
+    );
+    const options = { baseUrl: 'http://generator:8080', token: TOKEN, fetch: doFetch, timeoutMs };
+    return {
+      doFetch,
+      call: (body: RegenerateImageRequest = request) => regenerateImage(options, body),
+    };
+  }
+
+  it('envia o pedido com a credencial e devolve a chave e o texto alternativo validados', async () => {
+    const { doFetch, call } = imageClient(json(200, done));
+    expect(await call()).toEqual({ ok: true, value: done });
+
+    const [url, init] = doFetch.mock.calls[0] ?? [];
+    expect(url).toEqual(new URL(`http://generator:8080${REGENERATE_IMAGE_PATH}`));
+    expect(REGENERATE_IMAGE_PATH).toBe('/v1/regenerate-image');
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(init?.body as string)).toEqual(request);
+    expect(init?.body).not.toContain(TOKEN);
+  });
+
+  it('o prazo é próprio e maior que o de executar receita', async () => {
+    expect(GENERATOR_IMAGE_TIMEOUT_MS).toBe(130_000);
+    expect(GENERATOR_IMAGE_TIMEOUT_MS).toBeGreaterThan(GENERATOR_RUN_TIMEOUT_MS);
+
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    await imageClient(json(200, done)).call();
+    expect(spy.mock.calls).toEqual([[GENERATOR_IMAGE_TIMEOUT_MS]]);
+    spy.mockRestore();
+  });
+
+  it.each([
+    ['sem a chave', json(200, { alt: done.alt })],
+    ['chave vazia', json(200, { ...done, uploadKey: '' })],
+    ['texto alternativo vazio', json(200, { ...done, alt: '  ' })],
+    ['200 que não é JSON', new Response('<html>', { status: 200 })],
+    ['erro fora do contrato', json(500, { message: 'oops' })],
+  ])('%s vira falha de contrato, sem repassar o corpo', async (_, response) => {
+    const result = await imageClient(response).call();
+    expect(result).toMatchObject({ ok: false, error: { kind: 'contract' } });
+  });
+
+  it('seção ausente vira falha própria, com a lista', async () => {
+    const body = {
+      error: {
+        code: 'missing_profile_sections',
+        message: 'texto qualquer',
+        missingSections: ['visual_style'],
+      },
+    };
+    expect(await imageClient(json(422, body)).call()).toEqual({
+      ok: false,
+      error: {
+        kind: 'missing_sections',
+        message: 'o perfil não tem as seções exigidas pela receita (HTTP 422): visual_style',
+        missingSections: ['visual_style'],
+      },
+    });
+  });
+
+  it.each(['provider_unavailable', 'bad_request', 'internal'])(
+    'erro comum %s vira falha do motor, com o código',
+    async (code) => {
+      const result = await imageClient(json(503, { error: { code, message: 'falhou' } })).call();
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          kind: 'generator',
+          message: `o motor respondeu com erro ${code} (HTTP 503): falhou`,
+        },
+      });
+    },
+  );
+
+  it('credencial recusada vira unauthorized sem mostrar o valor', async () => {
+    const result = await imageClient(new Response(null, { status: 401 })).call();
+    expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+    expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
+  it('prazo esgotado vira motor inalcançável, citando o prazo da imagem', async () => {
+    const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const result = await imageClient(timeout).call();
+    expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+    expect(result.ok ? '' : result.error.message).toContain('sem resposta em 130 s');
+  });
+
+  it('pedido inválido é erro de programação, não chega ao motor', async () => {
+    const { doFetch, call } = imageClient(json(200, done));
+    await expect(call({ ...request, comment: '   ' })).rejects.toThrow();
     expect(doFetch).not.toHaveBeenCalled();
   });
 });
