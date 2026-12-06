@@ -1,6 +1,7 @@
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import { BlockSchema, type Taxonomy } from '@orakel/content-model/v1';
 import {
+  type ImagePlanRecipeOutput,
   ProduceArticleRequestSchema,
   SEO_RECIPE_ID,
   SEO_TITLE_MAX_LENGTH,
@@ -19,9 +20,11 @@ import {
 } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import { CATEGORIES_HEADING, TAGS_HEADING } from '../recipes/article-seo.ts';
+import { articleImagePlanRecipe, BODY_IMAGES_HEADING } from '../recipes/article-image-plan.ts';
 import {
   ARTICLE_PIPELINE_ID,
   articlePipeline,
+  imagePlanStage,
   researchStage,
   seoStage,
   writeStage,
@@ -77,8 +80,13 @@ function webRead(read: WebRead<ResearchRecipeOutput>) {
 }
 
 describe('pipeline do artigo', () => {
-  it('tem as etapas research, write e seo, por enquanto, e está no registro', () => {
-    expect(articlePipeline.stages.map((stage) => stage.id)).toEqual(['research', 'write', 'seo']);
+  it('tem as etapas research, write, seo e image-plan, por enquanto, e está no registro', () => {
+    expect(articlePipeline.stages.map((stage) => stage.id)).toEqual([
+      'research',
+      'write',
+      'seo',
+      'image-plan',
+    ]);
     expect(getPipeline(ARTICLE_PIPELINE_ID)).toEqual({ ok: true, pipeline: articlePipeline });
   });
 
@@ -424,6 +432,114 @@ describe('etapa seo', () => {
     await expect(seoStage.run(seoContext(callRecipe, { readPublished }))).rejects.toThrow(
       StageError,
     );
+    expect(callRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe('etapa image-plan', () => {
+  const written = {
+    title: 'Poda de roseiras',
+    description: 'Como e quando podar.',
+    blocks: [
+      {
+        n: 1,
+        type: 'text',
+        content: [{ type: 'paragraph', children: [{ type: 'text', text: 'TEXTO-DO-ARTIGO' }] }],
+      },
+      { n: 2, type: 'quote', content: [{ type: 'text', text: 'Pode sem medo.' }] },
+    ],
+  };
+  const previous = { research: { outline, sources: pages }, write: written };
+  const profile = {
+    theme_audience: 'Quem cuida de jardim',
+    editorial_style: 'Didático',
+    visual_style: 'ESTILO-VISUAL: fotos claras, luz natural.',
+  };
+  const imageRequest = { ...request, profile, blockTypes: ['text', 'quote', 'image'] };
+  const cover = { prompt: 'Roseira podada no jardim.', alt: 'Roseira recém-podada' };
+  const image = { prompt: 'Tesoura cortando um galho.', alt: 'Corte em bisel', afterBlock: 1 };
+  const plan: ImagePlanRecipeOutput = { cover, bodyImages: [image] };
+
+  /** Chamada sem web simulada: guarda a receita e o pedido e devolve a saída, se o schema aceitar. */
+  function recipeCall(output: unknown) {
+    const calls: { recipe: Recipe<unknown>; prompt: RecipePrompt }[] = [];
+    const fn = vi.fn(<Output>(recipe: Recipe<Output>, prompt: RecipePrompt) => {
+      calls.push({ recipe, prompt });
+      return Promise.resolve(recipe.outputSchema.parse(output));
+    }) as unknown as StageContext['callRecipe'];
+    return { fn, calls };
+  }
+
+  function planContext(
+    callRecipe: StageContext['callRecipe'],
+    overrides: Partial<StageContext> = {},
+  ) {
+    const unexpected = vi.fn(() => Promise.reject(new Error('leitura externa inesperada')));
+    return context(unexpected, { request: imageRequest, previous, callRecipe, ...overrides });
+  }
+
+  it('grava a capa e as imagens do corpo, com texto alternativo e posição', async () => {
+    const call = recipeCall(plan);
+    expect(await imagePlanStage.run(planContext(call.fn))).toEqual({
+      cover,
+      bodyImages: [image],
+    });
+    expect(call.calls[0]?.recipe.id).toBe(articleImagePlanRecipe.id);
+  });
+
+  it('com mais imagens no corpo que o máximo, a saída é inválida e a etapa não conclui', async () => {
+    const three = [image, { ...image, afterBlock: 2 }, { ...image, afterBlock: 1 }];
+    const call = recipeCall({ cover, bodyImages: three });
+    await expect(imagePlanStage.run(planContext(call.fn, { bodyImagesMax: 2 }))).rejects.toThrow();
+    expect(call.calls[0]?.prompt.prompt).toContain(`## ${BODY_IMAGES_HEADING}\nNo máximo 2.`);
+  });
+
+  it('com o bloco de imagem fora dos tipos do site, o plano não tem imagem no corpo', async () => {
+    const noImage = { ...imageRequest, blockTypes: ['text', 'quote'] };
+    const refused = recipeCall(plan);
+    await expect(
+      imagePlanStage.run(planContext(refused.fn, { request: noImage })),
+    ).rejects.toThrow();
+
+    const call = recipeCall({ cover, bodyImages: [] });
+    expect(await imagePlanStage.run(planContext(call.fn, { request: noImage }))).toEqual({
+      cover,
+      bodyImages: [],
+    });
+    expect(call.calls[0]?.prompt.prompt).toContain(`## ${BODY_IMAGES_HEADING}\nNenhuma`);
+  });
+
+  it('com posição que não existe no artigo ou repetida, a etapa falha', async () => {
+    for (const bodyImages of [[{ ...image, afterBlock: 9 }], [image, image]]) {
+      const run = imagePlanStage.run(planContext(recipeCall({ cover, bodyImages }).fn));
+      await expect(run).rejects.toThrow(StageError);
+    }
+  });
+
+  it('leva o artigo numerado no pedido e o estilo visual do perfil pela montagem comum', async () => {
+    const call = recipeCall(plan);
+    await imagePlanStage.run(planContext(call.fn));
+    const { system, prompt } = call.calls[0]?.prompt ?? { system: '', prompt: '' };
+    expect(prompt).toContain('[Bloco 1]\nTEXTO-DO-ARTIGO');
+    expect(prompt).toContain('[Bloco 2]\n> Pode sem medo.');
+    expect(`${system}\n${prompt}`).toContain('ESTILO-VISUAL');
+  });
+
+  it('sem a seção de estilo visual do perfil, falha com o motivo e sem chamada paga', async () => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    const ctx = planContext(callRecipe, {
+      request: { ...imageRequest, profile: { theme_audience: 'Quem cuida de jardim' } },
+    });
+    await expect(imagePlanStage.run(ctx)).rejects.toThrow(
+      new StageError('Perfil sem as seções exigidas: visual_style'),
+    );
+    expect(callRecipe).not.toHaveBeenCalled();
+  });
+
+  it('sem o resultado da escrita, falha sem chamada paga', async () => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    const run = imagePlanStage.run(planContext(callRecipe, { previous: {} }));
+    await expect(run).rejects.toThrow(new StageError('Resultado da escrita ausente ou inválido'));
     expect(callRecipe).not.toHaveBeenCalled();
   });
 });

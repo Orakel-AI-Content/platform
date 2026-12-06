@@ -1,6 +1,6 @@
 // Pipeline do artigo (workspace#171): a produção real de um artigo, etapa por etapa. Nasce com a
-// pesquisa (platform#1172), a escrita (platform#1173) e o SEO (platform#1174); a entrega chega na
-// Task seguinte, e só então ele vira o padrão do Backoffice (GENERATOR_ARTICLE_PIPELINE).
+// pesquisa (platform#1172), a escrita (platform#1173), o SEO (platform#1174) e o plano de imagens
+// (platform#1200); a entrega chega na Task seguinte, e só então ele vira o padrão do Backoffice (GENERATOR_ARTICLE_PIPELINE).
 // Enquanto isso, fica registrado e não é pedido por ninguém.
 //
 // `research`: a receita de pesquisa, pela leitura externa (`callRecipeWithWeb`), com a pauta no
@@ -21,8 +21,25 @@
 // e título e descrição acima dos limites são saída inválida: a etapa não conclui e tenta de novo.
 // Grava o título e a descrição de SEO, os ids escolhidos e, à parte, as sugestões de categoria ou
 // tag nova que não repetem uma do site; quem revisa decide se viram taxonomia.
-import { ResearchRecipeOutputSchema } from '@orakel/generator-contract';
+//
+// `image-plan` (platform#1200): a receita do plano de imagens, pela chamada sem web, com o artigo
+// escrito, cada bloco com o seu número, no bloco do pedido, e o estilo visual do perfil (sem ele,
+// a etapa falha antes da chamada paga). O schema é estreitado ao máximo de imagens do corpo do
+// motor (ARTICLE_BODY_IMAGES_MAX), ou a zero quando o pedido não traz o bloco `image` entre os
+// tipos do site: imagem a mais é saída inválida. Posição que não é o número de um bloco escrito,
+// ou repetida, faz a etapa falhar e tentar de novo. Grava a capa e as imagens do corpo (descrição,
+// texto alternativo e posição); não gera imagem nenhuma.
+import {
+  ImagePlanRecipeOutputSchema,
+  ResearchRecipeOutputSchema,
+} from '@orakel/generator-contract';
 import { z } from 'zod';
+import {
+  articleImagePlanRecipe,
+  imagePlanRequest,
+  imagePlanSchema,
+  invalidPositions,
+} from '../recipes/article-image-plan.ts';
 import { articleResearchRecipe } from '../recipes/article-research.ts';
 import {
   articleSeoRecipe,
@@ -47,6 +64,7 @@ export const ARTICLE_PIPELINE_ID = 'article';
 export const RESEARCH_STAGE_ID = 'research';
 export const WRITE_STAGE_ID = 'write';
 export const SEO_STAGE_ID = 'seo';
+export const IMAGE_PLAN_STAGE_ID = 'image-plan';
 
 /** O resultado gravado pela etapa `research`, como a `write` o lê. */
 export const ResearchResultSchema = z.object({
@@ -119,17 +137,19 @@ export const writeStage: Stage = {
   },
 };
 
-/** O resultado gravado pela etapa `write`, como a `seo` o lê. */
+const blockNumber = { n: z.number().int().positive() };
+
+/** O resultado gravado pela etapa `write`, como a `seo` e a `image-plan` o leem: com o número. */
 export const WriteResultSchema = z.object({
   title: z.string().min(1),
   description: z.string().min(1),
   blocks: z
     .array(
       z.discriminatedUnion('type', [
-        WRITTEN_BLOCKS.text,
-        WRITTEN_BLOCKS.toc,
-        WRITTEN_BLOCKS.quote,
-        WRITTEN_BLOCKS.faq,
+        WRITTEN_BLOCKS.text.extend(blockNumber),
+        WRITTEN_BLOCKS.toc.extend(blockNumber),
+        WRITTEN_BLOCKS.quote.extend(blockNumber),
+        WRITTEN_BLOCKS.faq.extend(blockNumber),
       ]),
     )
     .min(1),
@@ -177,7 +197,41 @@ export const seoStage: Stage = {
   },
 };
 
+/** O resultado gravado pela etapa `image-plan`, como a geração das imagens (platform#1201) o lê. */
+export const ImagePlanResultSchema = ImagePlanRecipeOutputSchema;
+
+export const imagePlanStage: Stage = {
+  id: IMAGE_PLAN_STAGE_ID,
+  run: async ({ request, previous, callRecipe, bodyImagesMax }) => {
+    const missing = missingSections(articleImagePlanRecipe, request.profile);
+    if (missing.length > 0) {
+      throw new StageError(`Perfil sem as seções exigidas: ${missing.join(', ')}`);
+    }
+    const written = WriteResultSchema.safeParse(previous[WRITE_STAGE_ID]);
+    if (!written.success) throw new StageError('Resultado da escrita ausente ou inválido');
+    // Site que não exibe o bloco de imagem: o plano só tem a capa.
+    const max = request.blockTypes?.includes('image') === true ? bodyImagesMax : 0;
+
+    const recipe = { ...articleImagePlanRecipe, outputSchema: imagePlanSchema(max) };
+    const prompt = buildRecipePrompt(
+      recipe,
+      request.profile,
+      request.extraInstructions,
+      undefined,
+      imagePlanRequest({ article: written.data, bodyImagesMax: max }),
+    );
+    const { cover, bodyImages } = await callRecipe(recipe, prompt);
+    const invalid = invalidPositions(bodyImages, written.data.blocks);
+    if (invalid.length > 0) {
+      throw new StageError(
+        `Imagem do corpo em posição fora do artigo ou repetida: ${invalid.join(', ')}`,
+      );
+    }
+    return { cover, bodyImages };
+  },
+};
+
 export const articlePipeline: Pipeline = {
   id: ARTICLE_PIPELINE_ID,
-  stages: [researchStage, writeStage, seoStage],
+  stages: [researchStage, writeStage, seoStage, imagePlanStage],
 };
