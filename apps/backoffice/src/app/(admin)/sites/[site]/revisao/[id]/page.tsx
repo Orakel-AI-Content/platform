@@ -9,6 +9,7 @@ import { ReviewChecks } from '@/components/review/ReviewChecks';
 import { ReviewCost } from '@/components/review/ReviewCost';
 import { ReviewOpinion } from '@/components/review/ReviewOpinion';
 import { ReviewPanel } from '@/components/review/ReviewPanel';
+import { ReviewSources } from '@/components/review/ReviewSources';
 import {
   ReviewSuggestions,
   type ReviewSuggestionsState,
@@ -48,7 +49,7 @@ import {
 } from '../actions.ts';
 
 import { readArticleCost } from './article-cost.ts';
-import { pendingSuggestions, readContentResearch } from './content-research.ts';
+import { pendingSuggestions, readContentResearch, sourcesState } from './content-research.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -85,8 +86,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * passo quando remonta numa versão nova. No passo Ajustes (#767), com `content.amend` e a versão
  * em revisão, o editor no modo `amend` (#751, ADR 0022 da unidade): salvar grava a N+1 em revisão
  * e volta para cá em `?passo=ajustes`, com a prévia nova. Entre o cabeçalho e o painel, fora do
- * wizard, o custo do artigo por etapa (#1125), lido do motor: com ele fora do ar, só o bloco avisa.
- * Logo abaixo, as categorias e tags sugeridas pela produção (#1178), também do motor, sem as já
+ * wizard, o custo do artigo por etapa (#1125) e as fontes consultadas pela pesquisa (#1177), lidos
+ * do motor: com ele fora do ar, só os blocos avisam. Logo abaixo, as categorias e tags sugeridas pela produção (#1178), também do motor, sem as já
  * aplicadas à versão; aceitar exige o mesmo que a correção (`content.amend` e versão em revisão).
  */
 export default async function ReviewPage({ params, searchParams }: Params & SearchParams) {
@@ -108,8 +109,8 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
   }
   const latest = versions.value.at(-1)!;
   const target = { siteId, contentId, version: latest.version };
-  // O custo (#1125) e as sugestões (#1178) vêm do motor, junto das demais leituras; a falha
-  // deles fica no bloco.
+  // O custo (#1125), as fontes (#1177) e as sugestões (#1178) vêm do motor, junto das demais
+  // leituras; a falha dele fica nos blocos. Fontes e sugestões saem da mesma resposta.
   const [checks, links, opinion, assessment, confirmations, changes, cost, research] =
     await Promise.all([
       reviewChecks(db, actor, siteId, contentId),
@@ -189,6 +190,7 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
         ]}
       />
       <ReviewCost cost={cost} timeZone={timeZone} />
+      <ReviewSources sources={sourcesState(research)} />
       {suggestions !== undefined && (
         <ReviewSuggestions
           suggestions={suggestions}

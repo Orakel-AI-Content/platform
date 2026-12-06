@@ -846,9 +846,13 @@ domínio e não mudam com os rótulos.
     encontrado; os vereditos dos três pontos com as mesmas cores do parecer antigo.
 - **Blocos do motor na revisão:** entre o cabeçalho e o painel, fora do wizard, um `Card` por
   leitura do motor, com `h2` de seção e lista com divisórias: "Custo da geração" (`ReviewCost`,
-  #1125) e "Categorias e tags sugeridas" (`ReviewSuggestions`, #1178). Motor fora do ar ou não
-  configurado: `Alert` `type="warning"` no bloco, e o resto da revisão segue; sem dado, uma
-  linha de texto. Cada sugestão mostra nome e tipo (`TAXONOMY_KIND_LABEL`) e, com
+  #1125), "Fontes" (`ReviewSources`, #1177) e "Categorias e tags sugeridas"
+  (`ReviewSuggestions`, #1178); fontes e sugestões saem de uma leitura só
+  (`revisao/[id]/content-research.ts`). Motor fora do ar ou não configurado: `Alert`
+  `type="warning"` no bloco, e o resto da revisão segue; sem dado, uma linha de texto. Cada
+  fonte mostra o título em `font-semibold` e, embaixo, o endereço como link em nova aba
+  (`rel="noopener noreferrer"`, "(abre em nova aba)" em `sr-only`, `wrap-anywhere`); endereço
+  que não é `http(s)` aparece como texto, sem link. Cada sugestão mostra nome e tipo (`TAXONOMY_KIND_LABEL`) e, com
   `content.amend` e a versão em revisão, um `Button` `sm` "Aceitar" com o nome completo no
   `aria-label` ("Aceitar tag “Café”") e `loading` enquanto roda; o sucesso vai ao toast, a
   recusa ao `ActionAlert` do bloco, e a página remonta na N+1 sem a sugestão aceita.

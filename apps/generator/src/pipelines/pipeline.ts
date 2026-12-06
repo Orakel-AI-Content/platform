@@ -9,7 +9,7 @@
 // site do pedido; a entrega do artigo, pelo `deliver`, presa ao site e à chave de entrega da
 // produção.
 import type { ReadSnapshot } from '@orakel/content-client/v1';
-import type { ProduceArticleRequest } from '@orakel/generator-contract';
+import type { ArticleAssessment, ProduceArticleRequest } from '@orakel/generator-contract';
 import type { DeliveredContent } from '../backoffice/contents.ts';
 import type { GeneratedImage, ImageOptions } from '../llm/image.ts';
 import type { ConsultedPage } from '../llm/search.ts';
@@ -78,9 +78,13 @@ export type StageContext = {
    * o id do conteúdo no site. A etapa não escolhe o site nem a chave de entrega (a da produção,
    * a mesma em toda tentativa) e não vê a credencial; recusa ou Backoffice fora do ar viram
    * StageError. A etapa que entrega devolve `{ contentId }`: na última etapa, ele vira o
-   * `contentId` da produção concluída.
+   * `contentId` da produção concluída. A avaliação (platform#1184) é opcional: quando vem, vai
+   * no mesmo pedido, ao lado do conteúdo, e o Backoffice a guarda na versão criada.
    */
-  readonly deliver: (content: DeliveredContent) => Promise<{ id: number }>;
+  readonly deliver: (
+    content: DeliveredContent,
+    assessment?: ArticleAssessment,
+  ) => Promise<{ id: number }>;
 };
 
 export type Stage = {

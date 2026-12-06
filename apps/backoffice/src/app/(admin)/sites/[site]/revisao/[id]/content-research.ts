@@ -1,6 +1,7 @@
 import type { ContentResearch, TaxonomySuggestion } from '@orakel/generator-contract';
 import { cache } from 'react';
 
+import type { ReviewSourcesState } from '@/components/review/ReviewSources';
 import { getContentResearch } from '@/domain/generator/client.ts';
 import { sameTaxonomyName } from '@/domain/content/taxonomies.ts';
 import { getEnv } from '@/env.ts';
@@ -40,4 +41,11 @@ export function pendingSuggestions(
     if (!applied.some(same) && !pending.some(same)) pending.push(suggestion);
   }
   return pending;
+}
+
+/** As fontes (#1177) da leitura: sem nenhuma, `none`; o motor fora do ar segue `unavailable`. */
+export function sourcesState(state: ContentResearchState): ReviewSourcesState {
+  if (state.state === 'unavailable') return state;
+  const { sources } = state.research;
+  return sources.length === 0 ? { state: 'none' } : { state: 'sources', sources };
 }

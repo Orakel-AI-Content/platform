@@ -1,9 +1,11 @@
+import type { ContentResearch } from '@orakel/generator-contract';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { pendingSuggestions, readContentResearch } from './content-research.ts';
+import { pendingSuggestions, readContentResearch, sourcesState } from './content-research.ts';
 
 // Leitura das fontes e sugestões (#1177, #1178): motor não configurado ou com falha é
-// `unavailable`; a resposta vem como o motor a devolve. As sugestões já aplicadas saem.
+// `unavailable`; a resposta vem como o motor a devolve. As sugestões já aplicadas saem, e as
+// fontes viram o estado do bloco: sem nenhuma, `none`.
 
 type GeneratorEnv = { GENERATOR_SERVICE_URL?: string; GENERATOR_SERVICE_TOKEN?: string };
 
@@ -19,7 +21,7 @@ vi.mock('@/domain/content/taxonomies.ts', () => ({
 }));
 
 const options = { baseUrl: 'http://generator:3100', token: 'token-do-backoffice' };
-const research = {
+const research: ContentResearch = {
   siteId: 'exemplo-a',
   contentId: 7,
   sources: [],
@@ -77,5 +79,26 @@ describe('pendingSuggestions', () => {
       { kind: 'category', name: 'Iniciantes' },
       { kind: 'tag', name: 'Café' },
     ]);
+  });
+});
+
+describe('sourcesState', () => {
+  it('motor indisponível: unavailable', () => {
+    expect(sourcesState({ state: 'unavailable' })).toEqual({ state: 'unavailable' });
+  });
+
+  it('sem fontes: none, mesmo com sugestões', () => {
+    expect(sourcesState({ state: 'research', research })).toEqual({ state: 'none' });
+  });
+
+  it('com fontes: só as fontes, na ordem do motor', () => {
+    const sources = [
+      { title: 'Guia', url: 'https://exemplo.com/guia' },
+      { title: 'Clima', url: 'https://exemplo.org/clima' },
+    ];
+    expect(sourcesState({ state: 'research', research: { ...research, sources } })).toEqual({
+      state: 'sources',
+      sources,
+    });
   });
 });
