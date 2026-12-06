@@ -1,15 +1,15 @@
-# CI de todo PR e da main (ADR 0008). Sem segredos de produção: só o token do cache remoto do
-# Turbo (ADR 0038). Roda só o que o commit afetou: filtros de caminho escolhem os jobs e o
-# `turbo --affected` escolhe os pacotes.
+# CI de todo PR e da fila de merge (ADR 0008, ADR 0040); nada roda no push da main. Sem
+# segredos de produção: só o token do cache remoto do Turbo (ADR 0038). Roda só o que o commit
+# afetou: filtros de caminho escolhem os jobs e o `turbo --affected` escolhe os pacotes.
 # Jobs cujas tarefas nenhuma unidade define ainda terminam sem executar nada.
 name: CI
 
 on:
   pull_request:
-  # Fila de merge: o mesmo CI no resultado integrado, antes de entrar na main.
+  # Fila de merge: o mesmo CI no resultado integrado, antes de entrar na main. Com o cache
+  # remoto, só roda de verdade o que a integração mudou. Por isso não há gatilho `push`: o
+  # commit que chega à main é o que a fila acabou de testar.
   merge_group:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -29,8 +29,8 @@ env:
   TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
   # Base do `--affected`. Em PR, o checkout traz `origin/<base>`, mas não a branch local, e o
   # Turbo não resolve o nome curto sozinho (roda tudo). Na fila de merge, é a ponta da main sobre
-  # a qual o grupo foi montado. No push, é a base que ele já deduz.
-  TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || github.event.before }}
+  # a qual o grupo foi montado.
+  TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha }}
 
 jobs:
   changes:
