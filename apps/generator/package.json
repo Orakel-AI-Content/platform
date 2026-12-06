@@ -20,6 +20,7 @@
     "@aws-sdk/client-s3": "catalog:",
     "@orakel/content-client": "workspace:*",
     "@orakel/content-model": "workspace:*",
+    "@orakel/core": "workspace:*",
     "@orakel/generator-contract": "workspace:*",
     "@orakel/monitoring": "workspace:*",
     "ai": "catalog:",

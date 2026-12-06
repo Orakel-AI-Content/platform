@@ -10,10 +10,12 @@
 // id do enum de cada lista no schema recebido (no molde do fixture da geração antiga do
 // Backoffice), e a lista sem enum fica vazia, para a saída valer em qualquer site.
 import {
+  ASSESS_RECIPE_ID,
   BRIEF_SUGGESTIONS_RECIPE_ID,
   CORRECT_RECIPE_ID,
   EXAMPLE_RECIPE_ID,
   SUGGESTIONS_MAX_COUNT,
+  type ArticleAssessment,
   type BriefSuggestionsRecipeOutput,
   REFERENCE_TEST_RECIPE_ID,
   RESEARCH_RECIPE_ID,
@@ -128,6 +130,36 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
       },
     ],
   } satisfies ArticleCorrectOutput,
+  // Nota 4, sem sinal de manipulação: o artigo em fixture segue o caminho comum da revisão. Os
+  // trechos são do artigo fixo da escrita.
+  [ASSESS_RECIPE_ID]: {
+    score: 4,
+    criteria: {
+      estrutura_blocos: 'Estrutura de teste do modo fixture.',
+      tamanho: 'Tamanho de teste do modo fixture.',
+      valor_original: 'Valor original de teste do modo fixture.',
+      trechos_repetidos: 'Trechos repetidos de teste do modo fixture.',
+      links_internos: 'Links internos de teste do modo fixture.',
+    },
+    opinion: {
+      valor_original: {
+        verdict: 'atende',
+        justification: 'Justificativa de teste do modo fixture.',
+        excerpts: ['Parágrafo de teste do modo fixture'],
+      },
+      politicas_anuncios_afiliados: {
+        verdict: 'atende',
+        justification: 'Justificativa de teste do modo fixture.',
+        excerpts: ['Parágrafo de teste do modo fixture'],
+      },
+      linha_editorial: {
+        verdict: 'atende',
+        justification: 'Justificativa de teste do modo fixture.',
+        excerpts: ['Seção de teste do modo fixture'],
+      },
+    },
+    manipulationSignals: [],
+  } satisfies ArticleAssessment,
 };
 
 /** Resumo fixo que o fixture devolve em todo ajuste. */
