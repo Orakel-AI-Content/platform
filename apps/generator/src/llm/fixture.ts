@@ -8,11 +8,15 @@
 // comentário, o nome leva o sufixo do ajuste, e a resposta é a mesma saída com um resumo fixo.
 // Na receita de SEO, a etapa estreita os ids às taxonomias do site: o fixture escolhe o primeiro
 // id do enum de cada lista no schema recebido (no molde do fixture da geração antiga do
-// Backoffice), e a lista sem enum fica vazia, para a saída valer em qualquer site.
+// Backoffice), e a lista sem enum fica vazia, para a saída valer em qualquer site. No plano de
+// imagens, a etapa estreita o máximo de imagens do corpo: o fixture corta a lista fixa no
+// `maxItems` do schema recebido, para a saída valer com qualquer máximo, inclusive 0.
 import {
   BRIEF_SUGGESTIONS_RECIPE_ID,
   CORRECT_RECIPE_ID,
   EXAMPLE_RECIPE_ID,
+  IMAGE_PLAN_RECIPE_ID,
+  type ImagePlanRecipeOutput,
   SUGGESTIONS_MAX_COUNT,
   type BriefSuggestionsRecipeOutput,
   REFERENCE_TEST_RECIPE_ID,
@@ -110,6 +114,20 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
     tagIds: [],
     suggestions: [{ kind: 'tag', name: 'Tag sugerida de teste do modo fixture' }],
   } satisfies SeoRecipeOutput,
+  // A capa e uma imagem depois do bloco 1, que toda escrita em fixture tem.
+  [IMAGE_PLAN_RECIPE_ID]: {
+    cover: {
+      prompt: 'Capa de teste do modo fixture.',
+      alt: 'Texto alternativo da capa de teste do modo fixture',
+    },
+    bodyImages: [
+      {
+        prompt: 'Imagem do corpo de teste do modo fixture.',
+        alt: 'Texto alternativo da imagem do corpo de teste do modo fixture',
+        afterBlock: 1,
+      },
+    ],
+  } satisfies ImagePlanRecipeOutput,
   // Só o bloco 1, de texto e sem link: corrige o primeiro bloco da versão devolvida, que precisa
   // ser de texto; os demais blocos escritos são removidos e os não escritos (imagens) voltam.
   [CORRECT_RECIPE_ID]: {
@@ -169,12 +187,28 @@ function seoOutput(schema: unknown): unknown {
   return { ...fixed, categoryIds: categories.slice(0, 1), tagIds: tags.slice(0, 1) };
 }
 
+/**
+ * A saída do plano de imagens para o schema enviado: a fixa, com as imagens do corpo cortadas no
+ * `maxItems` da lista, quando o schema o tem.
+ */
+function imagePlanOutput(schema: unknown): unknown {
+  const fixed = FIXTURE_RECIPE_OUTPUTS[IMAGE_PLAN_RECIPE_ID] as ImagePlanRecipeOutput;
+  const properties = (schema as { properties?: Record<string, unknown> } | undefined)?.properties;
+  const max = (properties?.bodyImages as { maxItems?: unknown } | undefined)?.maxItems;
+  return typeof max === 'number' ? { ...fixed, bodyImages: fixed.bodyImages.slice(0, max) } : fixed;
+}
+
 /** A saída da receita nomeada: a fixa dela, ou, no ajuste, a fixa com o resumo fixo. */
 function recipeOutput(name: string, schema?: unknown): unknown {
   const adjust = name.endsWith(ADJUST_OUTPUT_SUFFIX);
   const recipeId = adjust ? name.slice(0, -ADJUST_OUTPUT_SUFFIX.length) : name;
-  const output =
-    recipeId === SEO_RECIPE_ID && !adjust ? seoOutput(schema) : FIXTURE_RECIPE_OUTPUTS[recipeId];
+  const output = adjust
+    ? FIXTURE_RECIPE_OUTPUTS[recipeId]
+    : recipeId === SEO_RECIPE_ID
+      ? seoOutput(schema)
+      : recipeId === IMAGE_PLAN_RECIPE_ID
+        ? imagePlanOutput(schema)
+        : FIXTURE_RECIPE_OUTPUTS[recipeId];
   if (output === undefined) {
     throw new Error(`Fixture sem saída para a receita ${name === '' ? '(sem nome)' : name}`);
   }
