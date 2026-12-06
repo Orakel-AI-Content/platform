@@ -4,8 +4,7 @@ import { asRole } from './auth.ts';
 
 // Geração assistida de ponta a ponta (#1028, workspace#184) contra a pilha local, com o motor em
 // LLM_MODEL=fixture (infra/local/compose.override.yaml): na tela de exemplo, a pessoa pede o
-// texto, ajusta com um comentário e aceita, e só então o texto vai para o campo. Só na pilha
-// (`@stack`): a camada telas não tem motor. Seção ausente, motor parado e o 404 sem
+// texto, ajusta com um comentário e aceita, e só então o texto vai para o campo. Seção ausente, motor parado e o 404 sem
 // E2E_ERROR_ROUTE ficam nos testes da pasta `teste-de-geracao` (ADR 0019 da raiz).
 // No perfil do site (platform#1112), a pessoa pede a proposta das cinco seções, ajusta, aceita
 // parte delas e salva; a descrição vazia e a origem do pedido ficam nos testes da tela e das ações.
