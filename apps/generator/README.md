@@ -530,9 +530,13 @@ Grava `{ assessment }`. A nota só informa: com qualquer nota, inclusive 1, a et
 produção segue para a entrega; a etapa nunca reescreve nem descarta o artigo.
 
 A etapa `deliver` (platform#1175) fecha a produção, sem chamada paga: lê os resultados da `write`,
-da `seo` e da `assess` (ausentes ou inválidos, `StageError`, sem entregar) e monta o artigo com o título, a descrição e os
+da `seo`, da `images` e da `assess` (ausentes ou inválidos, `StageError`, sem entregar) e monta o artigo com o título, a descrição e os
 blocos da escrita, o título e a descrição de SEO, as categorias seguidas das tags e o autor do
-pedido (`authorId`; sem ele, sem autor), sem capa. O slug é o título em kebab-case, sem acentos,
+pedido (`authorId`; sem ele, sem autor). As imagens vêm da `images` (platform#1202): a capa
+guardada entra como `coverMediaId` e `coverAlt` (capa nula, artigo sem capa, e a entrega segue), e
+cada imagem do corpo vira um bloco `image` com `mediaId` e `alt`, sem legenda nem `decorative`,
+logo depois do bloco escrito de número `afterBlock`, na ordem do plano, só quando o pedido traz o
+bloco `image` em `blockTypes` (`blocksWithImages`); os blocos são renumerados de 1 em diante. O slug é o título em kebab-case, sem acentos,
 com até 80 caracteres (`titleSlug`). O Backoffice cria o conteúdo "em revisão" pela chave de
 entrega da produção, com a avaliação da `assess` no mesmo pedido (platform#1184), que ele guarda
 na versão criada; se recusar só com `content.slug_in_use` (outro conteúdo do site já usa o
