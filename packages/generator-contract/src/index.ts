@@ -355,6 +355,40 @@ export const ImagePlanRecipeOutputSchema = z.object({
 export type ImagePlanRecipeOutput = z.infer<typeof ImagePlanRecipeOutputSchema>;
 
 /**
+ * Outra imagem por comentário (workspace#173, R5; platform#1203): na revisão, a pessoa pede outra
+ * imagem no lugar de uma do artigo (a capa ou uma do corpo). O motor planeja a imagem nova com a
+ * receita do plano de imagens, a partir do título, do texto alternativo da imagem atual e do
+ * comentário, gera a imagem e a grava como envio de mídia do site, sem esperar a ingestão: quem
+ * acompanha o envio pela chave é o Backoffice. O perfil leva as seções que a receita do plano
+ * exige (`theme_audience` e `visual_style`); sem uma delas, a resposta é o erro de seção ausente
+ * (`RunRecipeErrorResponseSchema`), como em executar receita.
+ */
+export const REGENERATE_IMAGE_TITLE_MAX_LENGTH = 300;
+export const REGENERATE_IMAGE_ALT_MAX_LENGTH = 500;
+/** Chave de um envio em `media-originals/uploads/<site>/`, devolvida pelo motor. */
+export const UPLOAD_KEY_MAX_LENGTH = 300;
+export const RegenerateImageRequestSchema = z.object({
+  /** O conteúdo que recebe a imagem: as execuções do pedido ficam ligadas a ele. */
+  source: RunSourceSchema.required({ contentId: true }),
+  profile: ProfileSchema,
+  /** O título do artigo. */
+  title: z.string().trim().min(1).max(REGENERATE_IMAGE_TITLE_MAX_LENGTH),
+  /** O texto alternativo da imagem atual; vazio quando ela não tem (capa decorativa). */
+  currentAlt: z.string().trim().max(REGENERATE_IMAGE_ALT_MAX_LENGTH),
+  /** O que a pessoa pediu para a imagem nova. */
+  comment: z.string().trim().min(1).max(COMMENT_MAX_LENGTH),
+});
+export type RegenerateImageRequest = z.infer<typeof RegenerateImageRequestSchema>;
+
+export const RegenerateImageResponseSchema = z.object({
+  /** A chave do envio gravado e registrado; a mídia ainda pode estar em processamento. */
+  uploadKey: z.string().min(1).max(UPLOAD_KEY_MAX_LENGTH),
+  /** O texto alternativo da imagem nova. */
+  alt: PlannedImageSchema.shape.alt,
+});
+export type RegenerateImageResponse = z.infer<typeof RegenerateImageResponseSchema>;
+
+/**
  * Receita de correção do artigo (workspace#172, R4; platform#1188): a partir da versão devolvida
  * e do comentário de quem revisou, o artigo corrigido. Como na escrita, o schema da saída fica no
  * motor, derivado dos blocos do modelo de conteúdo; aqui fica só o id.

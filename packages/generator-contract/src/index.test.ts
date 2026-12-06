@@ -71,6 +71,11 @@ import {
   SUMMARY_MAX_LENGTH,
   TestCallRequestSchema,
   TestCallResponseSchema,
+  REGENERATE_IMAGE_ALT_MAX_LENGTH,
+  REGENERATE_IMAGE_TITLE_MAX_LENGTH,
+  RegenerateImageRequestSchema,
+  RegenerateImageResponseSchema,
+  UPLOAD_KEY_MAX_LENGTH,
 } from './index.ts';
 
 describe('saúde', () => {
@@ -556,6 +561,49 @@ describe('saída da receita do plano de imagens do artigo', () => {
       ...valid,
       bodyImages: Array.from({ length: IMAGE_PLAN_BODY_IMAGES_LIMIT + 1 }, () => image),
     });
+  });
+});
+
+describe('pedido e resposta de outra imagem', () => {
+  const request = {
+    source: { siteId: 'jardim', contentId: 7 },
+    profile: { theme_audience: 'Jardinagem.', visual_style: 'Fotos claras.' },
+    title: 'Como podar roseiras',
+    currentAlt: 'Roseira recém-podada',
+    comment: 'Mostre a tesoura em primeiro plano.',
+  };
+
+  it('aceita o pedido completo e o texto alternativo atual vazio', () => {
+    expect(RegenerateImageRequestSchema.safeParse(request).success).toBe(true);
+    expect(RegenerateImageRequestSchema.safeParse({ ...request, currentAlt: '' }).success).toBe(
+      true,
+    );
+  });
+
+  it('recusa pedido sem conteúdo, sem comentário, sem título ou acima dos tetos', () => {
+    const refuse = (value: unknown) =>
+      expect(RegenerateImageRequestSchema.safeParse(value).success).toBe(false);
+    refuse({ ...request, source: { siteId: 'jardim' } });
+    refuse({ ...request, source: undefined });
+    refuse({ ...request, comment: '   ' });
+    refuse({ ...request, comment: 'a'.repeat(COMMENT_MAX_LENGTH + 1) });
+    refuse({ ...request, title: '' });
+    refuse({ ...request, title: 'a'.repeat(REGENERATE_IMAGE_TITLE_MAX_LENGTH + 1) });
+    refuse({ ...request, currentAlt: 'a'.repeat(REGENERATE_IMAGE_ALT_MAX_LENGTH + 1) });
+    refuse({ ...request, currentAlt: undefined });
+    refuse({ ...request, profile: undefined });
+  });
+
+  it('a resposta traz a chave do envio e o texto alternativo, os dois não vazios', () => {
+    const response = { uploadKey: 'uploads/jardim/abc.png', alt: 'Tesoura cortando um galho' };
+    expect(RegenerateImageResponseSchema.parse(response)).toEqual(response);
+    const refuse = (value: unknown) =>
+      expect(RegenerateImageResponseSchema.safeParse(value).success).toBe(false);
+    refuse({ ...response, uploadKey: '' });
+    refuse({ ...response, uploadKey: 'a'.repeat(UPLOAD_KEY_MAX_LENGTH + 1) });
+    refuse({ ...response, alt: ' ' });
+    refuse({ ...response, alt: 'a'.repeat(IMAGE_PLAN_ALT_MAX_LENGTH + 1) });
+    refuse({ alt: response.alt });
   });
 });
 

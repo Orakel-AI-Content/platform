@@ -89,6 +89,23 @@ e a execução registrada os guarda nas entradas. A receita de sugestões de pau
 a orientação de quem opera o site vai em `request`, e os títulos já publicados o motor lê
 sozinho (pede `source`). Outras receitas ignoram os dois campos.
 
+## Outra imagem por comentário
+
+`POST /v1/regenerate-image` (workspace#173, R5): na revisão, a pessoa pede outra imagem no lugar
+de uma do artigo, a capa ou uma do corpo.
+
+| Schema                          | Papel    | Campos                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RegenerateImageRequestSchema`  | pedido   | `source` (`siteId` e `contentId`, os dois obrigatórios), `profile` (`ProfileSchema`), `title` (até `REGENERATE_IMAGE_TITLE_MAX_LENGTH`), `currentAlt` (o texto alternativo da imagem atual, até `REGENERATE_IMAGE_ALT_MAX_LENGTH`; pode ser vazio) e `comment` (não vazio, até `COMMENT_MAX_LENGTH`) |
+| `RegenerateImageResponseSchema` | resposta | `uploadKey` (a chave do envio gravado e registrado, até `UPLOAD_KEY_MAX_LENGTH`) e `alt` (o texto alternativo da imagem nova, até `IMAGE_PLAN_ALT_MAX_LENGTH`)                                                                                                                                       |
+
+O motor planeja a imagem com a receita do plano de imagens (`IMAGE_PLAN_RECIPE_ID`), só com a
+capa, e por isso o perfil precisa das seções `theme_audience` e `visual_style`: sem uma delas, a
+resposta é o `MissingSectionsErrorSchema` (422), como em executar receita, sem chamada paga. A
+resposta sai logo depois do registro do envio: a mídia ainda pode estar em processamento, e quem
+acompanha o envio pela chave é o Backoffice. As duas execuções do pedido (a da receita e a da
+imagem) ficam ligadas ao `source`. Os erros seguem o `RunRecipeErrorResponseSchema`.
+
 ## Execuções e custo
 
 O motor registra cada execução de receita e serve as consultas; o Backoffice nunca lê as
