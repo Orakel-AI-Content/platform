@@ -240,10 +240,7 @@ describe('seletores', () => {
 
 describe('pedir outra imagem (#1204)', () => {
   /** Pedido falso: o motor devolve o envio, que já está pronto como a mídia 2. */
-  function fakeRequest(): MediaFieldRequest & {
-    context: ReturnType<typeof vi.fn>;
-    applyAlt: ReturnType<typeof vi.fn>;
-  } {
+  function fakeRequest() {
     return {
       actions: {
         request: vi.fn(() => Promise.resolve({ ok: true as const, uploadKey: 'k', alt: 'Novo' })),
@@ -253,9 +250,12 @@ describe('pedir outra imagem (#1204)', () => {
           ]),
         ),
       },
-      context: vi.fn(() => ({ title: 'Café', currentAlt: 'Antigo' })),
-      applyAlt: vi.fn(),
-    };
+      context: vi.fn<MediaFieldRequest['context']>(() => ({
+        title: 'Café',
+        currentAlt: 'Antigo',
+      })),
+      applyAlt: vi.fn<MediaFieldRequest['applyAlt']>(),
+    } satisfies MediaFieldRequest;
   }
 
   function renderWithRequest(

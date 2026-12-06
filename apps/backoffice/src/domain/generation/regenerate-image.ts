@@ -57,7 +57,10 @@ export async function requestOtherImage(
   regenerate: ImageRegenerator | null,
 ): Promise<Result<RegenerateImageResponse>> {
   const writer = can(actor, 'content.write');
-  if (!writer && !can(actor, 'content.amend')) return requireRole(actor, 'content.write');
+  if (!writer && !can(actor, 'content.amend')) {
+    const refused = requireRole(actor, 'content.write');
+    if (!refused.ok) return refused;
+  }
 
   const [content] = await db
     .select({ id: contents.id })
