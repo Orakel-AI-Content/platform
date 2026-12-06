@@ -944,11 +944,21 @@ describe('etapa deliver', () => {
     },
     manipulationSignals: [],
   };
+  const images = { cover: null, bodyImages: [], failures: [] };
   const previous = {
     research: { outline, sources: pages },
     write: written,
     seo,
+    images,
     assess: { assessment },
+  };
+  const withImages = {
+    cover: { mediaId: 40, alt: 'Roseira podada no jardim' },
+    bodyImages: [
+      { mediaId: 41, alt: 'Tesoura cortando um galho', afterBlock: 1 },
+      { mediaId: 42, alt: 'Roseira brotando', afterBlock: 2 },
+    ],
+    failures: [],
   };
   const slugInUse = () =>
     new DeliveryRefusedError('Entrega recusada (422) [content.slug_in_use]', 422, [
@@ -958,7 +968,7 @@ describe('etapa deliver', () => {
   function deliverContext(deliver: StageContext['deliver'], overrides: Partial<StageContext> = {}) {
     const unexpected = vi.fn(() => Promise.reject(new Error('leitura externa inesperada')));
     return context(unexpected, {
-      request: { ...request, authorId: 12 },
+      request: { ...request, authorId: 12, blockTypes: ['text', 'faq', 'image'] },
       previous,
       deliver,
       ...overrides,
@@ -986,6 +996,59 @@ describe('etapa deliver', () => {
     expect(content).not.toHaveProperty('suggestions');
     expect(content).not.toHaveProperty('coverMediaId');
     expect(ContentSchema.safeParse({ id: 1, ...content }).success).toBe(true);
+  });
+
+  it('entrega a capa com o texto alternativo e cada imagem do corpo depois do bloco do plano', async () => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 9 }));
+    await deliverStage.run(
+      deliverContext(deliver, { previous: { ...previous, images: withImages } }),
+    );
+
+    const content = deliver.mock.calls[0]?.[0] as DeliveredContent;
+    expect(content).toMatchObject({ coverMediaId: 40, coverAlt: 'Roseira podada no jardim' });
+    expect(content.blocks).toEqual([
+      { ...written.blocks[0], n: 1 },
+      { n: 2, type: 'image', mediaId: 41, alt: 'Tesoura cortando um galho' },
+      { ...written.blocks[1], n: 3 },
+      { n: 4, type: 'image', mediaId: 42, alt: 'Roseira brotando' },
+    ]);
+    expect(ContentSchema.safeParse({ id: 1, ...content }).success).toBe(true);
+  });
+
+  it('com a capa nula, entrega sem capa e com as imagens do corpo', async () => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 9 }));
+    const noCover = {
+      ...withImages,
+      cover: null,
+      failures: [{ image: 'cover', message: 'Geração recusada' }],
+    };
+    expect(
+      await deliverStage.run(
+        deliverContext(deliver, { previous: { ...previous, images: noCover } }),
+      ),
+    ).toEqual({ contentId: 9 });
+
+    const content = deliver.mock.calls[0]?.[0] as DeliveredContent;
+    expect(content).not.toHaveProperty('coverMediaId');
+    expect(content).not.toHaveProperty('coverAlt');
+    expect(content.blocks.filter((block) => block.type === 'image')).toHaveLength(2);
+    expect(ContentSchema.safeParse({ id: 1, ...content }).success).toBe(true);
+  });
+
+  it.each([
+    ['sem o bloco image', ['text', 'faq']],
+    ['sem os tipos de bloco', undefined],
+  ])('com o pedido %s, entrega a capa e nenhum bloco de imagem', async (_, blockTypes) => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 9 }));
+    await deliverStage.run(
+      deliverContext(deliver, {
+        request: { ...request, ...(blockTypes === undefined ? {} : { blockTypes }) },
+        previous: { ...previous, images: withImages },
+      }),
+    );
+
+    const content = deliver.mock.calls[0]?.[0] as DeliveredContent;
+    expect(content).toMatchObject({ coverMediaId: 40, blocks: written.blocks });
   });
 
   it('sem autor no pedido, entrega sem autor', async () => {
@@ -1034,7 +1097,9 @@ describe('etapa deliver', () => {
   it.each([
     ['escrita', { research: previous.research, seo, assess: previous.assess }],
     ['SEO', { research: previous.research, write: written, assess: previous.assess }],
-    ['avaliação', { research: previous.research, write: written, seo }],
+    ['avaliação', { research: previous.research, write: written, seo, images }],
+    ['imagens', { research: previous.research, write: written, seo, assess: previous.assess }],
+    ['imagens fora do schema', { ...previous, images: { cover: { mediaId: 0, alt: '' } } }],
     ['avaliação fora do contrato', { ...previous, assess: { assessment: { score: 9 } } }],
     ['SEO sem categoria', { ...previous, seo: { ...seo, categoryIds: [] } }],
   ])('sem o resultado de %s válido, falha sem entregar', async (_, results) => {
@@ -1047,7 +1112,7 @@ describe('etapa deliver', () => {
 
   it('sem o resultado da avaliação, falha com esse motivo e nada é entregue', async () => {
     const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 1 }));
-    const withoutAssessment = { research: previous.research, write: written, seo };
+    const withoutAssessment = { research: previous.research, write: written, seo, images };
     await expect(
       deliverStage.run(deliverContext(deliver, { previous: withoutAssessment })),
     ).rejects.toThrow('Resultado da avaliação ausente ou inválido');
