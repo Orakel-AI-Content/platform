@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listMediaPageAction, mediaByIdsAction, uploadStatusAction } from './actions.ts';
+import {
+  listMediaPageAction,
+  mediaByIdsAction,
+  regenerateImageAction,
+  uploadStatusAction,
+} from './actions.ts';
 import { MEDIA_PAGE_SIZE } from './items.ts';
 
 // Actions da grade de mídia (#180): só traduzem. Sessão ou recusa do domínio → null; sucesso →
@@ -12,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   listMediaPage: vi.fn(),
   getMediaByIds: vi.fn(),
   currentConfig: vi.fn(),
+  requestOtherImage: vi.fn(),
+  regenerateImage: vi.fn(),
+  env: {},
 }));
 
 vi.mock('@/auth/request-actor.ts', () => ({ currentActor: mocks.currentActor }));
@@ -23,6 +31,11 @@ vi.mock('@/domain/content/media.ts', () => ({
 }));
 vi.mock('@/domain/sites/sites.ts', () => ({ currentConfig: mocks.currentConfig }));
 vi.mock('@/domain/media/upload.ts', () => ({ getUploads: mocks.getUploads }));
+vi.mock('@/domain/generation/regenerate-image.ts', () => ({
+  requestOtherImage: mocks.requestOtherImage,
+}));
+vi.mock('@/domain/generator/client.ts', () => ({ regenerateImage: mocks.regenerateImage }));
+vi.mock('@/env.ts', () => ({ getEnv: () => mocks.env }));
 
 const revisor = { email: 'revisor@orakel.local', roles: ['revisor'] };
 const forbidden = {
@@ -127,5 +140,78 @@ describe('uploadStatusAction (#188)', () => {
 
     mocks.currentActor.mockResolvedValue({ ok: false, issues: [] });
     expect(await uploadStatusAction('exemplo-a', ['x'])).toBeNull();
+  });
+});
+
+describe('regenerateImageAction (#1204)', () => {
+  const input = { title: 'Café', currentAlt: 'Xícara', comment: 'Mostre o filtro' };
+  const issue = (code: string, extra: object = {}) => ({
+    ok: false,
+    issues: [{ code, message: code, path: [], ...extra }],
+  });
+
+  beforeEach(() => {
+    mocks.env = { GENERATOR_SERVICE_URL: 'http://motor', GENERATOR_SERVICE_TOKEN: 'token' };
+  });
+
+  it('repassa o pedido ao domínio com o motor configurado e devolve chave e alt', async () => {
+    const value = { uploadKey: 'media-originals/uploads/exemplo-a/x.png', alt: 'Filtro' };
+    mocks.requestOtherImage.mockResolvedValue({ ok: true, value });
+    mocks.regenerateImage.mockResolvedValue({ ok: true, value });
+
+    const result = await regenerateImageAction('exemplo-a', 3, input);
+
+    expect(result).toEqual({ ok: true, ...value });
+    const [, actor, site, content, received, regenerate] = mocks.requestOtherImage.mock
+      .calls[0] as [unknown, unknown, string, number, unknown, (request: unknown) => unknown];
+    expect([actor, site, content, received]).toEqual([revisor, 'exemplo-a', 3, input]);
+    await regenerate({ pedido: true });
+    expect(mocks.regenerateImage).toHaveBeenCalledWith(
+      { baseUrl: 'http://motor', token: 'token' },
+      { pedido: true },
+    );
+  });
+
+  it('sem o motor configurado, o domínio recebe nulo', async () => {
+    mocks.env = {};
+    mocks.requestOtherImage.mockResolvedValue(issue('image.generator_not_configured'));
+
+    const result = await regenerateImageAction('exemplo-a', 3, input);
+
+    expect(mocks.requestOtherImage.mock.calls[0]?.[5]).toBeNull();
+    expect(result).toEqual({
+      ok: false,
+      message: 'O motor de geração não está configurado neste ambiente.',
+    });
+  });
+
+  it('traduz as recusas em aviso, com as seções do perfil que faltam', async () => {
+    mocks.requestOtherImage.mockResolvedValueOnce(issue('forbidden'));
+    mocks.requestOtherImage.mockResolvedValueOnce(
+      issue('image.generator_missing_sections', { missingSections: ['visual_style'] }),
+    );
+    mocks.requestOtherImage.mockResolvedValueOnce(issue('image.generator_generator'));
+
+    expect(await regenerateImageAction('exemplo-a', 3, input)).toEqual({
+      ok: false,
+      message: 'Você não tem permissão para editar este conteúdo.',
+    });
+    expect(await regenerateImageAction('exemplo-a', 3, input)).toEqual({
+      ok: false,
+      message: 'Preencha no perfil do site: Estilo visual.',
+    });
+    expect(await regenerateImageAction('exemplo-a', 3, input)).toEqual({
+      ok: false,
+      message: 'O motor de geração não conseguiu criar a imagem. Tente de novo.',
+    });
+  });
+
+  it('sem sessão, avisa sem chamar o domínio', async () => {
+    mocks.currentActor.mockResolvedValue({ ok: false, issues: [] });
+    expect(await regenerateImageAction('exemplo-a', 3, input)).toEqual({
+      ok: false,
+      message: 'Sessão inválida; entre de novo.',
+    });
+    expect(mocks.requestOtherImage).not.toHaveBeenCalled();
   });
 });
