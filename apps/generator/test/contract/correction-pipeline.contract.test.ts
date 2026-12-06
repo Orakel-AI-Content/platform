@@ -54,6 +54,7 @@ function deps(): RunStageDeps {
     readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+    bodyImagesMax: 2,
     maxRunning: 2,
     notifyStop: noStopNotice,
     enqueue: () => Promise.resolve(),

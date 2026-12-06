@@ -1,5 +1,6 @@
 // Ambiente do motor, validado no boot (ADR 0034). As mensagens de erro citam o nome da
 // variável e nunca o valor: o token e a chave do provedor passariam para o log.
+import { IMAGE_PLAN_BODY_IMAGES_LIMIT } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { RECIPES } from './recipes/registry.ts';
 
@@ -65,6 +66,8 @@ export const DEFAULT_STAGE_MAX_ATTEMPTS = 3;
 export const DEFAULT_PRODUCTION_COST_CEILING_USD = 1;
 /** Padrão provisório do teto de produções simultâneas; o definitivo sai de uma rodada real. */
 export const DEFAULT_MAX_RUNNING_PRODUCTIONS = 2;
+/** Máximo de imagens no corpo do artigo, quando o ambiente não define (workspace#173). */
+export const DEFAULT_ARTICLE_BODY_IMAGES_MAX = 2;
 
 const EnvObjectSchema = z.object({
   /** Porta do servidor HTTP, só na rede interna. */
@@ -163,6 +166,22 @@ const EnvObjectSchema = z.object({
       .int('Use um número inteiro')
       .min(1, 'Use 1 ou mais')
       .default(DEFAULT_MAX_RUNNING_PRODUCTIONS),
+  ),
+  /**
+   * Máximo de imagens no corpo de um artigo (platform#1200), o mesmo para todos os sites: o plano
+   * de imagens com mais que isso é saída inválida. 0 deixa o artigo só com a capa. Nunca passa do
+   * teto fixo do contrato (IMAGE_PLAN_BODY_IMAGES_LIMIT).
+   */
+  ARTICLE_BODY_IMAGES_MAX: blankAsUndefined(
+    z.coerce
+      .number()
+      .int('Use um número inteiro de imagens')
+      .min(0, 'Use 0 ou mais')
+      .max(
+        IMAGE_PLAN_BODY_IMAGES_LIMIT,
+        `Use no máximo ${String(IMAGE_PLAN_BODY_IMAGES_LIMIT)} imagens`,
+      )
+      .default(DEFAULT_ARTICLE_BODY_IMAGES_MAX),
   ),
   /**
    * Incoming Webhook do canal de alertas (platform#1093), o mesmo do aviso de erros do

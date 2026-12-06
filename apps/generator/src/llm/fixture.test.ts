@@ -1,7 +1,12 @@
-import { SEO_RECIPE_ID } from '@orakel/generator-contract';
+import {
+  IMAGE_PLAN_RECIPE_ID,
+  type ImagePlanRecipeOutput,
+  SEO_RECIPE_ID,
+} from '@orakel/generator-contract';
 import { generateText, Output } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { imagePlanSchema } from '../recipes/article-image-plan.ts';
 import { articleSeoSchema } from '../recipes/article-seo.ts';
 import { adjustOutputSchema, outputName } from '../recipes/recipe.ts';
 import { RECIPES } from '../recipes/registry.ts';
@@ -46,6 +51,28 @@ describe('fixtureModel com a receita de SEO estreitada aos ids do site', () => {
     expect(result.output).toEqual({ ...(FIXTURE_RECIPE_OUTPUTS[SEO_RECIPE_ID] as object), ...ids });
     expect(schema.safeParse(result.output).success).toBe(true);
   });
+});
+
+describe('fixtureModel com o plano de imagens estreitado ao máximo do corpo', () => {
+  const fixed = FIXTURE_RECIPE_OUTPUTS[IMAGE_PLAN_RECIPE_ID] as ImagePlanRecipeOutput;
+
+  it.each([
+    ['máximo 2', 2, fixed.bodyImages],
+    ['máximo 0', 0, []],
+  ])(
+    '%s, devolve a capa e as imagens do corpo que cabem, válida pelo schema',
+    async (_, max, body) => {
+      const schema = imagePlanSchema(max);
+      const result = await generateText({
+        model: fixtureModel(),
+        prompt: 'qualquer pedido',
+        output: Output.object({ schema, name: IMAGE_PLAN_RECIPE_ID }),
+      });
+
+      expect(result.output).toEqual({ cover: fixed.cover, bodyImages: body });
+      expect(schema.safeParse(result.output).success).toBe(true);
+    },
+  );
 });
 
 describe('fixtureModel com saída de receita', () => {

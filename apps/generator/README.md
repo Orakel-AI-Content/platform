@@ -49,6 +49,7 @@ de corpo por rota: 64 KiB na chamada de teste, 512 KiB em executar receita e em 
 | `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                     |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
+| `ARTICLE_BODY_IMAGES_MAX`           | `2`                          | Máximo de imagens no corpo de um artigo (0 a 10), o mesmo para todo site  |
 | `PRODUCTION_STALL_MINUTES`          | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`)              |
 | `SENTRY_DSN`                        | vazio                        | Projeto do motor no Sentry; vazio desliga o envio dos erros               |
 | `SLACK_WEBHOOK_URL`                 | vazio                        | Incoming Webhook (`https`) do aviso de produção parada; vazio, não avisa  |
@@ -169,7 +170,14 @@ corpo, sem links) e as categorias e tags do site (id e nome), não lê a web e d
 menos um) e `tagIds` existentes e, à parte, `suggestions` de categoria ou tag nova, só pelo nome.
 A etapa pede ao modelo o schema estreitado aos ids do site (`articleSeoSchema`), como lista
 fechada. No `fixture`, a saída de SEO escolhe o primeiro id de cada lista fechada do schema
-recebido, para valer em qualquer site. A receita de
+recebido, para valer em qualquer site. A receita do plano de imagens do artigo
+(`IMAGE_PLAN_RECIPE_ID`, `src/recipes/article-image-plan.ts`; workspace#173; platform#1200) exige
+`theme_audience` e `visual_style`, recebe pelo pedido livre o artigo escrito com a marca
+`[Bloco N]` antes do texto de cada bloco e quantas imagens o corpo aceita, não lê a web e devolve
+o `ImagePlanRecipeOutputSchema`: a capa (`cover`: `prompt` para o modelo de imagem e `alt`) e as
+imagens do corpo (`bodyImages`, cada uma com `prompt`, `alt` e `afterBlock`). A etapa pede ao
+modelo o schema estreitado ao máximo (`imagePlanSchema`). No `fixture`, a saída tem a capa e uma
+imagem depois do bloco 1, cortada no `maxItems` do schema recebido. A receita de
 correção do artigo (`CORRECT_RECIPE_ID`, `src/recipes/article-correct.ts`; workspace#172,
 platform#1188) segue o molde da de escrita: exige as mesmas duas seções e recebe pelo pedido livre o
 comentário de quem revisou (numa linha), o artigo atual em JSON (título, descrição, SEO e só os
@@ -484,7 +492,7 @@ fontes, pelo endereço normalizado: qualquer endereço fora delas, inclusive cam
 etapa falhar e tentar de novo. Grava `{ title, description, blocks }`, com os blocos numerados a
 partir de 1.
 
-A etapa `seo` (platform#1174) fecha o artigo: com as seções exigidas, lê o resultado da `write`
+A etapa `seo` (platform#1174) vem a seguir: com as seções exigidas, lê o resultado da `write`
 (ausente ou inválido, `StageError`) e as categorias e tags do site pelo `readPublished` (séries
 ficam fora). Site sem nenhuma categoria não produz artigo: a etapa falha com esse motivo antes da
 chamada paga. Chama a receita de SEO pelo `callRecipe`, com o schema fechado nos ids do site:
@@ -493,6 +501,14 @@ inválida, e a etapa não conclui e tenta de novo. Grava `{ seo: { title, descri
 categoryIds, tagIds, suggestions }`, com os ids sem repetição e só as sugestões de fato novas
 (sem repetir, sem diferença de caixa, o nome de uma taxonomia do site do mesmo tipo). As
 sugestões nunca viram taxonomia aqui: quem revisa decide.
+
+A etapa `image-plan` (platform#1200) planeja as imagens, sem gerar nenhuma: sem `visual_style` no
+perfil, falha com o motivo antes da chamada paga. Lê o resultado da `write` (ausente ou inválido,
+`StageError`) e chama a receita do plano pelo `callRecipe`, com o schema estreitado ao
+`ARTICLE_BODY_IMAGES_MAX`, ou a zero quando `image` não está em `blockTypes`: imagem a mais é
+saída inválida, e a etapa não conclui e tenta de novo. Posição (`afterBlock`) que não é o número
+de um bloco escrito, ou repetida, também faz a etapa falhar e tentar de novo. Grava
+`{ cover, bodyImages }`, que a geração das imagens (platform#1201) lê.
 
 A etapa `assess` (workspace#172, platform#1182) avalia o artigo: com as seções exigidas (sem
 elas, `StageError` com o motivo, antes da leitura do publicado e da chamada paga), lê o resultado

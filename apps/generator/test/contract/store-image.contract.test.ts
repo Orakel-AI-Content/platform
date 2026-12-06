@@ -96,6 +96,7 @@ function deps(uploads: FakeMediaUploads): RunStageDeps {
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
     storeImage: uploads.storeImage,
     costCeilingUsd: 1,
+    bodyImagesMax: 2,
     maxRunning: 2,
     notifyStop: noStopNotice,
     enqueue: () => Promise.resolve(),

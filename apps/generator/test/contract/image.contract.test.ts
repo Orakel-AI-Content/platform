@@ -115,6 +115,7 @@ function deps(imageModel: ResolvedImageModel): RunStageDeps {
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
     storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
     costCeilingUsd: CEILING_USD,
+    bodyImagesMax: 2,
     maxRunning: 2,
     notifyStop: noStopNotice,
     enqueue: () => Promise.resolve(),

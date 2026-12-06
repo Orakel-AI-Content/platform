@@ -31,6 +31,8 @@ export interface GeneratorTaskDeps {
   storeImage: StoreImage;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
   costCeilingUsd: number;
+  /** Máximo de imagens no corpo do artigo (ARTICLE_BODY_IMAGES_MAX). */
+  bodyImagesMax: number;
   /** Teto de produções `running` (GENERATOR_MAX_RUNNING_PRODUCTIONS), para a admissão. */
   maxRunning: number;
   /** Aviso no Slack da produção que parou (noStopNotice sem SLACK_WEBHOOK_URL). */

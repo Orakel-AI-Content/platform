@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { BlockSchema, ContentSchema } from '@orakel/content-model/v1';
 import {
   ASSESS_RECIPE_ID,
+  IMAGE_PLAN_RECIPE_ID,
+  type ImagePlanRecipeOutput,
   ProduceArticleRequestSchema,
   RESEARCH_RECIPE_ID,
   SEO_RECIPE_ID,
@@ -26,6 +28,7 @@ import {
   ARTICLE_PIPELINE_ID,
   ASSESS_STAGE_ID,
   DELIVER_STAGE_ID,
+  IMAGE_PLAN_STAGE_ID,
   RESEARCH_STAGE_ID,
   SEO_STAGE_ID,
   WRITE_STAGE_ID,
@@ -36,11 +39,12 @@ import { startProduction } from '../../src/productions/start.ts';
 import { fakeContents, type ContentsCall } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
-// Pipeline do artigo (platform#1172, platform#1173, platform#1174) no Postgres de verdade, pelo
-// registro real: em modo `fixture`, a etapa `research` conclui sem rede com o roteiro e as fontes
-// no resultado gravado, a `write`, com o corpo em blocos válidos pelo modelo de conteúdo, e a
-// `seo`, com título e descrição nos limites e ids de taxonomias do site lido; a execução de cada
-// receita fica ligada à sua etapa. A `deliver` (platform#1175) fecha a produção com o artigo
+// Pipeline do artigo (platform#1172, platform#1173, platform#1174, platform#1200, platform#1182)
+// no Postgres de verdade, pelo registro real: em modo `fixture`, a etapa `research` conclui sem
+// rede com o roteiro e as fontes no resultado gravado, a `write`, com o corpo em blocos válidos
+// pelo modelo de conteúdo, a `seo`, com título e descrição nos limites e ids de taxonomias do site
+// lido, a `image-plan`, com a capa e as imagens do corpo em posições do artigo escrito, e a
+// `assess`, com a avaliação; a execução de cada receita fica ligada à sua etapa. A `deliver` (platform#1175) fecha a produção com o artigo
 // entregue à rota interna do Backoffice (simulada), "em revisão", e o `contentId` na produção.
 
 const logger = pino({ level: 'silent' });
@@ -69,6 +73,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
     storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+    bodyImagesMax: 2,
     maxRunning: 2,
     notifyStop: noStopNotice,
     enqueue: () => Promise.resolve(),
@@ -193,7 +198,6 @@ describe('pipeline do artigo em modo fixture', () => {
       suggestions: unknown[];
     };
     const rows = await db.select().from(executions);
-    // A seo não é mais a última etapa: a assess vem depois dela.
     expect(outcome).toBe('completed_stage');
     // exemplo-a: categoria 1 (Guias), tag 2 (Iniciantes) e a série 3, que fica fora.
     expect(result.categoryIds).toEqual([1]);
@@ -209,15 +213,19 @@ describe('pipeline do artigo em modo fixture', () => {
     fetch.mockRestore();
   });
 
-  it('a etapa assess, depois da seo, grava a avaliação e segue para a entrega, sem rede', async () => {
+  it('a etapa image-plan, depois da seo, grava a capa com texto alternativo, sem rede', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
     const readPublished = await exampleSnapshot();
     const request = ProduceArticleRequestSchema.parse({
       siteId: 'exemplo-a',
       pipelineId: ARTICLE_PIPELINE_ID,
       brief: 'Como podar roseiras no inverno.',
-      blockTypes: ['text'],
-      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+      blockTypes: ['text', 'image'],
+      profile: {
+        theme_audience: 'Quem cuida de jardim',
+        editorial_style: 'Didático',
+        visual_style: 'Fotos claras, com luz natural.',
+      },
     });
     const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
@@ -226,6 +234,55 @@ describe('pipeline do artigo em modo fixture', () => {
     await runStage(deps(), { productionId, stage: RESEARCH_STAGE_ID });
     await runStage(deps(), { productionId, stage: WRITE_STAGE_ID });
     await runStage(deps({ readPublished }), { productionId, stage: SEO_STAGE_ID });
+    const outcome = await runStage(deps(), { productionId, stage: IMAGE_PLAN_STAGE_ID });
+
+    const steps = await db
+      .select()
+      .from(productionSteps)
+      .where(eq(productionSteps.productionId, productionId));
+    const plan = steps.find((row) => row.step === IMAGE_PLAN_STAGE_ID);
+    const write = steps.find((row) => row.step === WRITE_STAGE_ID);
+    const result = plan?.result as ImagePlanRecipeOutput;
+    const blocks = (write?.result as { blocks: { n: number }[] }).blocks;
+    const rows = await db.select().from(executions);
+    expect(outcome).toBe('completed_stage');
+    expect(result.cover.prompt).not.toBe('');
+    expect(result.cover.alt).not.toBe('');
+    expect(result.bodyImages.length).toBeLessThanOrEqual(2);
+    for (const image of result.bodyImages) {
+      expect(image.alt).not.toBe('');
+      expect(blocks.map(({ n }) => n)).toContain(image.afterBlock);
+    }
+    expect(rows.find((row) => row.recipeId === IMAGE_PLAN_RECIPE_ID)).toMatchObject({
+      stepId: plan?.id,
+      outcome: 'succeeded',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it('a etapa assess, depois da image-plan, grava a avaliação e segue para a entrega, sem rede', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const readPublished = await exampleSnapshot();
+    const request = ProduceArticleRequestSchema.parse({
+      siteId: 'exemplo-a',
+      pipelineId: ARTICLE_PIPELINE_ID,
+      brief: 'Como podar roseiras no inverno.',
+      blockTypes: ['text'],
+      profile: {
+        theme_audience: 'Quem cuida de jardim',
+        editorial_style: 'Didático',
+        visual_style: 'Fotos claras, com luz natural.',
+      },
+    });
+    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const productionId = Number(started.productionId);
+
+    await runStage(deps(), { productionId, stage: RESEARCH_STAGE_ID });
+    await runStage(deps(), { productionId, stage: WRITE_STAGE_ID });
+    await runStage(deps({ readPublished }), { productionId, stage: SEO_STAGE_ID });
+    await runStage(deps(), { productionId, stage: IMAGE_PLAN_STAGE_ID });
     const outcome = await runStage(deps({ readPublished }), {
       productionId,
       stage: ASSESS_STAGE_ID,
@@ -261,12 +318,22 @@ describe('entrega do artigo do pipeline article', () => {
       brief: 'Como podar roseiras no inverno.',
       blockTypes: ['text', 'faq'],
       authorId: 12,
-      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+      profile: {
+        theme_audience: 'Quem cuida de jardim',
+        editorial_style: 'Didático',
+        visual_style: 'Fotos claras, com luz natural.',
+      },
     });
     const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
     const productionId = Number(started.productionId);
-    for (const stage of [RESEARCH_STAGE_ID, WRITE_STAGE_ID, SEO_STAGE_ID, ASSESS_STAGE_ID]) {
+    for (const stage of [
+      RESEARCH_STAGE_ID,
+      WRITE_STAGE_ID,
+      SEO_STAGE_ID,
+      IMAGE_PLAN_STAGE_ID,
+      ASSESS_STAGE_ID,
+    ]) {
       await runStage(deps({ readPublished }), { productionId, stage });
     }
     return productionId;

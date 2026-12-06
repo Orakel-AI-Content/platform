@@ -324,6 +324,37 @@ export const SeoRecipeOutputSchema = z.object({
 export type SeoRecipeOutput = z.infer<typeof SeoRecipeOutputSchema>;
 
 /**
+ * Receita do plano de imagens do artigo (workspace#173, R1 a R4; platform#1200): a partir do
+ * artigo escrito, com o número de cada bloco, e do estilo visual do perfil, a descrição e o texto
+ * alternativo da capa e de zero a algumas imagens do corpo, cada uma com a posição (o número do
+ * bloco depois do qual entra). Este é o schema base, com o teto fixo de imagens do corpo; a etapa
+ * o estreita ao máximo do motor e confere as posições contra o artigo. Nenhuma imagem é gerada
+ * aqui.
+ */
+export const IMAGE_PLAN_RECIPE_ID = 'article-image-plan';
+/** Teto fixo de imagens do corpo: o máximo configurado no motor nunca passa dele. */
+export const IMAGE_PLAN_BODY_IMAGES_LIMIT = 10;
+export const IMAGE_PLAN_PROMPT_MAX_LENGTH = 1000;
+export const IMAGE_PLAN_ALT_MAX_LENGTH = 250;
+export const PlannedImageSchema = z.object({
+  /** A descrição da imagem para o modelo de imagem. */
+  prompt: z.string().trim().min(1).max(IMAGE_PLAN_PROMPT_MAX_LENGTH),
+  /** O texto alternativo, para quem não vê a imagem. */
+  alt: z.string().trim().min(1).max(IMAGE_PLAN_ALT_MAX_LENGTH),
+});
+export type PlannedImage = z.infer<typeof PlannedImageSchema>;
+export const PlannedBodyImageSchema = PlannedImageSchema.extend({
+  /** O número do bloco do artigo escrito depois do qual a imagem entra. */
+  afterBlock: z.number().int().positive(),
+});
+export type PlannedBodyImage = z.infer<typeof PlannedBodyImageSchema>;
+export const ImagePlanRecipeOutputSchema = z.object({
+  cover: PlannedImageSchema,
+  bodyImages: z.array(PlannedBodyImageSchema).max(IMAGE_PLAN_BODY_IMAGES_LIMIT),
+});
+export type ImagePlanRecipeOutput = z.infer<typeof ImagePlanRecipeOutputSchema>;
+
+/**
  * Receita de correção do artigo (workspace#172, R4; platform#1188): a partir da versão devolvida
  * e do comentário de quem revisou, o artigo corrigido. Como na escrita, o schema da saída fica no
  * motor, derivado dos blocos do modelo de conteúdo; aqui fica só o id.
