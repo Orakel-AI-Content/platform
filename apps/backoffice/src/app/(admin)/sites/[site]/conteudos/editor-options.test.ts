@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Executor } from '@/db/client.ts';
 
-import { contentReferences, editorOptions, mediaSource } from './editor-options.ts';
+import {
+  contentReferences,
+  editorOptions,
+  imageRequestActions,
+  mediaSource,
+} from './editor-options.ts';
 
 // Os tipos de bloco oferecidos vêm dos recursos da release do site (`resourcesFor`).
 
@@ -12,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   listMedia: vi.fn(),
   listMediaPageAction: vi.fn(),
   mediaByIdsAction: vi.fn(),
+  regenerateImageAction: vi.fn(),
+  uploadStatusAction: vi.fn(),
   listAuthors: vi.fn(),
   listTaxonomies: vi.fn(),
 }));
@@ -21,6 +28,8 @@ vi.mock('@/domain/content/media.ts', () => ({ listMedia: mocks.listMedia }));
 vi.mock('../midia/actions.ts', () => ({
   listMediaPageAction: mocks.listMediaPageAction,
   mediaByIdsAction: mocks.mediaByIdsAction,
+  regenerateImageAction: mocks.regenerateImageAction,
+  uploadStatusAction: mocks.uploadStatusAction,
 }));
 vi.mock('@/domain/content/authors.ts', () => ({ listAuthors: mocks.listAuthors }));
 vi.mock('@/domain/content/taxonomies.ts', () => ({ listTaxonomies: mocks.listTaxonomies }));
@@ -74,6 +83,26 @@ describe('opções do editor de conteúdo', () => {
 
     expect(mocks.listMediaPageAction).toHaveBeenCalledWith('exemplo-a', 3);
     expect(mocks.mediaByIdsAction).toHaveBeenCalledWith('exemplo-a', [7, 9]);
+  });
+});
+
+describe('pedir outra imagem (#1204)', () => {
+  it('só o conteúdo salvo tem a ação; a criação, não', async () => {
+    mocks.resourcesFor.mockResolvedValue(RESOURCES);
+
+    expect((await editorOptions(db, editor, 'exemplo-a'))?.imageRequest).toBeUndefined();
+    expect((await editorOptions(db, editor, 'exemplo-a', 7))?.imageRequest).toBeDefined();
+  });
+
+  it('as actions vão com o site e o conteúdo', async () => {
+    const actions = imageRequestActions('exemplo-a', 7);
+    const input = { title: 'Guia', currentAlt: '', comment: 'Mais luz' };
+
+    await actions.request(input);
+    await actions.status(['k']);
+
+    expect(mocks.regenerateImageAction).toHaveBeenCalledWith('exemplo-a', 7, input);
+    expect(mocks.uploadStatusAction).toHaveBeenCalledWith('exemplo-a', ['k']);
   });
 });
 

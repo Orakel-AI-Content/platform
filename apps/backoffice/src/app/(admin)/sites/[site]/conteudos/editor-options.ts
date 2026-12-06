@@ -1,4 +1,5 @@
 import type { ContentEditorOptions } from '@/components/contents/ContentEditor';
+import type { ImageRequestActions } from '@/components/media/imageRequestActions.ts';
 import type { MediaSource } from '@/components/forms/PickerFields';
 import type { Executor } from '@/db/client.ts';
 import type { Actor } from '@/domain/access/rbac.ts';
@@ -6,7 +7,12 @@ import { listAuthors } from '@/domain/content/authors.ts';
 import { listTaxonomies } from '@/domain/content/taxonomies.ts';
 import { resourcesFor } from '@/domain/sites/sites.ts';
 
-import { listMediaPageAction, mediaByIdsAction } from '../midia/actions.ts';
+import {
+  listMediaPageAction,
+  mediaByIdsAction,
+  regenerateImageAction,
+  uploadStatusAction,
+} from '../midia/actions.ts';
 
 const TAXONOMY_KIND_LABEL = { category: 'categoria', tag: 'tag', series: 'série' } as const;
 
@@ -18,6 +24,17 @@ export function mediaSource(siteId: string): MediaSource {
   return {
     load: listMediaPageAction.bind(null, siteId),
     byIds: mediaByIdsAction.bind(null, siteId),
+  };
+}
+
+/**
+ * "Pedir outra imagem" do conteúdo salvo (platform#1204): o pedido ao motor e o estado do envio,
+ * ligados ao site e ao conteúdo. A permissão é do domínio (`requestOtherImage`).
+ */
+export function imageRequestActions(siteId: string, contentId: number): ImageRequestActions {
+  return {
+    request: regenerateImageAction.bind(null, siteId, contentId),
+    status: uploadStatusAction.bind(null, siteId),
   };
 }
 
@@ -47,16 +64,26 @@ export async function contentReferences(
   };
 }
 
-/** Opções do editor: tipos da release e as referências que existem no site. */
+/**
+ * Opções do editor: tipos da release e as referências que existem no site. Com `contentId` (a
+ * edição e a correção na revisão de um conteúdo salvo), também "Pedir outra imagem"; a criação
+ * não a tem, porque o motor liga a imagem a um conteúdo.
+ */
 export async function editorOptions(
   db: Executor,
   actor: Actor,
   siteId: string,
+  contentId?: number,
 ): Promise<ContentEditorOptions | undefined> {
   const [references, resources] = await Promise.all([
     contentReferences(db, actor, siteId),
     resourcesFor(db, siteId),
   ]);
   if (references === undefined) return undefined;
-  return { blockTypes: resources.blockTypes, media: mediaSource(siteId), ...references };
+  return {
+    blockTypes: resources.blockTypes,
+    media: mediaSource(siteId),
+    ...(contentId === undefined ? {} : { imageRequest: imageRequestActions(siteId, contentId) }),
+    ...references,
+  };
 }

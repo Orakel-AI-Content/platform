@@ -62,7 +62,7 @@ export default async function EditContentPage({ params, searchParams }: Params &
   if (!can(actor, 'content.write')) {
     return noWrite(site);
   }
-  const options = await editorOptions(db, actor, siteId);
+  const options = await editorOptions(db, actor, siteId, contentId);
   if (options === undefined) return noRead;
   const latest = versions.value.at(-1);
   if (latest === undefined) notFound();
