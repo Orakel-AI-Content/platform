@@ -3,7 +3,12 @@ import type { GeneratedImage } from '../llm/image.ts';
 import { StageError } from '../pipelines/pipeline.ts';
 import { UploadStoreError } from '../storage/uploads.ts';
 import { memoryUploadStore } from '../testing/memory-uploads.ts';
-import { createImageStore, MEDIA_UPLOADS_PATH, type MediaUploadsTarget } from './media-uploads.ts';
+import {
+  createImageStore,
+  createImageUploader,
+  MEDIA_UPLOADS_PATH,
+  type MediaUploadsTarget,
+} from './media-uploads.ts';
 
 const BASE_URL = 'http://backoffice-web:3000';
 const TOKEN = 'token-do-motor-para-o-backoffice-0001';
@@ -262,5 +267,50 @@ describe('createImageStore', () => {
     expect(await messageOf(storeImage('../outro', PNG))).toMatch(/^Gravação da imagem do site/);
     expect(store.objects.size).toBe(0);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('createImageUploader', () => {
+  function uploader(register: () => Response) {
+    const store = memoryUploadStore();
+    const office = backoffice(register, []);
+    const uploadImage = createImageUploader(store, {
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      fetch: office.fetch,
+    });
+    return { store, uploadImage, ...office };
+  }
+
+  it('grava, registra a mesma chave e devolve a chave, sem consultar o estado', async () => {
+    const { store, uploadImage, calls } = uploader(created);
+
+    const { uploadKey } = await uploadImage(SITE, PNG);
+
+    expect([...store.objects.keys()]).toEqual([uploadKey]);
+    expect(uploadKey).toMatch(/^uploads\/jardim\/[0-9a-f-]{36}\.png$/);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      method: 'POST',
+      authorization: `Bearer ${TOKEN}`,
+      body: { siteId: SITE, uploadKey },
+    });
+    expect(calls[0]?.url.pathname).toBe(MEDIA_UPLOADS_PATH);
+  });
+
+  it('falha do armazenamento vira StageError, sem registrar nada', async () => {
+    const { store, uploadImage, calls } = uploader(created);
+    store.failNext(new UploadStoreError('AccessDenied', 403));
+
+    await expect(uploadImage(SITE, PNG)).rejects.toBeInstanceOf(StageError);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('registro recusado vira StageError com o status, sem o token', async () => {
+    const { uploadImage } = uploader(() => json(422, { title: 'Envio recusado' }));
+
+    const message = await messageOf(uploadImage(SITE, PNG));
+    expect(message).toContain('422');
+    expect(message).not.toContain(TOKEN);
   });
 });

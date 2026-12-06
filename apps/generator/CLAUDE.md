@@ -28,8 +28,9 @@ gerais no `CLAUDE.md` da raiz.
   da versão corrigida, também "em revisão" (`POST /api/internal/v1/contents/<id>/versions`, pelo
   `deliverVersion` do contexto, preso ao conteúdo e à versão-base do pedido de correção), e o
   registro de envio de mídia já gravado (`POST /api/internal/v1/media-uploads`, com a consulta pelo `GET`
-  da mesma rota, pelo `storeImage` do contexto); o motor nunca chama rota de aprovação ou
-  publicação.
+  da mesma rota, pelo `storeImage` do contexto; a rota de outra imagem só grava e registra,
+  pelo `createImageUploader` do mesmo módulo, sem a consulta); o motor nunca chama rota de
+  aprovação ou publicação.
 - A única outra escrita (ADR 0036 da raiz) é gravar envio novo no armazenamento de mídia, só pelo
   `UploadStore` de `src/storage/`: `PutObject` em `media-originals/uploads/<site>/<uuid>.<ext>`,
   com a chave montada e conferida ali antes da chamada. Nunca receba chave pronta, nunca

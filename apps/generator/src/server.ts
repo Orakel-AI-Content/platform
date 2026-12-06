@@ -10,6 +10,9 @@
 //       /v1/sites/:siteId/generations, /v1/sites/:siteId/contents/:contentId/research
 //                        consultas de execuções, de custo, de gerações e das fontes e
 //                        sugestões de um conteúdo (routes/runs.ts)
+//   POST /v1/regenerate-image
+//                        outra imagem por comentário (routes/regenerate-image.ts): planeja,
+//                        gera, grava e registra o envio, com as execuções registradas
 //   POST /v1/productions, GET /v1/productions/:id
 //                        produzir artigo e consultar o andamento (routes/productions.ts)
 //
@@ -19,6 +22,8 @@
 // e "executar receita", o da receita. Os testes injetam o fixture.
 // O leitor do publicado (backoffice/published.ts) também chega do boot, para a receita que declara
 // os títulos publicados; os testes o trocam por um falso.
+// O modelo de imagem e a gravação do envio (backoffice/media-uploads.ts) também chegam do boot,
+// para a rota de outra imagem; sem eles, ela responde internal.
 // Toda resposta segue o @orakel/generator-contract, inclusive as de erro.
 // Erro inesperado (o 500 internal) vai ao Sentry pelo `report` (platform#1091), com o método e a
 // rota sem query; as respostas de erro previstas (400, 401, 404, 422, 503) não vão.
@@ -35,9 +40,12 @@ import { reportToSentry, type ReportFailure } from '@orakel/monitoring/sentry';
 import type { Logger } from 'pino';
 import type { Db } from './db/client.ts';
 import type { Env } from './env.ts';
+import type { UploadImage } from './backoffice/media-uploads.ts';
 import type { ReadPublished } from './backoffice/published.ts';
 import { createExecutionLog, type ExecutionLog } from './executions.ts';
+import type { ResolvedImageModel } from './llm/image.ts';
 import type { ModelSet } from './llm/model.ts';
+import { REGENERATE_IMAGE_PATH, regenerateImage } from './routes/regenerate-image.ts';
 import {
   RUN_MAX_BODY_BYTES,
   RUN_RECIPE_PATH,
@@ -162,11 +170,13 @@ type Context = {
   db: Db;
   executions: ExecutionLog;
   readPublished: ReadPublished | undefined;
+  imageModel: ResolvedImageModel | undefined;
+  uploadImage: UploadImage | undefined;
   logger: Logger | undefined;
 };
 
 async function route(
-  { env, models, db, executions, readPublished, logger }: Context,
+  { env, models, db, executions, readPublished, imageModel, uploadImage, logger }: Context,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
@@ -199,6 +209,22 @@ async function route(
       logger,
       ...(readPublished === undefined ? {} : { readPublished }),
     });
+    if (result.ok) sendJson(res, 200, result.value);
+    else sendRunRecipeError(res, result);
+    return;
+  }
+  if (pathname === REGENERATE_IMAGE_PATH && req.method === 'POST') {
+    const body = await readBody(req, res, RUN_MAX_BODY_BYTES);
+    if (body === NO_BODY) return;
+    if (imageModel === undefined || uploadImage === undefined) {
+      sendError(res, 'internal', 'Geração de imagem não configurada');
+      return;
+    }
+    const result = await regenerateImage(
+      { models, imageModel, log: executions, uploadImage },
+      body,
+      { logger },
+    );
     if (result.ok) sendJson(res, 200, result.value);
     else sendRunRecipeError(res, result);
     return;
@@ -248,6 +274,10 @@ export type ServerOptions = {
    * Sem ele, essa receita responde internal.
    */
   readPublished?: ReadPublished;
+  /** Modelo de imagem (IMAGE_MODEL), já resolvido no boot; sem ele, outra imagem responde internal. */
+  imageModel?: ResolvedImageModel;
+  /** Gravação e registro do envio da imagem gerada; sem ela, outra imagem responde internal. */
+  uploadImage?: UploadImage;
 };
 
 export function createGeneratorServer(
@@ -259,17 +289,21 @@ export function createGeneratorServer(
     executions = createExecutionLog(db),
     report = reportToSentry,
     readPublished,
+    imageModel,
+    uploadImage,
   }: ServerOptions = {},
 ): Server {
   return createServer((req, res) => {
-    route({ env, models, db, executions, readPublished, logger }, req, res).catch(
-      (error: unknown) => {
-        logger?.error({ err: error, method: req.method, url: req.url }, 'falha ao responder');
-        const path = (req.url ?? '/').split(/[?#]/, 1)[0] ?? '/';
-        report({ error, tags: { method: req.method ?? 'desconhecido', route: path } });
-        if (!res.headersSent) sendError(res, 'internal', 'Erro interno do motor');
-        else res.destroy();
-      },
-    );
+    route(
+      { env, models, db, executions, readPublished, imageModel, uploadImage, logger },
+      req,
+      res,
+    ).catch((error: unknown) => {
+      logger?.error({ err: error, method: req.method, url: req.url }, 'falha ao responder');
+      const path = (req.url ?? '/').split(/[?#]/, 1)[0] ?? '/';
+      report({ error, tags: { method: req.method ?? 'desconhecido', route: path } });
+      if (!res.headersSent) sendError(res, 'internal', 'Erro interno do motor');
+      else res.destroy();
+    });
   });
 }

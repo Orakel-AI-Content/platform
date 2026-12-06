@@ -8,7 +8,10 @@ import {
   ErrorResponseSchema,
   ProduceArticleRequestSchema,
   ProduceArticleResponseSchema,
+  MissingSectionsErrorSchema,
   ProductionProgressSchema,
+  RegenerateImageRequestSchema,
+  RegenerateImageResponseSchema,
   RunSchema,
   SiteCostSchema,
   SiteGenerationsSchema,
@@ -20,6 +23,7 @@ import {
   type ErrorResponse,
   type ProduceArticleRequest,
   type ProductionProgress,
+  type RegenerateImageRequest,
   type Run,
   type SiteCost,
   type SiteGenerations,
@@ -31,6 +35,7 @@ import {
   ARTICLE_COST_SEGMENT,
   CONTENT_RESEARCH_SEGMENT,
   PRODUCTIONS_PATH,
+  REGENERATE_IMAGE_PATH,
   SITES_PATH,
   SITE_GENERATIONS_SEGMENT,
   TEST_CALL_PATH,
@@ -42,6 +47,7 @@ import {
   getSiteCost,
   getSiteGenerations,
   produceArticle,
+  regenerateImage,
   testCall,
 } from '../../src/domain/generator/client.ts';
 
@@ -244,6 +250,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     await handleProduce(req, res);
     return;
   }
+  if (req.method === 'POST' && req.url === REGENERATE_IMAGE_PATH) {
+    await handleRegenerateImage(req, res);
+    return;
+  }
   if (req.method !== 'POST' || req.url !== TEST_CALL_PATH) {
     sendError(res, 404, { code: 'not_found', message: 'rota desconhecida' });
     return;
@@ -291,6 +301,41 @@ async function handleProduce(req: IncomingMessage, res: ServerResponse): Promise
     return;
   }
   send(res, 200, ProduceArticleResponseSchema.parse({ productionId: '9' }));
+}
+
+/**
+ * Outra imagem (routes/regenerate-image.ts): valida o pedido, recusa o perfil sem as seções da
+ * receita do plano e responde a chave do envio com o texto alternativo novo.
+ */
+async function handleRegenerateImage(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.headers.authorization !== `Bearer ${TOKEN}`) {
+    sendError(res, 401, { code: 'unauthorized', message: 'credencial inválida' });
+    return;
+  }
+  const request = RegenerateImageRequestSchema.safeParse(await readBody(req));
+  if (!request.success) {
+    sendError(res, 400, { code: 'bad_request', message: 'Pedido fora do contrato' });
+    return;
+  }
+  if (mode === 'slow') return;
+  if (mode === 'off-contract') {
+    send(res, 200, { alt: 'sem a chave do envio' });
+    return;
+  }
+  const { profile, source } = request.data;
+  const missing = (['theme_audience', 'visual_style'] as const).filter(
+    (id) => (profile[id] ?? '') === '',
+  );
+  if (missing.length > 0) {
+    const error = { code: 'missing_profile_sections', message: 'x', missingSections: missing };
+    send(res, 422, MissingSectionsErrorSchema.parse({ error }));
+    return;
+  }
+  const response = {
+    uploadKey: `uploads/${source.siteId}/3f0e8a52-6f0b-4c53-9a44-2f8f4b0a1c11.png`,
+    alt: 'Tesoura de poda cortando um galho',
+  };
+  send(res, 200, RegenerateImageResponseSchema.parse(response));
 }
 
 let server: Server;
@@ -599,6 +644,60 @@ describe('cliente do motor contra servidor no contrato', () => {
         ok: false,
         error: { kind: 'unreachable' },
       });
+    });
+  });
+
+  describe('outra imagem por comentário', () => {
+    const request: RegenerateImageRequest = {
+      source: { siteId: 'jardim', contentId: 7 },
+      profile: { theme_audience: 'Jardinagem.', visual_style: 'Fotos claras.' },
+      title: 'Como podar roseiras',
+      currentAlt: 'Roseira recém-podada',
+      comment: 'Mostre a tesoura em primeiro plano.',
+    };
+
+    it('o pedido no contrato devolve a chave do envio e o texto alternativo novo', async () => {
+      mode = 'ok';
+      const result = await regenerateImage({ baseUrl, token: TOKEN }, request);
+      expect(result).toEqual({
+        ok: true,
+        value: {
+          uploadKey: 'uploads/jardim/3f0e8a52-6f0b-4c53-9a44-2f8f4b0a1c11.png',
+          alt: 'Tesoura de poda cortando um galho',
+        },
+      });
+    });
+
+    it('perfil sem a seção de estilo visual: falha com as seções que faltam', async () => {
+      mode = 'ok';
+      const result = await regenerateImage(
+        { baseUrl, token: TOKEN },
+        { ...request, profile: { theme_audience: 'Jardinagem.' } },
+      );
+      expect(result).toMatchObject({
+        ok: false,
+        error: { kind: 'missing_sections', missingSections: ['visual_style'] },
+      });
+    });
+
+    it('credencial errada vira unauthorized, sem o valor', async () => {
+      mode = 'ok';
+      const wrong = 'x'.repeat(32);
+      const result = await regenerateImage({ baseUrl, token: wrong }, request);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+      expect(JSON.stringify(result)).not.toContain(wrong);
+    });
+
+    it('resposta fora do contrato vira contract', async () => {
+      mode = 'off-contract';
+      const result = await regenerateImage({ baseUrl, token: TOKEN }, request);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'contract' } });
+    });
+
+    it('motor que não responde vira unreachable dentro do prazo', async () => {
+      mode = 'slow';
+      const result = await regenerateImage({ baseUrl, token: TOKEN, timeoutMs: 200 }, request);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
     });
   });
 });

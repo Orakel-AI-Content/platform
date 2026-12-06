@@ -8,6 +8,8 @@ import {
   ProduceArticleResponseSchema,
   ProductionIdSchema,
   ProductionProgressSchema,
+  RegenerateImageRequestSchema,
+  RegenerateImageResponseSchema,
   RunIdSchema,
   RunRecipeRequestSchema,
   RunRecipeResponseSchema,
@@ -24,6 +26,8 @@ import {
   type ProduceArticleResponse,
   type ProductionProgress,
   type ProfileSectionId,
+  type RegenerateImageRequest,
+  type RegenerateImageResponse,
   type Run,
   type RunRecipeRequest,
   type RunRecipeResponse,
@@ -55,6 +59,15 @@ export const RUN_RECIPE_PATH = '/v1/run-recipe';
  * provedor no motor fica abaixo deste, para o motor responder `provider_unavailable` antes.
  */
 export const GENERATOR_RUN_TIMEOUT_MS = 90_000;
+
+/** Rota de "outra imagem por comentário" no motor (#1203 serve a mesma). */
+export const REGENERATE_IMAGE_PATH = '/v1/regenerate-image';
+
+/**
+ * Prazo de "outra imagem": a rota planeja a imagem (receita), gera e grava o envio antes de
+ * responder. Os prazos do motor somados (120 s) ficam abaixo deste, para ele responder antes.
+ */
+export const GENERATOR_IMAGE_TIMEOUT_MS = 130_000;
 
 /** Prefixos das consultas de execuções e de custo no motor (#1036 serve as mesmas). */
 export const RUNS_PATH = '/v1/runs';
@@ -91,7 +104,7 @@ export type GeneratorClientOptions = {
  * - `contract`: a resposta não segue o contrato (inclusive em 2xx);
  * - `generator`: o motor respondeu com um erro do contrato (provedor fora do ar, interno…);
  * - `missing_sections`: a receita exige seções do perfil ausentes ou vazias, listadas em
- *   `missingSections` (só em "executar receita").
+ *   `missingSections` (em "executar receita" e em "outra imagem").
  */
 export type GeneratorFailureKind = 'unreachable' | 'unauthorized' | 'contract' | 'generator';
 
@@ -187,6 +200,21 @@ function commonError(status: string, payload: unknown): GeneratorResult<never> {
   return fail('generator', `o motor respondeu com erro ${code} (${status}): ${message}`);
 }
 
+/** Seção exigida ausente vira `missing_sections`, com a lista; o resto segue o `commonError`. */
+function missingSectionsError(status: string, payload: unknown): GeneratorResult<never> {
+  const missing = MissingSectionsErrorSchema.safeParse(payload);
+  if (!missing.success) return commonError(status, payload);
+  const { missingSections } = missing.data.error;
+  return {
+    ok: false,
+    error: {
+      kind: 'missing_sections',
+      message: `o perfil não tem as seções exigidas pela receita (${status}): ${missingSections.join(', ')}`,
+      missingSections,
+    },
+  };
+}
+
 /** Pede ao motor a chamada de teste ao LLM e devolve texto, modelo e uso já validados. */
 export async function testCall(
   options: GeneratorClientOptions,
@@ -214,19 +242,26 @@ export async function runRecipe(
     body: RunRecipeRequestSchema.parse(request),
     defaultTimeoutMs: GENERATOR_RUN_TIMEOUT_MS,
     success: RunRecipeResponseSchema,
-    onError: (status, payload) => {
-      const missing = MissingSectionsErrorSchema.safeParse(payload);
-      if (!missing.success) return commonError(status, payload);
-      const { missingSections } = missing.data.error;
-      return {
-        ok: false,
-        error: {
-          kind: 'missing_sections',
-          message: `o perfil não tem as seções exigidas pela receita (${status}): ${missingSections.join(', ')}`,
-          missingSections,
-        },
-      };
-    },
+    onError: missingSectionsError,
+  });
+}
+
+/**
+ * Pede ao motor outra imagem no lugar de uma do conteúdo, a partir do comentário de quem revisa
+ * (workspace#173, R5), e devolve a chave do envio já registrado e o texto alternativo novo,
+ * validados pelo contrato. A mídia ainda pode estar em processamento: quem chama acompanha o
+ * envio pela chave. Seção exigida ausente no perfil volta como `missing_sections`.
+ */
+export async function regenerateImage(
+  options: GeneratorClientOptions,
+  request: RegenerateImageRequest,
+): Promise<GeneratorResult<RegenerateImageResponse>> {
+  return send(options, {
+    path: REGENERATE_IMAGE_PATH,
+    body: RegenerateImageRequestSchema.parse(request),
+    defaultTimeoutMs: GENERATOR_IMAGE_TIMEOUT_MS,
+    success: RegenerateImageResponseSchema,
+    onError: missingSectionsError,
   });
 }
 

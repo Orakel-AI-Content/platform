@@ -56,15 +56,59 @@ export type ImagePlanRequestInputs = {
   bodyImagesMax: number;
 };
 
-/** O pedido livre do plano: o artigo com os blocos numerados e quantas imagens o corpo aceita. */
-export function imagePlanRequest({ article, bodyImagesMax }: ImagePlanRequestInputs): string {
+/** O bloco que diz quantas imagens o corpo aceita; zero deixa o plano só com a capa. */
+function bodyImagesBlock(bodyImagesMax: number): string {
   const limit =
     bodyImagesMax === 0
       ? 'Nenhuma: o plano só tem a capa, e `bodyImages` fica vazio.'
       : `No máximo ${String(bodyImagesMax)}.`;
+  return `## ${BODY_IMAGES_HEADING}\n${limit}`;
+}
+
+/** O pedido livre do plano: o artigo com os blocos numerados e quantas imagens o corpo aceita. */
+export function imagePlanRequest({ article, bodyImagesMax }: ImagePlanRequestInputs): string {
   return [
     `## ${ARTICLE_HEADING}\nTítulo: ${oneLine(article.title)}\nDescrição: ${oneLine(article.description)}\n\n${numberedArticleText(article.blocks)}`,
-    `## ${BODY_IMAGES_HEADING}\n${limit}`,
+    bodyImagesBlock(bodyImagesMax),
+  ].join('\n\n');
+}
+
+export const REPLACED_IMAGE_HEADING = 'Imagem a substituir';
+
+/** Como o pedido diz que a imagem atual não tem texto alternativo (capa decorativa). */
+export const NO_CURRENT_ALT = '(sem texto alternativo)';
+
+export type AnotherImageRequestInputs = {
+  /** O título do artigo. */
+  title: string;
+  /** O texto alternativo da imagem atual; vazio quando ela não tem. */
+  currentAlt: string;
+  /** O que a pessoa pediu para a imagem nova. */
+  comment: string;
+};
+
+/**
+ * O pedido livre de outra imagem por comentário (platform#1203): na revisão, a pessoa pede uma
+ * imagem nova no lugar de uma do artigo. A receita é a mesma do plano, com o schema estreitado a
+ * zero imagens do corpo: a imagem nova vem em `cover`, seja a capa ou uma do corpo. Do artigo vai
+ * só o título; o que mostrar sai do texto alternativo da imagem atual e do comentário. Cada
+ * entrada vira uma linha só, para não abrir um bloco falso no pedido.
+ */
+export function anotherImageRequest({
+  title,
+  currentAlt,
+  comment,
+}: AnotherImageRequestInputs): string {
+  const alt = oneLine(currentAlt);
+  return [
+    `## ${ARTICLE_HEADING}\nTítulo: ${oneLine(title)}`,
+    [
+      `## ${REPLACED_IMAGE_HEADING}`,
+      'Quem revisa o artigo pediu outra imagem no lugar de uma das imagens dele. Planeje só essa imagem nova, em `cover`, seguindo o comentário.',
+      `Texto alternativo da imagem atual: ${alt === '' ? NO_CURRENT_ALT : alt}`,
+      `Comentário de quem revisa: ${oneLine(comment)}`,
+    ].join('\n'),
+    bodyImagesBlock(0),
   ].join('\n\n');
 }
 
