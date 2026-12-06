@@ -13,7 +13,6 @@ import {
   taxonomies,
 } from '../../db/schema/index.ts';
 import { requireRole, type Actor } from '../access/rbac.ts';
-import { enqueueCorrection } from '../generation/runs.ts';
 import {
   isDailyLimit,
   publishNowOrNextSlot,
@@ -36,6 +35,7 @@ import {
   refused,
   REVIEW_CHECKLIST,
 } from './version-guard.ts';
+import { enqueueCorrectionRequest, motorCorrections } from './correction-requests.ts';
 import {
   checkContextFor,
   computeReviewChecks,
@@ -196,7 +196,7 @@ export type ReviewQueueEntry = ReviewQueueItem & {
   links: LinkCheckState;
   /** A revisão mais recente do conteúdo devolveu uma versão até a da fila: voltou da devolução. */
   returned: boolean;
-  /** A versão da fila foi criada pela correção automática (`correctionRuns`). */
+  /** A versão da fila foi criada pela correção automática (`correctionRuns`, `motorCorrections`). */
   autoCorrected: boolean;
   /**
    * Resultado do parecer automático da versão (#774), reduzido do mesmo `opinionFor` da tela de
@@ -258,7 +258,7 @@ export async function reviewQueue(
   const { site, resources } = context.value;
 
   const ids = queue.value.map((item) => item.id);
-  const [dataRows, lastReviews, corrections] = await Promise.all([
+  const [dataRows, lastReviews, corrections, motorCorrected] = await Promise.all([
     db
       .select({ contentId: contentVersions.contentId, data: contentVersions.data })
       .from(contentVersions)
@@ -288,13 +288,16 @@ export async function reviewQueue(
       .select({ contentId: generationRuns.contentId, baseVersion: generationRuns.baseVersion })
       .from(generationRuns)
       .where(correctionRuns(siteId, ids)),
+    motorCorrections(db, siteId, ids),
   ]);
   const dataOf = new Map(dataRows.map((row) => [row.contentId, row.data]));
   const lastReviewOf = new Map(lastReviews.map((row) => [row.contentId, row]));
   // O CHECK `generation_runs_correcao_check` garante conteúdo e versão-base na `correcao`.
-  const corrected = new Set(
-    corrections.map((row) => correctionKey(row.contentId!, row.baseVersion! + 1)),
-  );
+  // Correções da rotina antiga (até a workspace#188) e do motor (workspace#172).
+  const corrected = new Set([
+    ...corrections.map((row) => correctionKey(row.contentId!, row.baseVersion! + 1)),
+    ...motorCorrected.map((row) => correctionKey(row.contentId, row.version)),
+  ]);
 
   const entries: ReviewQueueEntry[] = [];
   for (const item of queue.value) {
@@ -671,8 +674,9 @@ export async function approveAndPublishBatch(
  * com comentário obrigatório no lugar do checklist e sem validação da release (devolver não
  * leva nada ao site). Grava a revisão como `devolvido`, com o comentário, e leva a versão de
  * volta a `rascunho`: sai da fila e pode ser reenviada como está ou depois de editada.
- * Com `autoCorrect`, pede também a correção automática (ADR 0023), na mesma transação: a
- * execução `correcao` `pendente` e o job `correct-article`. A recusa não grava nada.
+ * Com `autoCorrect`, pede também a correção ao motor (workspace#172, R4), na mesma transação:
+ * o pedido de correção e o job `request-correction`, que chama o motor fora dela. A recusa não
+ * grava nada.
  */
 export async function returnVersion(
   tx: Executor,
@@ -682,7 +686,7 @@ export async function returnVersion(
   version: number,
   comment: string,
   options: { autoCorrect?: boolean } = {},
-): Promise<Result<{ reviewId: number; runId?: number }>> {
+): Promise<Result<{ reviewId: number; requestId?: number }>> {
   const allowed = requireRole(actor, 'content.publish');
   if (!allowed.ok) return allowed;
 
@@ -711,14 +715,14 @@ export async function returnVersion(
   if (review === undefined) throw new Error('INSERT em reviews não devolveu o id');
   await setVersionStatus(tx, siteId, contentId, version, 'rascunho');
   if (options.autoCorrect !== true) return { ok: true, value: { reviewId: review.id } };
-  const { runId } = await enqueueCorrection(tx, {
+  const { requestId } = await enqueueCorrectionRequest(tx, {
     siteId,
     contentId,
     baseVersion: version,
     reviewId: review.id,
     createdBy: actor.email,
   });
-  return { ok: true, value: { reviewId: review.id, runId } };
+  return { ok: true, value: { reviewId: review.id, requestId } };
 }
 
 /** Devolução que o editor ainda precisa atender: o que corrigir, quem devolveu e quando. */
@@ -790,7 +794,8 @@ export type ReviewCorrection = { reviewer: string; comment: string };
  * O que mudou desde a última revisão (#768): a versão atual comparada (`compareVersions`) com a
  * `base`, a versão da revisão mais recente do conteúdo, de qualquer decisão. Os dados da base
  * voltam junto, para a tela resolver nomes e mídias. Quando a versão atual veio da correção
- * automática (`correctionRuns`), `correction` traz o comentário da devolução que a pediu; senão,
+ * automática (`correctionRuns` ou `motorCorrections`), `correction` traz o comentário da
+ * devolução que a pediu; senão,
  * `null`. `null` sem base: o conteúdo nunca foi revisado, ou a revisão mais recente é da própria
  * versão atual (devolvida e reenviada sem edição), o que já foi visto. Exige `site.read`.
  */
@@ -830,7 +835,7 @@ export async function reviewChanges(
     .orderBy(desc(reviews.id))
     .limit(1);
   if (last === undefined || last.version >= latest.version) return { ok: true, value: null };
-  const [correction] = await db
+  const [legacy] = await db
     .select({ reviewer: reviews.reviewer, comment: reviews.comment })
     .from(generationRuns)
     .innerJoin(reviews, eq(reviews.id, generationRuns.reviewId))
@@ -838,6 +843,9 @@ export async function reviewChanges(
       and(correctionRuns(siteId, [contentId]), eq(generationRuns.baseVersion, latest.version - 1)),
     )
     .limit(1);
+  const correction =
+    legacy ??
+    (await motorCorrections(db, siteId, [contentId])).find((row) => row.version === latest.version);
   return {
     ok: true,
     value: {
