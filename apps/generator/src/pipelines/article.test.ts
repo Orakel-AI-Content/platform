@@ -1,6 +1,9 @@
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import { BlockSchema, ContentSchema, SlugSchema, type Taxonomy } from '@orakel/content-model/v1';
 import {
+  ArticleAssessmentSchema,
+  ASSESS_RECIPE_ID,
+  type ArticleAssessment,
   ProduceArticleRequestSchema,
   SEO_RECIPE_ID,
   SEO_TITLE_MAX_LENGTH,
@@ -8,7 +11,10 @@ import {
   WRITE_RECIPE_ID,
   type ResearchRecipeOutput,
 } from '@orakel/generator-contract';
+import { generateText, Output } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
+import { fixtureModel } from '../llm/fixture.ts';
+import { FACTS_HEADING } from '../recipes/article-assess.ts';
 import { DeliveryRefusedError, type DeliveredContent } from '../backoffice/contents.ts';
 import { articleResearchRecipe } from '../recipes/article-research.ts';
 import type { ArticleWriteOutput, WrittenBlock } from '../recipes/article-write.ts';
@@ -23,6 +29,7 @@ import { CATEGORIES_HEADING, TAGS_HEADING } from '../recipes/article-seo.ts';
 import {
   ARTICLE_PIPELINE_ID,
   articlePipeline,
+  assessStage,
   deliverStage,
   researchStage,
   seoStage,
@@ -80,11 +87,12 @@ function webRead(read: WebRead<ResearchRecipeOutput>) {
 }
 
 describe('pipeline do artigo', () => {
-  it('tem as etapas research, write, seo e deliver e está no registro', () => {
+  it('tem as etapas research, write, seo, assess e deliver e está no registro', () => {
     expect(articlePipeline.stages.map((stage) => stage.id)).toEqual([
       'research',
       'write',
       'seo',
+      'assess',
       'deliver',
     ]);
     expect(getPipeline(ARTICLE_PIPELINE_ID)).toEqual({ ok: true, pipeline: articlePipeline });
@@ -430,6 +438,197 @@ describe('etapa seo', () => {
     const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
     const readPublished = vi.fn(() => Promise.reject(new StageError('Leitura falhou: network')));
     await expect(seoStage.run(seoContext(callRecipe, { readPublished }))).rejects.toThrow(
+      StageError,
+    );
+    expect(callRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe('etapa assess', () => {
+  const REPEATED = 'A roseira bem podada no fim do inverno floresce mais na primavera.';
+  const written = {
+    title: 'Poda de roseiras',
+    description: 'Como e quando podar.',
+    blocks: [
+      {
+        n: 1,
+        type: 'text',
+        content: [
+          {
+            type: 'paragraph',
+            children: [
+              { type: 'text', text: `TEXTO-DO-ARTIGO. ${REPEATED} ` },
+              { type: 'link', href: '/sumiu/', children: [{ type: 'text', text: 'veja' }] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const previous = {
+    research: { outline, sources: pages },
+    write: written,
+    seo: { seo: { title: 'T', description: 'D' }, categoryIds: [4], tagIds: [], suggestions: [] },
+  };
+  const snapshot = {
+    config: {},
+    contents: [
+      {
+        id: 3,
+        kind: 'article',
+        slug: 'adubacao',
+        title: 'Adubação',
+        authorIds: [],
+        taxonomyIds: [],
+        publishedAt: '2026-01-01T00:00:00.000Z',
+        blocks: [
+          {
+            n: 1,
+            type: 'text',
+            content: [{ type: 'paragraph', children: [{ type: 'text', text: REPEATED }] }],
+          },
+        ],
+      },
+    ],
+    taxonomies: [],
+    authors: [],
+    redirects: [],
+  } as unknown as ReadSnapshot;
+  const assessment: ArticleAssessment = {
+    score: 1,
+    criteria: {
+      estrutura_blocos: 'Sem intertítulos.',
+      tamanho: 'Curto demais.',
+      valor_original: 'Paráfrase.',
+      trechos_repetidos: 'Repete o site.',
+      links_internos: 'Link quebrado.',
+    },
+    opinion: {
+      valor_original: { verdict: 'nao_atende', justification: 'Paráfrase.', excerpts: ['TEXTO'] },
+      politicas_anuncios_afiliados: {
+        verdict: 'atende',
+        justification: 'Ok.',
+        excerpts: ['TEXTO'],
+      },
+      linha_editorial: { verdict: 'inconclusivo', justification: 'Curto.', excerpts: ['TEXTO'] },
+    },
+    manipulationSignals: [],
+  };
+
+  /** Chamada sem web simulada: guarda a receita e o pedido e devolve a saída, se o schema aceitar. */
+  function recipeCall(output: unknown) {
+    const calls: { recipe: Recipe<unknown>; prompt: RecipePrompt }[] = [];
+    const fn = vi.fn(<Output>(recipe: Recipe<Output>, prompt: RecipePrompt) => {
+      calls.push({ recipe, prompt });
+      return Promise.resolve(recipe.outputSchema.parse(output));
+    }) as unknown as StageContext['callRecipe'];
+    return { fn, calls };
+  }
+
+  function assessContext(
+    callRecipe: StageContext['callRecipe'],
+    overrides: Partial<StageContext> = {},
+  ) {
+    const unexpected = vi.fn(() => Promise.reject(new Error('leitura externa inesperada')));
+    return context(unexpected, {
+      previous,
+      callRecipe,
+      readPublished: vi.fn(() => Promise.resolve(snapshot)),
+      ...overrides,
+    });
+  }
+
+  it('em modo fixture, conclui com uma avaliação válida pelo contrato, numa chamada paga', async () => {
+    const callRecipe = vi.fn(async <Output>(recipe: Recipe<Output>, prompt: RecipePrompt) => {
+      const result = await generateText({
+        model: fixtureModel(),
+        ...prompt,
+        output: Output.object({ schema: recipe.outputSchema, name: recipe.id }),
+      });
+      return result.output;
+    }) as unknown as StageContext['callRecipe'];
+    const ctx = assessContext(callRecipe);
+
+    const result = await assessStage.run(ctx);
+
+    expect(ArticleAssessmentSchema.safeParse(result.assessment).success).toBe(true);
+    expect(callRecipe).toHaveBeenCalledTimes(1);
+    expect(ctx.callRecipeWithWeb).not.toHaveBeenCalled();
+    expect(ctx.generateImage).not.toHaveBeenCalled();
+  });
+
+  it('com nota 1, grava a avaliação e conclui, sem parar nem reescrever a produção', async () => {
+    const call = recipeCall(assessment);
+    const ctx = assessContext(call.fn);
+
+    expect(await assessStage.run(ctx)).toEqual({ assessment });
+    expect(call.calls).toHaveLength(1);
+    expect(call.calls[0]?.recipe.id).toBe(ASSESS_RECIPE_ID);
+    expect(ctx.deliver).not.toHaveBeenCalled();
+  });
+
+  it('leva ao modelo os fatos calculados sobre o publicado lido pelo readPublished', async () => {
+    const call = recipeCall(assessment);
+    const ctx = assessContext(call.fn);
+    await assessStage.run(ctx);
+    const { system, prompt } = call.calls[0]?.prompt ?? { system: '', prompt: '' };
+
+    expect(ctx.readPublished).toHaveBeenCalledTimes(1);
+    const asked = prompt.indexOf(`# ${REQUEST_LABEL}`);
+    expect(prompt.indexOf('TEXTO-DO-ARTIGO')).toBeGreaterThan(asked);
+    expect(prompt).toContain(`## ${FACTS_HEADING}`);
+    expect(prompt).toContain('- Palavras no corpo: 14');
+    expect(prompt).toContain('  - /sumiu/: não leva a nenhuma página do site');
+    expect(prompt).toContain(`  - "${REPEATED}" (já publicado em /adubacao/)`);
+    expect(system).not.toContain('TEXTO-DO-ARTIGO');
+  });
+
+  it('leva as fontes da pesquisa e os anexos no material de consulta, nunca no system', async () => {
+    const call = recipeCall(assessment);
+    await assessStage.run(assessContext(call.fn));
+    const { system, prompt } = call.calls[0]?.prompt ?? { system: '', prompt: '' };
+
+    const material = prompt.indexOf(`# ${REFERENCES_LABEL}`);
+    expect(material).toBeGreaterThan(prompt.indexOf(`## ${FACTS_HEADING}`));
+    expect(prompt.indexOf('https://a.invalid/poda')).toBeGreaterThan(material);
+    expect(prompt.indexOf('ANEXO-FICHA')).toBeGreaterThan(material);
+    expect(prompt).toContain(`# ${EXTRA_INSTRUCTIONS_LABEL}`);
+    expect(system).not.toContain('ANEXO-FICHA');
+    expect(system).not.toContain('https://a.invalid/poda');
+  });
+
+  it('sem as seções do perfil que a receita exige, falha com o motivo e sem chamada paga', async () => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    const ctx = assessContext(callRecipe, {
+      request: { ...request, profile: { theme_audience: 'Quem cuida de jardim' } },
+    });
+
+    await expect(assessStage.run(ctx)).rejects.toThrow(
+      new StageError('Perfil sem as seções exigidas: editorial_style'),
+    );
+    expect(callRecipe).not.toHaveBeenCalled();
+    expect(ctx.readPublished).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'da escrita ausente',
+      { research: previous.research },
+      'Resultado da escrita ausente ou inválido',
+    ],
+    ['da pesquisa ausente', { write: written }, 'Resultado da pesquisa ausente ou inválido'],
+  ])('com o resultado %s, falha sem chamada paga', async (_, prior, message) => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    await expect(assessStage.run(assessContext(callRecipe, { previous: prior }))).rejects.toThrow(
+      new StageError(message),
+    );
+    expect(callRecipe).not.toHaveBeenCalled();
+  });
+
+  it('com a leitura do publicado falhando, falha sem chamada paga', async () => {
+    const callRecipe = vi.fn(() => Promise.reject(new Error('chamada paga inesperada')));
+    const readPublished = vi.fn(() => Promise.reject(new StageError('Leitura falhou: network')));
+    await expect(assessStage.run(assessContext(callRecipe, { readPublished }))).rejects.toThrow(
       StageError,
     );
     expect(callRecipe).not.toHaveBeenCalled();

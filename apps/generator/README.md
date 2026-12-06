@@ -175,7 +175,17 @@ platform#1188) segue o molde da de escrita: exige as mesmas duas seções e rece
 comentário de quem revisou (numa linha), o artigo atual em JSON (título, descrição, SEO e só os
 blocos dos tipos permitidos, cada um com o seu `n`) e os tipos permitidos. Devolve `title`,
 `description`, `seo` opcional e `blocks` com `n` opcional: com ele, o bloco é mantido ou alterado;
-sem ele, é novo; o que não volta é removido (`articleCorrectSchema` estreita aos tipos do pedido).
+sem ele, é novo; o que não volta é removido (`articleCorrectSchema` estreita aos tipos do pedido). A receita de
+avaliação do artigo (`ASSESS_RECIPE_ID`, `src/recipes/article-assess.ts`; workspace#172, R1 e R3;
+platform#1182) exige as mesmas duas seções, recebe pelo pedido livre o artigo escrito e os fatos
+exatos calculados pelo código (`articleFacts`: palavras do corpo, blocos por tipo, intertítulos,
+links internos com a indicação de se levam a uma página do site, e frases de ao menos
+`REPEATED_MIN_WORDS` palavras que um conteúdo publicado já tem, até `REPEATED_MAX_COUNT`) e, no
+material de consulta, as fontes da pesquisa e os anexos (`factsFromSources`). Não lê a web e
+devolve a avaliação do contrato (`ArticleAssessmentSchema`) numa chamada só: nota, um motivo por
+critério, os três pontos do parecer e os sinais de manipulação. O schema pedido ao modelo
+(`articleAssessSchema`) tem as chaves explícitas e só os vereditos avaliados, e toda saída dele é
+válida pelo do contrato. No `fixture`, a avaliação tem nota 4 e nenhum sinal.
 
 - **Registro** (`registry.ts`): `getRecipe(id)` devolve `{ ok: true, recipe }` ou, para id
   desconhecido, `{ ok: false }`, sem lançar.
@@ -483,6 +493,13 @@ inválida, e a etapa não conclui e tenta de novo. Grava `{ seo: { title, descri
 categoryIds, tagIds, suggestions }`, com os ids sem repetição e só as sugestões de fato novas
 (sem repetir, sem diferença de caixa, o nome de uma taxonomia do site do mesmo tipo). As
 sugestões nunca viram taxonomia aqui: quem revisa decide.
+
+A etapa `assess` (workspace#172, platform#1182) avalia o artigo: com as seções exigidas (sem
+elas, `StageError` com o motivo, antes da leitura do publicado e da chamada paga), lê o resultado
+da `research` e o da `write` (ausente ou inválido, `StageError`) e o snapshot pelo
+`readPublished`, calcula os fatos e chama a receita de avaliação pelo `callRecipe`, uma vez.
+Grava `{ assessment }`. A nota só informa: com qualquer nota, inclusive 1, a etapa conclui e a
+produção segue para a entrega; a etapa nunca reescreve nem descarta o artigo.
 
 A etapa `deliver` (platform#1175) fecha a produção, sem chamada paga: lê os resultados da `write`
 e da `seo` (ausentes ou inválidos, `StageError`) e monta o artigo com o título, a descrição e os
