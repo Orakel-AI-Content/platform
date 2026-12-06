@@ -575,7 +575,10 @@ describe('etapa images', () => {
    */
   function imagesContext(
     failing: Record<string, Error> = {},
-    { onStore = false, previous = { 'image-plan': plan } } = {},
+    {
+      onStore = false,
+      previous = { 'image-plan': plan },
+    }: { onStore?: boolean; previous?: StageContext['previous'] } = {},
   ) {
     let nextId = 100;
     let current = '';
