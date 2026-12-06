@@ -9,6 +9,7 @@ import {
   RUN_RECIPE_PATH,
   TEST_CALL_PATH,
   getArticleCost,
+  getContentResearch,
   getContentRuns,
   getProductionProgress,
   getRun,
@@ -316,6 +317,12 @@ describe('consultas de execuções e de custo', () => {
     runCount: 2,
     unknownCostRunCount: 1,
   };
+  const contentResearch = {
+    siteId: 'jardim',
+    contentId: 7,
+    sources: [{ title: 'Página', url: 'https://exemplo.com/pagina' }],
+    suggestions: [{ kind: 'tag', name: 'Compostagem' }],
+  };
   const siteGenerations = {
     siteId: 'jardim',
     from: '2026-11-01',
@@ -374,6 +381,12 @@ describe('consultas de execuções e de custo', () => {
       articleCost,
     ],
     [
+      'getContentResearch',
+      (o) => getContentResearch(o, 'jardim', 7),
+      '/v1/sites/jardim/contents/7/research',
+      contentResearch,
+    ],
+    [
       'getSiteGenerations',
       (o) => getSiteGenerations(o, 'jardim', { from: '2026-11-01', to: '2026-11-30' }),
       '/v1/sites/jardim/generations?from=2026-11-01&to=2026-11-30',
@@ -430,7 +443,7 @@ describe('consultas de execuções e de custo', () => {
     it.each([
       [
         '200 fora do contrato',
-        json(200, { ...(body as object), runCount: -1, id: '', productionId: '' }),
+        json(200, { ...(body as object), runCount: -1, id: '', productionId: '', contentId: 0 }),
       ],
       ['200 que não é JSON', new Response('<html>', { status: 200 })],
       ['erro fora do contrato', json(500, { message: 'oops' })],
@@ -495,6 +508,16 @@ describe('consultas de execuções e de custo', () => {
     );
   });
 
+  it('fonte sem endereço ou sugestão de tipo desconhecido vira contract', async () => {
+    for (const body of [
+      { ...contentResearch, sources: [{ title: 'Página', url: '' }] },
+      { ...contentResearch, suggestions: [{ kind: 'series', name: 'Série' }] },
+    ]) {
+      const result = await getContentResearch(queryClient(json(200, body)).options, 'jardim', 7);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'contract' } });
+    }
+  });
+
   it('codifica os segmentos do caminho', async () => {
     const { doFetch, options } = queryClient(json(200, { ...siteCost, siteId: 'a/b ç' }));
     await getSiteCost(options, 'a/b ç', { from: '2026-11-01', to: '2026-11-30' });
@@ -513,6 +536,11 @@ describe('consultas de execuções e de custo', () => {
       (o: GeneratorClientOptions) => getArticleCost(o, 'jardim', 0),
     ],
     ['custo de site vazio', (o: GeneratorClientOptions) => getArticleCost(o, '', 7)],
+    [
+      'fontes de conteúdo não positivo',
+      (o: GeneratorClientOptions) => getContentResearch(o, 'jardim', 0),
+    ],
+    ['fontes de site vazio', (o: GeneratorClientOptions) => getContentResearch(o, '', 7)],
     [
       'gerações com data fora do formato',
       (o: GeneratorClientOptions) =>

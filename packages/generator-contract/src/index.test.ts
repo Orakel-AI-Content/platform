@@ -31,6 +31,7 @@ import {
   COMMENT_MAX_LENGTH,
   CORRECTION_PIPELINE_ID,
   CONTRACT_VERSION,
+  ContentResearchSchema,
   ContentRunsSchema,
   ERROR_CODES,
   EXAMPLE_RECIPE_ID,
@@ -1462,5 +1463,34 @@ describe('avaliação do artigo', () => {
         ArticleAssessmentSchema.safeParse({ ...assessment, manipulationSignals: [signal] }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe('fontes e sugestões do conteúdo', () => {
+  const research = {
+    siteId: 'site-a',
+    contentId: 42,
+    sources: [{ title: 'Página', url: 'https://exemplo.com/pagina' }],
+    suggestions: [{ kind: 'tag', name: 'Nova tag' }],
+  };
+
+  it('aceita as fontes e as sugestões, e as duas listas vazias', () => {
+    expect(ContentResearchSchema.parse(research)).toEqual(research);
+    expect(
+      ContentResearchSchema.safeParse({ ...research, sources: [], suggestions: [] }).success,
+    ).toBe(true);
+  });
+
+  it('recusa fonte sem endereço e sugestão de tipo desconhecido', () => {
+    expect(
+      ContentResearchSchema.safeParse({ ...research, sources: [{ title: 'Página', url: '' }] })
+        .success,
+    ).toBe(false);
+    expect(
+      ContentResearchSchema.safeParse({
+        ...research,
+        suggestions: [{ kind: 'series', name: 'Série' }],
+      }).success,
+    ).toBe(false);
   });
 });

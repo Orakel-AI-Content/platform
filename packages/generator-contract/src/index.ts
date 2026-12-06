@@ -773,6 +773,26 @@ export const ArticleCostSchema = z
   .refine((value) => sameTotals(value, sumTotals(value.productions)), TOTAL_DIFFERS_FROM_ITEMS);
 export type ArticleCost = z.infer<typeof ArticleCostSchema>;
 
+/** Uma página consultada pela pesquisa do artigo: as ferramentas a leram, não o modelo a citou. */
+export const ResearchSourceSchema = z.object({
+  title: z.string().min(1),
+  url: z.string().min(1),
+});
+export type ResearchSource = z.infer<typeof ResearchSourceSchema>;
+
+/**
+ * Fontes e taxonomias sugeridas de um conteúdo (workspace#171), da produção `article` concluída
+ * mais recente que o entregou; sem ela, as duas listas vêm vazias. As sugestões só viram
+ * taxonomia se quem revisa aceitar.
+ */
+export const ContentResearchSchema = z.object({
+  siteId: RunSourceSchema.shape.siteId,
+  contentId: z.number().int().positive(),
+  sources: z.array(ResearchSourceSchema),
+  suggestions: z.array(TaxonomySuggestionSchema),
+});
+export type ContentResearch = z.infer<typeof ContentResearchSchema>;
+
 const productionLineFields = {
   kind: z.literal('article_production'),
   productionId: ProductionIdSchema,
