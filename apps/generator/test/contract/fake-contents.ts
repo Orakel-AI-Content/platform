@@ -1,6 +1,8 @@
 // Rota interna de conteúdos do Backoffice, simulada para os testes de contrato (platform#1074):
 // cria o conteúdo na primeira entrega de uma chave (201) e devolve o mesmo na repetição (200),
-// como o `createForReview` com `deliveryKey`. Guarda cada chamada recebida.
+// como o `createForReview` com `deliveryKey`. Guarda cada chamada recebida, com a avaliação quando
+// a entrega a leva (platform#1184).
+import type { ArticleAssessment } from '@orakel/generator-contract';
 import {
   createContentDeliverer,
   type DeliverContent,
@@ -13,7 +15,12 @@ export type ContentsCall = {
   readonly method: string;
   readonly url: string;
   readonly authorization: string | null;
-  readonly body: { siteId: string; deliveryKey: string; content: DeliveredContent };
+  readonly body: {
+    siteId: string;
+    deliveryKey: string;
+    content: DeliveredContent;
+    assessment?: ArticleAssessment;
+  };
 };
 
 export type FakeContents = {

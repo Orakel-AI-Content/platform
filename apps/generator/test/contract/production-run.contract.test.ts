@@ -278,6 +278,7 @@ describe('produção em etapas', () => {
       authorization: `Bearer ${GENERATOR_TOKEN}`,
       body: { siteId: 'jardim', deliveryKey: deliveryKeyOf(id) },
     });
+    expect(delivered?.body).not.toHaveProperty('assessment');
     expect(
       ContentSchema.safeParse({ ...delivered?.body.content, id: 1 }).error?.issues,
     ).toBeUndefined();

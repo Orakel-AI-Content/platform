@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { BlockSchema, ContentSchema } from '@orakel/content-model/v1';
 import {
+  ArticleAssessmentSchema,
   ASSESS_RECIPE_ID,
   IMAGE_PLAN_RECIPE_ID,
   type ImagePlanRecipeOutput,
@@ -9,7 +10,7 @@ import {
   SEO_RECIPE_ID,
   WRITE_RECIPE_ID,
 } from '@orakel/generator-contract';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,7 +46,8 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 // pelo modelo de conteúdo, a `seo`, com título e descrição nos limites e ids de taxonomias do site
 // lido, a `image-plan`, com a capa e as imagens do corpo em posições do artigo escrito, e a
 // `assess`, com a avaliação; a execução de cada receita fica ligada à sua etapa. A `deliver` (platform#1175) fecha a produção com o artigo
-// entregue à rota interna do Backoffice (simulada), "em revisão", e o `contentId` na produção.
+// entregue à rota interna do Backoffice (simulada), "em revisão", com a avaliação gravada pela
+// `assess` no mesmo pedido (platform#1184), e o `contentId` na produção.
 
 const logger = pino({ level: 'silent' });
 
@@ -339,6 +341,15 @@ describe('entrega do artigo do pipeline article', () => {
     return productionId;
   }
 
+  /** A avaliação que a etapa `assess` gravou para a produção. */
+  async function assessed(id: number) {
+    const [step] = await db
+      .select()
+      .from(productionSteps)
+      .where(and(eq(productionSteps.productionId, id), eq(productionSteps.step, ASSESS_STAGE_ID)));
+    return ArticleAssessmentSchema.parse((step?.result as { assessment?: unknown }).assessment);
+  }
+
   async function production(id: number) {
     const [row] = await db.select().from(productions).where(eq(productions.id, id));
     if (row === undefined) throw new Error(`produção ${String(id)} ausente`);
@@ -382,6 +393,7 @@ describe('entrega do artigo do pipeline article', () => {
     const { body } = contents.calls[0] as ContentsCall;
     expect(body.siteId).toBe('exemplo-a');
     expect(body.deliveryKey).toBe(deliveryKeyOf(id));
+    expect(body.assessment).toEqual(await assessed(id));
     const content = ContentSchema.parse({ id: 101, ...body.content });
     expect(content.kind).toBe('article');
     expect(content.title).toBe(writtenTitle);
@@ -394,7 +406,7 @@ describe('entrega do artigo do pipeline article', () => {
     expect(content.coverMediaId).toBeUndefined();
   });
 
-  it('repetir a entrega da mesma produção manda a mesma chave e não cria outro conteúdo', async () => {
+  it('repetir a entrega da mesma produção manda a mesma chave e a mesma avaliação e não cria outro conteúdo', async () => {
     const contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
     const id = await untilDeliver(await exampleSnapshot());
     // O Backoffice cria o conteúdo (201) e o motor cai antes de gravar a etapa.
@@ -418,6 +430,8 @@ describe('entrega do artigo do pipeline article', () => {
       deliveryKeyOf(id),
       deliveryKeyOf(id),
     ]);
+    const assessment = await assessed(id);
+    expect(contents.calls.map((call) => call.body.assessment)).toEqual([assessment, assessment]);
     expect(contents.created.size).toBe(1);
     expect(await production(id)).toMatchObject({ state: 'completed', contentId: 101 });
   });
@@ -442,6 +456,7 @@ describe('entrega do artigo do pipeline article', () => {
     expect(refused).toBe(slug);
     expect(suffixed).toBe(`${String(slug)}-${String(second)}`);
     expect(contents.calls[2]?.body.deliveryKey).toBe(deliveryKeyOf(second));
+    expect(contents.calls[2]?.body.assessment).toEqual(await assessed(second));
   });
 
   it('conteúdo recusado pelo Backoffice falha a etapa, com os códigos das issues no motivo', async () => {
