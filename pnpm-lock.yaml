@@ -608,6 +608,9 @@ importers:
       '@orakel/content-model':
         specifier: workspace:*
         version: link:../../packages/content-model
+      '@orakel/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@orakel/generator-contract':
         specifier: workspace:*
         version: link:../../packages/generator-contract

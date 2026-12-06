@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { BlockSchema, ContentSchema } from '@orakel/content-model/v1';
 import {
+  ASSESS_RECIPE_ID,
   IMAGE_PLAN_RECIPE_ID,
   type ImagePlanRecipeOutput,
   ProduceArticleRequestSchema,
@@ -25,6 +26,7 @@ import { singleModel } from '../../src/llm/model.ts';
 import { FIXTURE_PAGE } from '../../src/llm/search.ts';
 import {
   ARTICLE_PIPELINE_ID,
+  ASSESS_STAGE_ID,
   DELIVER_STAGE_ID,
   IMAGE_PLAN_STAGE_ID,
   RESEARCH_STAGE_ID,
@@ -37,12 +39,12 @@ import { startProduction } from '../../src/productions/start.ts';
 import { fakeContents, type ContentsCall } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
-// Pipeline do artigo (platform#1172, platform#1173, platform#1174, platform#1200) no Postgres de
-// verdade, pelo registro real: em modo `fixture`, a etapa `research` conclui sem rede com o
-// roteiro e as fontes no resultado gravado, a `write`, com o corpo em blocos válidos pelo modelo
-// de conteúdo, a `seo`, com título e descrição nos limites e ids de taxonomias do site lido, e a
-// `image-plan`, com a capa e as imagens do corpo em posições do artigo escrito; a execução de cada
-// receita fica ligada à sua etapa. A `deliver` (platform#1175) fecha a produção com o artigo
+// Pipeline do artigo (platform#1172, platform#1173, platform#1174, platform#1200, platform#1182)
+// no Postgres de verdade, pelo registro real: em modo `fixture`, a etapa `research` conclui sem
+// rede com o roteiro e as fontes no resultado gravado, a `write`, com o corpo em blocos válidos
+// pelo modelo de conteúdo, a `seo`, com título e descrição nos limites e ids de taxonomias do site
+// lido, a `image-plan`, com a capa e as imagens do corpo em posições do artigo escrito, e a
+// `assess`, com a avaliação; a execução de cada receita fica ligada à sua etapa. A `deliver` (platform#1175) fecha a produção com o artigo
 // entregue à rota interna do Backoffice (simulada), "em revisão", e o `contentId` na produção.
 
 const logger = pino({ level: 'silent' });
@@ -258,6 +260,49 @@ describe('pipeline do artigo em modo fixture', () => {
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
   });
+
+  it('a etapa assess, depois da image-plan, grava a avaliação e segue para a entrega, sem rede', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const readPublished = await exampleSnapshot();
+    const request = ProduceArticleRequestSchema.parse({
+      siteId: 'exemplo-a',
+      pipelineId: ARTICLE_PIPELINE_ID,
+      brief: 'Como podar roseiras no inverno.',
+      blockTypes: ['text'],
+      profile: {
+        theme_audience: 'Quem cuida de jardim',
+        editorial_style: 'Didático',
+        visual_style: 'Fotos claras, com luz natural.',
+      },
+    });
+    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const productionId = Number(started.productionId);
+
+    await runStage(deps(), { productionId, stage: RESEARCH_STAGE_ID });
+    await runStage(deps(), { productionId, stage: WRITE_STAGE_ID });
+    await runStage(deps({ readPublished }), { productionId, stage: SEO_STAGE_ID });
+    await runStage(deps(), { productionId, stage: IMAGE_PLAN_STAGE_ID });
+    const outcome = await runStage(deps({ readPublished }), {
+      productionId,
+      stage: ASSESS_STAGE_ID,
+    });
+
+    const steps = await db
+      .select()
+      .from(productionSteps)
+      .where(eq(productionSteps.productionId, productionId));
+    const assess = steps.find((row) => row.step === ASSESS_STAGE_ID);
+    const rows = await db.select().from(executions);
+    expect(outcome).toBe('completed_stage');
+    expect(assess?.result).toEqual({ assessment: FIXTURE_RECIPE_OUTPUTS[ASSESS_RECIPE_ID] });
+    expect(rows.find((row) => row.recipeId === ASSESS_RECIPE_ID)).toMatchObject({
+      stepId: assess?.id,
+      outcome: 'succeeded',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
 });
 
 describe('entrega do artigo do pipeline article', () => {
@@ -265,7 +310,7 @@ describe('entrega do artigo do pipeline article', () => {
   const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
   const writtenTitle = (FIXTURE_RECIPE_OUTPUTS[WRITE_RECIPE_ID] as { title: string }).title;
 
-  /** Produção `article` no site de exemplo, rodada até a etapa `image-plan`, pronta para a entrega. */
+  /** Produção `article` no site de exemplo, rodada até a etapa `assess`, pronta para a entrega. */
   async function untilDeliver(readPublished: RunStageDeps['readPublished']): Promise<number> {
     const request = ProduceArticleRequestSchema.parse({
       siteId: 'exemplo-a',
@@ -282,7 +327,13 @@ describe('entrega do artigo do pipeline article', () => {
     const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
     const productionId = Number(started.productionId);
-    for (const stage of [RESEARCH_STAGE_ID, WRITE_STAGE_ID, SEO_STAGE_ID, IMAGE_PLAN_STAGE_ID]) {
+    for (const stage of [
+      RESEARCH_STAGE_ID,
+      WRITE_STAGE_ID,
+      SEO_STAGE_ID,
+      IMAGE_PLAN_STAGE_ID,
+      ASSESS_STAGE_ID,
+    ]) {
       await runStage(deps({ readPublished }), { productionId, stage });
     }
     return productionId;

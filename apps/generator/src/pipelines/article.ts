@@ -1,7 +1,7 @@
 // Pipeline do artigo (workspace#171): a produção real de um artigo, etapa por etapa — pesquisa
-// (platform#1172), escrita (platform#1173), SEO (platform#1174), plano de imagens (platform#1200)
-// e entrega (platform#1175). É o padrão do Backoffice (GENERATOR_ARTICLE_PIPELINE): a geração
-// diária e o disparo de uma pauta o pedem.
+// (platform#1172), escrita (platform#1173), SEO (platform#1174), plano de imagens (platform#1200),
+// avaliação (platform#1182) e entrega (platform#1175). É o padrão do Backoffice
+// (GENERATOR_ARTICLE_PIPELINE): a geração diária e o disparo de uma pauta o pedem.
 //
 // `research`: a receita de pesquisa, pela leitura externa (`callRecipeWithWeb`), com a pauta no
 // bloco do pedido e os anexos no material de consulta, nunca no `system`. Grava o roteiro e as
@@ -30,6 +30,13 @@
 // ou repetida, faz a etapa falhar e tentar de novo. Grava a capa e as imagens do corpo (descrição,
 // texto alternativo e posição); não gera imagem nenhuma.
 //
+// `assess`: a receita de avaliação (workspace#172, platform#1182), pela chamada sem web, numa
+// chamada só. O código calcula os fatos exatos do artigo escrito (tamanho, blocos, links internos
+// e trechos repetidos contra o snapshot do `readPublished`) e os leva no bloco do pedido, com o
+// artigo; as fontes da pesquisa e os anexos vão no material de consulta. Grava a avaliação, no
+// formato do contrato. A nota só informa: com qualquer nota, a produção segue para a etapa
+// seguinte, e a etapa nunca reescreve nem descarta o artigo.
+//
 // `deliver`: sem chamada paga, monta o artigo com o título, a descrição e os blocos da `write`, o
 // SEO, as categorias e as tags da `seo` e o autor do pedido, e o entrega ao Backoffice, que o cria
 // "em revisão". O slug sai do título; se o Backoffice recusar só porque o slug já está em uso no
@@ -42,6 +49,12 @@ import {
 } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { DeliveryRefusedError, type DeliveredContent } from '../backoffice/contents.ts';
+import {
+  articleAssessRecipe,
+  articleFacts,
+  assessReferences,
+  assessRequest,
+} from '../recipes/article-assess.ts';
 import {
   articleImagePlanRecipe,
   imagePlanRequest,
@@ -73,6 +86,7 @@ export const RESEARCH_STAGE_ID = 'research';
 export const WRITE_STAGE_ID = 'write';
 export const SEO_STAGE_ID = 'seo';
 export const IMAGE_PLAN_STAGE_ID = 'image-plan';
+export const ASSESS_STAGE_ID = 'assess';
 export const DELIVER_STAGE_ID = 'deliver';
 
 /** O resultado gravado pela etapa `research`, como a `write` o lê. */
@@ -248,6 +262,31 @@ export const imagePlanStage: Stage = {
   },
 };
 
+export const assessStage: Stage = {
+  id: ASSESS_STAGE_ID,
+  run: async ({ request, previous, callRecipe, readPublished }) => {
+    const missing = missingSections(articleAssessRecipe, request.profile);
+    if (missing.length > 0) {
+      throw new StageError(`Perfil sem as seções exigidas: ${missing.join(', ')}`);
+    }
+    const research = ResearchResultSchema.safeParse(previous[RESEARCH_STAGE_ID]);
+    if (!research.success) throw new StageError('Resultado da pesquisa ausente ou inválido');
+    const written = WriteResultSchema.safeParse(previous[WRITE_STAGE_ID]);
+    if (!written.success) throw new StageError('Resultado da escrita ausente ou inválido');
+    const facts = articleFacts(written.data.blocks, await readPublished());
+
+    const prompt = buildRecipePrompt(
+      articleAssessRecipe,
+      request.profile,
+      request.extraInstructions,
+      assessReferences(request.attachments, research.data.sources),
+      assessRequest({ article: written.data, facts }),
+    );
+    const assessment = await callRecipe(articleAssessRecipe, prompt);
+    return { assessment };
+  },
+};
+
 /** Código com que o Backoffice recusa um slug já usado por outro conteúdo do site. */
 export const SLUG_IN_USE_CODE = 'content.slug_in_use';
 
@@ -323,5 +362,5 @@ export const deliverStage: Stage = {
 
 export const articlePipeline: Pipeline = {
   id: ARTICLE_PIPELINE_ID,
-  stages: [researchStage, writeStage, seoStage, imagePlanStage, deliverStage],
+  stages: [researchStage, writeStage, seoStage, imagePlanStage, assessStage, deliverStage],
 };

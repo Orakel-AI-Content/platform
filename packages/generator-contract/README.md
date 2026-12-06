@@ -61,6 +61,9 @@ A receita de escrita do artigo (`WRITE_RECIPE_ID`) não tem schema de saída aqu
 blocos deriva do `@orakel/content-model/v1`, de que o contrato não depende, e o schema fica no
 motor.
 
+A receita de avaliação do artigo (`ASSESS_RECIPE_ID`, `article-assess`) devolve o
+`ArticleAssessmentSchema` (seção "Avaliação do artigo", abaixo), numa chamada só.
+
 Seções do perfil (`PROFILE_SECTION_IDS`): `theme_audience` (tema e público), `editorial_style`
 (linha editorial e estilo), `seo`, `monetization`, `visual_style` e `fact_sheet` (ficha de
 fatos, como texto). `output` e `currentOutput` não têm formato no envelope: cada receita

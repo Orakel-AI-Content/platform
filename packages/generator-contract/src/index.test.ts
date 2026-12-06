@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ArticleAssessmentSchema,
+  ASSESS_RECIPE_ID,
   ArticleCostSchema,
   ASSESSMENT_CRITERIA,
   ATTACHMENT_MAX_LENGTH,
@@ -1347,6 +1348,12 @@ describe('saída da receita de pesquisa do artigo', () => {
 });
 
 describe('avaliação do artigo', () => {
+  it('a receita tem id próprio', () => {
+    for (const other of [RESEARCH_RECIPE_ID, WRITE_RECIPE_ID, SEO_RECIPE_ID]) {
+      expect(ASSESS_RECIPE_ID).not.toBe(other);
+    }
+  });
+
   /** Cópia do objeto sem uma chave. */
   const without = <T extends object>(value: T, key: keyof T) =>
     Object.fromEntries(Object.entries(value).filter(([entry]) => entry !== key));
