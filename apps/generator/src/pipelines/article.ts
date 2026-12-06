@@ -28,7 +28,7 @@
 // artigo; as fontes da pesquisa e os anexos vão no material de consulta. Grava a avaliação, no
 // formato do contrato. A nota só informa: com qualquer nota, a produção segue para a etapa
 // seguinte, e a etapa nunca reescreve nem descarta o artigo.
-import { ResearchRecipeOutputSchema } from '@orakel/generator-contract';
+import { ResearchRecipeOutputSchema, TaxonomySuggestionSchema } from '@orakel/generator-contract';
 import { z } from 'zod';
 import {
   articleAssessRecipe,
@@ -147,6 +147,14 @@ export const WriteResultSchema = z.object({
       ]),
     )
     .min(1),
+});
+
+/** O resultado gravado pela etapa `seo`, como a consulta das fontes e sugestões o lê. */
+export const SeoResultSchema = z.object({
+  seo: z.object({ title: z.string().min(1), description: z.string().min(1) }),
+  categoryIds: z.array(z.number().int().positive()).min(1),
+  tagIds: z.array(z.number().int().positive()),
+  suggestions: z.array(TaxonomySuggestionSchema),
 });
 
 export const seoStage: Stage = {
