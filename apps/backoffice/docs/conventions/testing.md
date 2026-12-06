@@ -8,10 +8,6 @@ Complementa `docs/conventions/testing.md` da raiz só com o que é desta unidade
 | `test:contract` | `vitest.contract.config.ts` | `DATABASE_URL` (Postgres limpo)    |
 | `test:e2e`      | `playwright.config.ts`      | `pnpm local:up && pnpm local:seed` |
 
-E2E de telas (#474): `pnpm exec playwright test --project=telas`, nesta pasta, com um Postgres
-na `DATABASE_URL` (ou `E2E_DATABASE_URL`). Precisa só do Chromium do Playwright. Numa sessão,
-`pnpm local:e2e:telas <área>` na raiz (#477) faz o mesmo com um banco só da sessão, sem build.
-
 Pronto, numa tarefa: `lint`, `typecheck`, `test` e, se tocar o domínio, `test:contract`
 (ADR 0017 da raiz). O E2E local é opcional.
 
@@ -47,22 +43,12 @@ CLICKHOUSE_PASSWORD=orakel-ci -p 127.0.0.1:58123:8123 clickhouse/clickhouse-serv
   `Seq Scan` é o plano certo (lê a tabela inteira) e não diria nada: por isso os vizinhos. A
   busca sem acento e o filtro das listas no cliente têm o caso de 2.000 itens no unitário de
   `useListState`.
-- **E2E** (`test/e2e/`): só fluxos críticos (ADR 0019 da raiz), em duas camadas (#474). O
-  padrão do `playwright.config.ts` é o projeto `telas`: o próprio Playwright
-  sobe o Next (`next start` com `CI`, `next dev` fora dele, porta `E2E_TELAS_PORT`, 3100 por
-  padrão) e um access-mock (`E2E_ACCESS_PORT`, 8790). O `globalSetup` migra o banco e semeia os
-  usuários de teste e `exemplo-a`/`exemplo-b`. Não há Caddy, S3, worker nem build-runner; no CI,
-  é o job `e2e-telas` do `ci.yml`. O teste que só a pilha prova (sessão do Access pelo Caddy,
-  S3 e worker, build) leva `{ tag: '@stack' }` e fica fora do `telas`. Com
-  `E2E_STACK=1` (o `test:e2e` e o `local:e2e:area` já passam), a suíte inteira roda no projeto
-  `chromium`, contra a pilha: por padrão, a imagem `backoffice:local` do compose. A sessão vem
+- **E2E** (`test/e2e/`): só fluxos críticos (ADR 0019 da raiz), todos contra a pilha local e
+  com `{ tag: '@stack' }`: por padrão, a imagem `backoffice:local` do compose. O projeto `stack`
+  do `playwright.config.ts` é o do `e2e.yml`; o `chromium`, o do `local:e2e:area`. A sessão vem
   de `asRole(page, papel)` (`test/e2e/auth.ts`): o JWT da rota de token do access-mock, no
-  header `cf-access-jwt-assertion` e no cookie `CF_Authorization`, valendo para as duas
-  camadas. Login pela tela do mock só no teste da sessão do Access. Numa sessão,
-  o E2E é opcional e só da área tocada: `pnpm local:e2e:telas <arquivo sem .spec.ts>`, na raiz,
-  roda o `telas` com `next dev`, numa das vagas da máquina, num banco copiado por TEMPLATE de
-  `orakel_e2e_template` (ADR 0017 da raiz). O `playwright.config.ts` usa o `E2E_DATABASE_URL` no
-  lugar da `DATABASE_URL` nos specs, na limpeza e no `globalSetup`. Contra a pilha local:
+  header `cf-access-jwt-assertion` e no cookie `CF_Authorization`. Login pela tela do mock só no
+  teste da sessão do Access. Numa sessão, o E2E é opcional e só da área tocada:
   `pnpm local:e2e:area <arquivo sem .spec.ts>` (ou `smoke`), na raiz.
 - **Quando escrever E2E** (ADR 0019 da raiz): só para um fluxo crítico novo (gravação pela
   tela, permissão por papel, publicação), nunca por tela nova ou alterada. Teclado, foco, tema e axe

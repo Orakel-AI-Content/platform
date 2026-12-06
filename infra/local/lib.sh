@@ -68,8 +68,8 @@ try_lock() {
   echo $$ >"$1/pid"
 }
 
-# Ocupa uma das E2E_SLOTS vagas do E2E na máquina (padrão 2), divididas entre o local:e2e:area
-# e o local:e2e:telas; com todas ocupadas por outras sessões, espera em vez de disputar CPU.
+# Ocupa uma das E2E_SLOTS vagas do E2E na máquina (padrão 2), usadas pelo local:e2e:area; com
+# todas ocupadas por outras sessões, espera em vez de disputar CPU.
 # Define e2e_slot (o número, de 1 a E2E_SLOTS) e e2e_slot_dir; quem chama apaga o diretório na
 # saída.
 take_e2e_slot() {

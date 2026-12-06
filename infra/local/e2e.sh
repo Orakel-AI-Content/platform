@@ -2,8 +2,8 @@
 # pnpm local:e2e:area <área>[,<área>…] | smoke [argumentos do playwright]: o E2E do Backoffice
 # só da área tocada (o arquivo test/e2e/<área>.spec.ts) ou só as jornadas @smoke. Antes de
 # abrir o navegador, ocupa uma das E2E_SLOTS vagas (padrão 2) da máquina; com todas ocupadas
-# por outras sessões, espera em vez de disputar CPU. No CI, o `telas` roda em todo PR (ci.yml) e
-# os @stack, no E2E completo (e2e.yml).
+# por outras sessões, espera em vez de disputar CPU. No CI, o E2E completo (e2e.yml) roda os
+# mesmos testes, fora do PR.
 set -eu
 cd "$(dirname "$0")/../.."
 . infra/local/lib.sh
@@ -24,6 +24,5 @@ take_e2e_slot
 trap 'rm -rf "$e2e_slot_dir"' EXIT
 trap 'exit 130' INT TERM
 
-# Contra a pilha local (E2E_STACK=1): a camada `telas`, sem Docker, é o padrão do config. Na
-# pilha, o `chromium` tem a suíte inteira; o `stack` (só os @stack, do e2e.yml) repetiria testes.
-E2E_STACK=1 pnpm --filter @orakel/backoffice exec playwright test --project=chromium "$@"
+# Contra a pilha local. Um projeto só: o `stack` (do e2e.yml) repetiria os mesmos testes.
+pnpm --filter @orakel/backoffice exec playwright test --project=chromium "$@"

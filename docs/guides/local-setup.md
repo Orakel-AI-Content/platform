@@ -83,7 +83,7 @@ Com o ambiente da "Primeira vez" no ar e o `exemplo-a` publicado:
 
 ```sh
 pnpm --filter @orakel/backoffice exec playwright install --with-deps chromium   # uma vez por versão do Playwright
-pnpm local:e2e             # Playwright contra https://admin.orakel.localhost (E2E_STACK=1)
+pnpm local:e2e             # Playwright contra https://admin.orakel.localhost
 ```
 
 O `--with-deps` instala, no Linux, as bibliotecas do sistema que o Chromium usa (pede root ou
@@ -117,39 +117,12 @@ pnpm worktree list
 O `backoffice-web` e o Caddy do compose são um só para todas as sessões: recriá-los com a
 imagem de uma branch troca o Backoffice que as outras estão testando, e o `local:images`
 regrava a tag `local`. Uma tarefa fica pronta sem E2E (`lint`, `typecheck`, `test` e,
-se tocar o domínio, `test:contract`; ADR 0017). O E2E local é opcional e só
-na camada de telas, a partir do worktree:
-
-```sh
-pnpm local:e2e:telas sites,revisao     # num worktree sem .env.local:
-ORAKEL_ENV_FILE=<raiz>/.env.local pnpm local:e2e:telas sites
-```
-
-- **Sem build nem Docker a mais:** sobe só o `postgres` do compose (se não estiver no ar) e
-  constrói os pacotes do workspace que o Backoffice importa (cache do turbo). O Playwright sobe
-  o `next dev` do worktree, que compila cada rota na primeira visita, e um access-mock no host.
-  O `.env.local` não é executado: chega ao Playwright pelo `--env-file` do Node.
-- **Vagas:** antes de abrir o navegador, ocupa uma das `E2E_SLOTS` vagas da máquina (padrão
-  2), as mesmas do `local:e2e:area`; com todas ocupadas, espera. A vaga N tem o banco
-  `orakel_e2e_N`, o Next na porta 3100+N e o access-mock na 8790+N. Cada execução usa
-  `E2E_WORKERS` workers (padrão 2). Uma execução por worktree: o `next dev` trava o
-  `.next/dev`, e a segunda sai com "Another next dev server is already running".
-- **Banco da sessão:** cópia por `CREATE DATABASE … TEMPLATE orakel_e2e_template`. O template
-  é um banco próprio (o TEMPLATE exige a origem sem conexões, e o compartilhado sempre tem),
-  semeado pelo `globalSetup` da camada (migrações, usuários de teste, `exemplo-a` e
-  `exemplo-b`) e depois fechado para conexões. A impressão das migrações, das fixtures, de
-  `infra/local/seeds/sites.json` e do `globalSetup` fica no comentário do template; quando
-  muda, a execução seguinte o recria. Na saída (sucesso, falha ou Ctrl+C), o banco da vaga é
-  apagado; o template fica.
-- Só a área tocada, nunca a suíte inteira: as telas rodam no PR (job `e2e-telas`) e a pilha
-  completa, fora dele (`e2e.yml`). Argumentos a mais vão para o Playwright (ex.: `--list`,
-  `-g <título>`).
-
-Contra a pilha local (`E2E_STACK=1`, com o ambiente compartilhado no ar):
+se tocar o domínio, `test:contract`; ADR 0017). O E2E local é opcional e roda
+contra a pilha local, com o ambiente compartilhado no ar:
 
 - `pnpm local:e2e:area <área>[,<área>…]` roda `apps/backoffice/test/e2e/<área>.spec.ts` no
-  projeto `chromium`; `pnpm local:e2e:area smoke` roda as jornadas marcadas com `@smoke` (uma
-  por área). Ocupa uma das mesmas vagas.
+  projeto `chromium`; `pnpm local:e2e:area smoke` roda as jornadas marcadas com `@smoke`.
+  Ocupa uma das `E2E_SLOTS` vagas da máquina (padrão 2); com todas ocupadas, espera.
 
 ## Comandos
 
@@ -168,7 +141,6 @@ Contra a pilha local (`E2E_STACK=1`, com o ambiente compartilhado no ar):
 | `pnpm local:reset`                                          | Para e **apaga os volumes**                                                         |
 | `pnpm local:images`                                         | Reconstrói as imagens depois de mudar o código (tags de produção, SHA do commit)    |
 | `pnpm local:e2e`                                            | E2E completo com Playwright                                                         |
-| `pnpm local:e2e:telas <área>`                               | E2E de telas de uma área, sem build, numa das vagas                                 |
 | `pnpm local:e2e:area <área>` · `smoke`                      | E2E de uma área ou só os `@smoke`, numa das vagas da máquina                        |
 | `infra/local/compose.sh <args>`                             | Qualquer comando do compose com os arquivos certos                                  |
 

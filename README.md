@@ -146,12 +146,11 @@ site, como qualquer outro.
 
 ### Testes E2E (Playwright)
 
-| Quero…                                               | Comando                                 |
-| ---------------------------------------------------- | --------------------------------------- |
-| E2E de telas de uma área, sem Docker (só o Postgres) | `pnpm local:e2e:telas <área>[,<área>…]` |
-| E2E de uma área contra o ambiente local              | `pnpm local:e2e:area <área>[,<área>…]`  |
-| Só as jornadas `@smoke` contra o ambiente local      | `pnpm local:e2e:area smoke`             |
-| E2E completo contra o ambiente local                 | `pnpm local:e2e`                        |
+| Quero…                                          | Comando                                |
+| ----------------------------------------------- | -------------------------------------- |
+| E2E de uma área contra o ambiente local         | `pnpm local:e2e:area <área>[,<área>…]` |
+| Só as jornadas `@smoke` contra o ambiente local | `pnpm local:e2e:area smoke`            |
+| E2E completo contra o ambiente local            | `pnpm local:e2e`                       |
 
 Áreas = arquivos `apps/backoffice/test/e2e/<área>.spec.ts` (ex.: `sites`, `midia`, `revisao`).
 O E2E do Backoffice cobre só fluxos críticos (ADR 0019); tela nova exige teste de contrato do
