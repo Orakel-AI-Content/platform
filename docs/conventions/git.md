@@ -27,7 +27,7 @@ Consulte ao criar branch, commit, PR ou release.
 - **Major:** muda o schema da API ou exige migração de configuração.
 - **Minor:** funcionalidades. **Patch:** correções.
 - Merge na `main` não cria release. Imagens do backoffice e serviços são publicadas
-  pelo `images.yml` a cada merge, com tag = SHA do commit.
+  pelo `deploy.yml` a cada entrega, disparada à mão, com tag = SHA do commit.
 
 ## Workflow orakel
 

@@ -98,7 +98,7 @@ decisions:
     {
       value: 'turbo prune --docker por unidade; alvos e tags em docker/docker-bake.hcl (mesmas tags local e produção)',
       source: inferred,
-      input_ref: 'Comandos — local:images; CI — images.yml',
+      input_ref: 'Comandos — local:images; CI — deploy.yml',
     }
   monorepo.claude_sessions:
     {
@@ -115,7 +115,7 @@ decisions:
       O agregador é job do backoffice-worker (ADR 0009); uma imagem do backoffice serve web,
       worker e build-runner.
     source: user
-    input_ref: 'Estrutura; packages/events; CI — images.yml'
+    input_ref: 'Estrutura; packages/events; CI — deploy.yml'
   architecture.communication:
     {
       value: 'API de exportação NDJSON em streaming (schemaVersion), leitura ao vivo para visualização, Publish API, eventos HTTP /_e/* → AE e Cloudflare Queues',
@@ -302,7 +302,7 @@ decisions:
     }
   ops.ci:
     {
-      value: 'GitHub Actions sem segredos: ci.yml (filtros de caminho, turbo --affected, fixtures NDJSON para os sites de exemplo), images.yml (bake → GHCR, tag = SHA, mantém 30 versões), release.yml (workflow_dispatch com version, cria a tag site-builder-vX.Y.Z ao final), e2e.yml (pilha completa: só disparo manual e label e2e:completo; ADR 0017)',
+      value: 'GitHub Actions sem segredos: ci.yml (filtros de caminho, turbo --affected, fixtures NDJSON para os sites de exemplo), deploy.yml (entrega por disparo manual: bake, E2E completo, GHCR com tag = SHA, mantém 30 versões e implanta; ADR 0039), release.yml (workflow_dispatch com version, cria a tag site-builder-vX.Y.Z ao final), e2e.yml (pilha completa: só disparo manual e label e2e:completo; ADR 0017)',
       source: input,
       input_ref: 'CI',
     }
@@ -409,7 +409,7 @@ structure:
     ├── tooling/{tsconfig, eslint-config, prettier-config, vitest-config}   # + build-site (unidade)
     ├── infra/{vps/compose.yaml, local/{compose.override.yaml, compose.sh, Caddyfile, *.sh, s3/, clickhouse/, seeds/, load/, access-mock/, edge-local/}, site/, modules/site/}   # site: raiz OpenTofu por site (ADR 0027)
     ├── docker/{docker-bake.hcl, bake.sh}   # + site-builder/Dockerfile (com a unidade build-site)
-    ├── .github/workflows/{ci, images, release, e2e, add-to-project}.yml
+    ├── .github/workflows/{ci, deploy, release, e2e, add-to-project}.yml
     └── docs/
   paths:
     tooling: tooling/

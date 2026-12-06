@@ -1,46 +1,103 @@
-# Deploy do Backoffice na VPS (ADR 0030): depois de cada run do Images concluído com sucesso na
-# main, entra na VPS por SSH com a chave de deploy restrita e envia só o SHA do commit. O forced
-# command da chave (infra/vps/deploy/bootstrap.sh) baixa a imagem backoffice:<sha>, extrai dela o
-# compose e os scripts de deploy e troca a versão; nada do repositório sai do runner (o checkout
-# do job deploy só traz o script do resumo).
+# Entrega do Backoffice na VPS (ADR 0030, com o gatilho revisto pelo ADR 0039): só por disparo
+# manual, na main. Nenhum merge publica imagem nem implanta sozinho.
 #
-# Única exceção à regra "CI sem segredos" (.claude/rules/ci.md): os secrets DEPLOY_SSH_KEY,
-# DEPLOY_HOST e DEPLOY_KNOWN_HOSTS ficam no Environment production, visível só para este job.
-# O aviso ao dono é a notificação nativa do GitHub sobre o resultado do run: o resumo diz se a
-# versão ficou no ar, foi barrada ou foi revertida, e por quê (workspace#132).
+#   gh workflow run deploy.yml                 entrega a ponta da main
+#   gh workflow run deploy.yml -f sha=<SHA>    reimplanta uma versão já publicada (rollback)
 #
-# Antes do SSH, o job rehearse ensaia o perfil production do commit no runner (rehearse.sh), sem
-# Environment nem secrets: o deploy dispara pelo Images e não espera o CI. Nenhum passo tenta de
-# novo sozinho; a próxima tentativa é um novo merge ou o "Re-run" do run.
+# Entrega completa: ensaia o perfil production, constrói as imagens uma vez, roda o E2E completo
+# nelas, publica no GHCR exatamente as imagens testadas (tag = SHA do commit) e só então entra na
+# VPS por SSH com a chave de deploy restrita, enviando só o SHA. O forced command da chave
+# (infra/vps/deploy/bootstrap.sh) baixa a imagem backoffice:<sha>, extrai dela o compose e os
+# scripts de deploy e troca a versão; nada do repositório sai do runner.
+#
+# Com o input `sha`, pula o build e o E2E: a imagem daquele commit já foi testada e publicada
+# numa entrega anterior. Se não foi, a VPS barra por não conseguir baixá-la.
+#
+# Única exceção à regra "CI sem segredos de produção" (.claude/rules/ci.md): os secrets
+# DEPLOY_SSH_KEY, DEPLOY_HOST e DEPLOY_KNOWN_HOSTS ficam no Environment production, visível só
+# para o job deploy. O aviso ao dono é a notificação nativa do GitHub sobre o resultado do run:
+# o resumo diz se a versão ficou no ar, foi barrada ou foi revertida, e por quê (workspace#132).
+# Nenhum passo tenta de novo sozinho; a próxima tentativa é um novo disparo ou o "Re-run".
 name: Deploy
 
 on:
-  workflow_run:
-    workflows: [Images]
-    types: [completed]
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Reimplantar uma versão já publicada: SHA completo do commit (40 caracteres). Vazio entrega a ponta da main, com build e E2E.'
+        required: false
+        type: string
 
 permissions:
   contents: read
 
-# Dois merges seguidos implantam em ordem: o segundo espera. Cancelar o primeiro interromperia
+# Duas entregas seguidas implantam em ordem: a segunda espera. Cancelar a primeira interromperia
 # uma troca de versão no meio.
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+  SHA: ${{ inputs.sha || github.sha }}
+
 jobs:
   rehearse:
     name: Ensaiar o perfil production
-    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      deployments: read
     steps:
-      # O checkout padrão de um workflow_run é a ponta da main, que pode já ser outro commit.
+      - name: Branch e SHA
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::A entrega só sai da main; este run foi disparado em $REF."
+            exit 1
+          fi
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::\"$SHA\" não é um SHA completo de commit (40 caracteres hexadecimais)."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ env.SHA }}
           persist-credentials: false
+
+      # O que entra nesta entrega: os commits desde a última implantação com sucesso no
+      # Environment production. Só informa; não barra.
+      - name: Mudanças desta entrega
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          last=''
+          for id in $(gh api "repos/$GH_REPO/deployments?environment=production&per_page=15" --jq '.[].id'); do
+            state="$(gh api "repos/$GH_REPO/deployments/$id/statuses?per_page=1" --jq '.[0].state // empty')"
+            if [ "$state" = success ]; then
+              last="$(gh api "repos/$GH_REPO/deployments/$id" --jq .sha)"
+              break
+            fi
+          done
+          {
+            echo '## Mudanças desta entrega'
+            echo
+            if [ -z "$last" ]; then
+              echo 'Nenhuma implantação anterior com sucesso encontrada.'
+            elif [ "$last" = "$SHA" ]; then
+              echo "A versão \`$SHA\` já é a implantada."
+            else
+              echo "De \`$last\` para \`$SHA\`:"
+              echo
+              gh api "repos/$GH_REPO/compare/$last...$SHA" \
+                --jq '.commits[] | "- " + (.commit.message | split("\n")[0])' ||
+                echo '(não consegui comparar os dois commits)'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Ensaio do perfil production
         id: rehearse
@@ -49,12 +106,11 @@ jobs:
           infra/vps/deploy/rehearse.sh 2>&1 | tee "$RUNNER_TEMP/rehearse.log"
           exit "${PIPESTATUS[0]}"
 
-      # Com o ensaio falhando, o job deploy não roda: o resumo da barrada sai daqui.
+      # Com o ensaio falhando, os jobs seguintes não rodam: o resumo da barrada sai daqui.
       - name: Resumo
         if: failure() && steps.rehearse.outcome == 'failure'
         env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
-          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.event.workflow_run.head_sha }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ env.SHA }}
         run: |
           reason="$(sed -n 's/^rehearse: //p' "$RUNNER_TEMP/rehearse.log" | tail -n 1)"
           {
@@ -71,10 +127,102 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  verify:
+    name: Verificar e publicar
+    needs: rehearse
+    # Reimplantação (input `sha`): a imagem já foi testada e publicada.
+    if: inputs.sha == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.sha }}
+      # Cache do buildx por alvo, nos mesmos escopos do e2e.yml. As três imagens publicadas
+      # (grupo "images") saem com as checagens de build; edge-local e site-builder só servem à
+      # pilha do E2E e não repetem o que o job `quality` do ci.yml já roda.
+      BAKE_ARGS: >-
+        --set backoffice.cache-from=type=gha,scope=backoffice
+        --set generator.cache-from=type=gha,scope=generator
+        --set infra-runner.cache-from=type=gha,scope=infra-runner
+        --set edge-local.cache-from=type=gha,scope=edge-local
+        --set site-builder.cache-from=type=gha,scope=site-builder
+        --set backoffice.cache-to=type=gha,mode=max,scope=backoffice
+        --set generator.cache-to=type=gha,mode=max,scope=generator
+        --set infra-runner.cache-to=type=gha,mode=max,scope=infra-runner
+        --set edge-local.cache-to=type=gha,mode=max,scope=edge-local
+        --set site-builder.cache-to=type=gha,mode=max,scope=site-builder
+        --set edge-local.args.CHECKS=false
+        --set site-builder.args.CHECKS=false
+    steps:
+      - uses: actions/checkout@v7
+      # O runner padrão não tem disco para as imagens, o node_modules e os volumes da pilha
+      # (#963): sai o que vem instalado e o job não usa.
+      - name: Libera disco
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: docker/setup-buildx-action@v4
+      - name: Imagens (cache do buildx)
+        # As três do grupo "images", que vão para produção, e as duas que só a pilha do E2E usa.
+        # Sem aspas de propósito: cada `--set` de BAKE_ARGS vira um argumento do bake. Depois do
+        # --load (o cache gha já foi exportado no bake), o cache do BuildKit sai do disco: sem
+        # isso, cada imagem fica guardada duas vezes.
+        run: |
+          # shellcheck disable=SC2086
+          docker/bake.sh backoffice generator infra-runner site-builder edge-local $BAKE_ARGS --load
+          docker buildx prune --all --force
+          df -h /
+
+      - name: Pilha e fluxos @stack
+        uses: ./.github/actions/e2e-stack
+        with:
+          tag: ${{ github.sha }}
+
+      # Só depois do E2E verde, e sem construir de novo: sobe as imagens que o E2E usou.
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publicar as imagens testadas
+        id: push
+        run: |
+          images="$(docker buildx bake --file docker/docker-bake.hcl --print images | jq -r '.target[].tags[]')"
+          [ -n "$images" ] || { echo "::error::O grupo images do bake não tem alvos."; exit 1; }
+          for image in $images; do
+            docker push "$image"
+          done
+          names="$(printf '%s\n' "$images" | sed -E 's|.*/([^/:]+):.*|\1|' | sort -u | tr '\n' ' ')"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
+      # Mantém as 30 versões mais recentes de cada imagem. Falha aqui não barra a entrega.
+      - name: Apagar versões antigas
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          NAMES: ${{ steps.push.outputs.names }}
+        run: |
+          for name in $NAMES; do
+            gh api --paginate "orgs/$OWNER/packages/container/$name/versions?per_page=100" \
+              --jq '.[] | "\(.created_at) \(.id)"' |
+              sort -r | tail -n +31 | cut -d' ' -f2 |
+              while read -r id; do
+                gh api -X DELETE "orgs/$OWNER/packages/container/$name/versions/$id" --silent
+              done
+          done
+
   deploy:
     name: Implantar na VPS
-    needs: rehearse
-    if: github.event.workflow_run.conclusion == 'success'
+    needs: [rehearse, verify]
+    # Entrega completa: depois do E2E verde e das imagens publicadas. Reimplantação: o verify é
+    # pulado e basta o ensaio.
+    if: >-
+      always() && needs.rehearse.result == 'success'
+      && (needs.verify.result == 'success' || (inputs.sha != '' && needs.verify.result == 'skipped'))
     runs-on: ubuntu-latest
     environment: production
     # A troca espera o build de site em andamento pelo stop_grace_period do build-runner
@@ -84,7 +232,7 @@ jobs:
       # Só traz o summary.sh para o runner; o SSH continua enviando só o SHA.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ env.SHA }}
           persist-credentials: false
 
       - name: Chave e known_hosts
@@ -103,7 +251,6 @@ jobs:
         id: ssh
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set +e
           ssh -i "$RUNNER_TEMP/deploy_key" \
@@ -123,8 +270,7 @@ jobs:
       - name: Resumo
         if: always()
         env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
-          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.event.workflow_run.head_sha }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ env.SHA }}
           OUTCOME: ${{ steps.ssh.outcome }}
           CODE: ${{ steps.ssh.outputs.code }}
         run: infra/vps/deploy/summary.sh "$OUTCOME" "$CODE" "$RUNNER_TEMP/deploy.log" >> "$GITHUB_STEP_SUMMARY"

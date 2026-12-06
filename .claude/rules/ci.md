@@ -10,6 +10,7 @@ paths:
 - Job novo no `ci.yml` entra no `needs` do `ci-ok`, a única verificação exigida na `main`; job de segundos roda em `ubuntu-slim`.
 - Jobs chamam tarefas do Turbo (`pnpm turbo run <tarefa> --affected`), nunca comandos de uma unidade específica.
 - Node pelo `.nvmrc`, pnpm pelo `packageManager` (`pnpm/action-setup` sem versão).
-- E2E do Backoffice só com fluxos críticos (ADR 0019), todos contra a pilha completa (`@stack`): só em `e2e.yml`, fora do PR e sem rodar sozinho, por disparo manual e label `e2e:completo` (ADR 0017). Não há E2E no `ci.yml`.
+- E2E do Backoffice só com fluxos críticos (ADR 0019), todos contra a pilha completa (`@stack`): em `e2e.yml` (disparo manual e label `e2e:completo`) e em toda entrega (`deploy.yml`), pela action `.github/actions/e2e-stack`. Não há E2E no `ci.yml`.
+- Nada roda por merge além do `ci.yml`: imagens, E2E completo e deploy só na entrega, disparada à mão (`deploy.yml`, ADR 0039). Não crie gatilho `push` nem `schedule` novo sem ADR.
 - `add-to-project.yml` é do workflow orakel; não altere.
-  Detalhes: `docs/decisions/0008-operacao.md`, `docs/decisions/0030-deploy-do-backoffice-por-push.md`
+  Detalhes: `docs/decisions/0008-operacao.md`, `docs/decisions/0030-deploy-do-backoffice-por-push.md`, `docs/decisions/0039-entrega-por-disparo-manual.md`

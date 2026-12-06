@@ -1,5 +1,5 @@
 # Alvos e tags das imagens (ADR 0003, 0008). O mesmo arquivo serve ao
-# `pnpm local:images` e aos workflows images.yml e release.yml, então local e
+# `pnpm local:images` e aos workflows deploy.yml e release.yml, então local e
 # produção usam as mesmas tags: <IMAGE_REGISTRY>/<imagem>:<SHA do commit>.
 #
 # Cada unidade com imagem acrescenta um alvo e o inclui no grupo certo, por exemplo:
@@ -30,7 +30,7 @@ function "tags" {
   result = concat(["${IMAGE_REGISTRY}/${name}:${TAG}"], CI == "" ? ["${IMAGE_REGISTRY}/${name}:local"] : [])
 }
 
-# Plataforma da VPS no CI (images.yml, release.yml). Fora dele (pnpm local:images), a da
+# Plataforma da VPS no CI (deploy.yml, release.yml). Fora dele (pnpm local:images), a da
 # máquina: as imagens locais nunca são publicadas e, num Mac com Apple Silicon, amd64 rodaria
 # emulado. Forçar amd64 no local: PLATFORM=linux/amd64 pnpm local:images.
 variable "PLATFORM" {
@@ -103,7 +103,7 @@ group "default" {
 
 # Grupos: crie-os junto com o primeiro alvo de cada um (grupo vazio é erro no bake).
 #
-#   group "images"  { targets = ["backoffice", "infra-runner", "generator"] }  # a cada merge na main
+#   group "images"  { targets = ["backoffice", "infra-runner", "generator"] }  # a cada entrega (deploy.yml)
 #   group "release" { targets = ["site-builder"] }  # no release.yml (dispatch)
 #   group "local"   { targets = ["edge-local"] }    # só o pnpm local:images
 #   group "default" { targets = ["images", "release", "local"] }

@@ -1,7 +1,8 @@
 # E2E completo (#475, ADR 0019): os fluxos `@stack` contra o ambiente local em containers,
 # como no `pnpm local:up`. Não roda sozinho: só por disparo manual (`gh workflow run e2e.yml`)
 # e em PR com o label `e2e:completo`. É o único E2E do Backoffice: o ci.yml não tem navegador.
-# O release.yml exige o último run da main verde.
+# Os mesmos passos rodam em toda entrega (deploy.yml), pela action e2e-stack. O release.yml
+# exige o último E2E da main verde, daqui ou da entrega.
 name: E2E completo
 
 on:
@@ -24,21 +25,19 @@ concurrency:
 
 env:
   TURBO_TELEMETRY_DISABLED: '1'
-  # Mesma tag nas imagens do bake e no compose (no CI o bake não gera a tag "local").
   TAG: ${{ github.sha }}
-  BACKOFFICE_TAG: ${{ github.sha }}
-  EDGE_LOCAL_TAG: ${{ github.sha }}
-  SITE_BUILDER_TAG: ${{ github.sha }}
-  # Cache do buildx por alvo: um escopo comum faria cada alvo sobrescrever o dos outros.
-  # CHECKS=false: as imagens do E2E não repetem o lint, os tipos e os testes que o job
-  # `quality` do ci.yml já roda; o images.yml e o release.yml mantêm as checagens.
+  # Cache do buildx por alvo, nos mesmos escopos do deploy.yml: um escopo comum faria cada alvo
+  # sobrescrever o dos outros. CHECKS=false: as imagens do E2E não repetem o lint, os tipos e
+  # os testes que o job `quality` do ci.yml já roda; o release.yml mantém as checagens.
   BAKE_ARGS: >-
-    --set backoffice.cache-from=type=gha,scope=e2e-backoffice
-    --set edge-local.cache-from=type=gha,scope=e2e-edge-local
-    --set site-builder.cache-from=type=gha,scope=e2e-site-builder
-    --set backoffice.cache-to=type=gha,mode=max,scope=e2e-backoffice
-    --set edge-local.cache-to=type=gha,mode=max,scope=e2e-edge-local
-    --set site-builder.cache-to=type=gha,mode=max,scope=e2e-site-builder
+    --set backoffice.cache-from=type=gha,scope=backoffice
+    --set generator.cache-from=type=gha,scope=generator
+    --set edge-local.cache-from=type=gha,scope=edge-local
+    --set site-builder.cache-from=type=gha,scope=site-builder
+    --set backoffice.cache-to=type=gha,mode=max,scope=backoffice
+    --set generator.cache-to=type=gha,mode=max,scope=generator
+    --set edge-local.cache-to=type=gha,mode=max,scope=edge-local
+    --set site-builder.cache-to=type=gha,mode=max,scope=site-builder
     --set edge-local.args.CHECKS=false
     --set site-builder.args.CHECKS=false
 
@@ -72,40 +71,7 @@ jobs:
           docker/bake.sh backoffice generator site-builder edge-local $BAKE_ARGS --load
           docker buildx prune --all --force
           df -h /
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - name: Pilha e fluxos @stack
+        uses: ./.github/actions/e2e-stack
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: cp .env.example .env.local
-      # No Linux, o docker-socket-proxy precisa do gid do grupo dono do socket (o padrão 0 é o
-      # do Docker Desktop); sem ele, o build-runner não cria os containers de render e publish.
-      - name: Grupo do socket do Docker
-        run: echo "DOCKER_SOCKET_GID=$(stat -c %g /var/run/docker.sock)" >> "$GITHUB_ENV"
-      # A próxima falha por disco aparece com a causa no log.
-      - name: Disco livre
-        run: df -h /
-      - run: pnpm local:up
-      - run: pnpm local:seed
-      - name: Navegador do Playwright
-        uses: ./.github/actions/playwright-chromium
-        with:
-          filter: '@orakel/backoffice'
-      - name: Testes da pilha
-        run: pnpm turbo run test:e2e -- --list --project=stack
-      - run: pnpm turbo run test:e2e -- --project=stack
-      - name: Logs do compose
-        if: failure()
-        run: infra/local/compose.sh logs --no-color --timestamps > compose.log 2>&1 || true
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: playwright-report
-          path: |
-            apps/backoffice/playwright-report/
-            apps/backoffice/test-results/
-            compose.log
-          if-no-files-found: ignore
-      - if: always()
-        run: pnpm local:down
+          tag: ${{ github.sha }}

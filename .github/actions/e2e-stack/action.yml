@@ -1,0 +1,71 @@
+# E2E completo do Backoffice contra a pilha local (#475, ADR 0019): sobe o ambiente em containers
+# com as imagens já carregadas no Docker do runner, semeia e roda os fluxos `@stack`. Usada pelo
+# e2e.yml e pelo deploy.yml, que constroem as imagens antes e passam a tag delas.
+name: E2E completo (pilha)
+description: Sobe a pilha local com as imagens da tag dada e roda os fluxos @stack do Backoffice.
+
+inputs:
+  tag:
+    description: 'Tag das imagens backoffice, generator, site-builder e edge-local já carregadas no Docker.'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+    - shell: bash
+      run: cp .env.example .env.local
+    # Mesma tag nas imagens do bake e no compose (no CI o bake não gera a tag "local"). No Linux,
+    # o docker-socket-proxy precisa do gid do grupo dono do socket (o padrão 0 é o do Docker
+    # Desktop); sem ele, o build-runner não cria os containers de render e publish.
+    - name: Tags das imagens e grupo do socket do Docker
+      shell: bash
+      env:
+        IMAGE_TAG: ${{ inputs.tag }}
+      run: |
+        {
+          echo "TAG=$IMAGE_TAG"
+          echo "BACKOFFICE_TAG=$IMAGE_TAG"
+          echo "EDGE_LOCAL_TAG=$IMAGE_TAG"
+          echo "SITE_BUILDER_TAG=$IMAGE_TAG"
+          echo "DOCKER_SOCKET_GID=$(stat -c %g /var/run/docker.sock)"
+        } >> "$GITHUB_ENV"
+    # A próxima falha por disco aparece com a causa no log.
+    - name: Disco livre
+      shell: bash
+      run: df -h /
+    - shell: bash
+      run: pnpm local:up
+    - shell: bash
+      run: pnpm local:seed
+    - name: Navegador do Playwright
+      uses: ./.github/actions/playwright-chromium
+      with:
+        filter: '@orakel/backoffice'
+    - name: Testes da pilha
+      shell: bash
+      run: pnpm turbo run test:e2e -- --list --project=stack
+    - shell: bash
+      run: pnpm turbo run test:e2e -- --project=stack
+    - name: Logs do compose
+      if: failure()
+      shell: bash
+      run: infra/local/compose.sh logs --no-color --timestamps > compose.log 2>&1 || true
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: playwright-report
+        path: |
+          apps/backoffice/playwright-report/
+          apps/backoffice/test-results/
+          compose.log
+        if-no-files-found: ignore
+    - if: always()
+      shell: bash
+      run: pnpm local:down

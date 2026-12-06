@@ -56,7 +56,7 @@ sobem na seção 15, e o motor de geração (`generator`), na seção 16.
 | PAT `read:packages`                        | GitHub                         | Baixar a imagem do Backoffice                       | 7       |
 | Chave da Anthropic                         | Console da Anthropic           | Geração com LLM                                     | 8       |
 | Valores de produção cifrados e chaves age  | Repositório e VPS              | Fonte única das variáveis e dos segredos            | 9       |
-| Chave de deploy e Environment `production` | VPS e GitHub                   | Deploy automático a cada merge                      | 13      |
+| Chave de deploy e Environment `production` | VPS e GitHub                   | Entrega por disparo manual                          | 13      |
 | Buckets `tofu-state` e `build-cache`       | Cloudflare R2                  | Estado da infra dos sites e saída dos builds        | 15.2    |
 | Token de deploy `orakel-sites-deploy`      | Cloudflare                     | Publicar, voltar e remover o Worker de cada site    | 15.4    |
 | Token de infra, senha do estado e e-mail   | Cloudflare + gestor de senhas  | Criar a infra de cada site                          | 15.5    |
@@ -617,12 +617,12 @@ passo com um token novo.
 ### 7.3 SHA da imagem mais recente
 
 A tag de cada imagem é o SHA completo do commit da `main` que a gerou. Nem todo commit gera
-imagem: o workflow `Images` só roda quando o Backoffice ou `infra/vps/**` muda.
+imagem: só a entrega (workflow `Deploy`, disparado à mão) publica imagens.
 
-1. Na sua máquina, descubra o SHA do último `Images` verde:
+1. Na sua máquina, descubra o SHA da última entrega verde:
 
    ```sh
-   gh run list --repo Orakel-AI-Content/platform --workflow images.yml --branch main \
+   gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --branch main \
      --status success --limit 1 --json headSha --jq '.[0].headSha'
    ```
 
@@ -1147,8 +1147,8 @@ valores.
 
 ## 13. Deploy automático
 
-Depois desta seção, todo merge na `main` que altera o Backoffice ou `infra/vps/**` chega
-sozinho à VPS (ADR 0030). O `deploy.md` explica como o deploy funciona e como operá-lo. Aqui
+Depois desta seção, um disparo do workflow `Deploy` leva a ponta da `main` à VPS (ADR 0030,
+com o gatilho do ADR 0039). O `deploy.md` explica como o deploy funciona e como operá-lo. Aqui
 fica só a instalação, feita uma vez.
 
 **Pré-requisitos:**
@@ -1276,9 +1276,10 @@ Faça no primeiro merge que muda o Backoffice ou `infra/vps/**` depois do passo 
    ssh orakel-vps "grep '^BACKOFFICE_TAG=' /opt/orakel/.env"
    ```
 
-2. Faça o merge e não faça mais nada. Acompanhe o run:
+2. Faça o merge, dispare a entrega e acompanhe o run:
 
    ```sh
+   gh workflow run deploy.yml --repo Orakel-AI-Content/platform
    gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --limit 1
    gh run watch <id-do-run> --repo Orakel-AI-Content/platform
    ```
@@ -1681,7 +1682,7 @@ caminho à mão da infra continua no `infra/site/README.md`.
 O motor (`generator`, ADR 0034) é o único serviço que fala com o LLM. Só o Backoffice o chama,
 pela rede `internal`: o `backoffice-web`, na tela de geração assistida, e o `backoffice-worker`,
 nos jobs. Os dois recebem a mesma credencial. Ele não tem porta publicada nem hostname, e nenhum endereço público o
-alcança. A imagem é publicada a cada merge, com o mesmo SHA do Backoffice.
+alcança. A imagem é publicada a cada entrega, com o mesmo SHA do Backoffice.
 
 São quatro momentos, todos do dono, nesta ordem:
 
@@ -1759,7 +1760,7 @@ git push origin main
 
 **Conferência:**
 
-- o run do `Deploy` desse push termina verde (`gh run list --workflow deploy.yml --limit 1`). Ele
+- o run do `Deploy` disparado depois desse push (`gh workflow run deploy.yml`) termina verde. Ele
   sobe o código atual, que ainda ignora as duas variáveis;
 - os dois nomes aparecem na lista de variáveis do arquivo:
 
@@ -1779,8 +1780,8 @@ faça o push: o deploy desse push leva o código novo.
 
 **Conferência**, no GitHub:
 
-- o run do `Images` do merge publica `generator:<sha>` junto com `backoffice:<sha>` (o log do
-  passo "Bake do grupo images" cita as duas imagens);
+- a entrega disparada depois do merge publica `generator:<sha>` junto com `backoffice:<sha>` (o
+  log do passo "Publicar as imagens testadas" cita as duas imagens);
 - o run do `Deploy` termina verde. A linha `deploy: serviços:` ainda **não** lista `generator`,
   porque ele não está instalado.
 
