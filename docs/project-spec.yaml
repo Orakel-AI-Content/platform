@@ -20,7 +20,7 @@ project:
     - time de 1 pessoa
     - sem prazo rígido para a fase 0
     - orçamento de infraestrutura mínimo (planos gratuitos/baratos da Cloudflare + uma VPS pequena)
-    - GitHub Free, repositório privado (2.000 min/mês de Actions)
+    - minutos de Actions limitados pela franquia do plano em repositório privado; nada roda por merge além do CI da fila (ADRs 0039 e 0040)
     - nenhum segredo de produção no GitHub; no CI, só o token do cache remoto do Turbo (ADR 0038)
     - LGPD — eventos de visitantes anônimos (sem cookie, sem identificador persistente, sem IP armazenado)
     - fase 0 = ambiente local ponta a ponta em containers, antes do primeiro deploy
