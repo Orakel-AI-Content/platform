@@ -838,6 +838,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `PRODUCTION_COST_CEILING_USD`       | Vazio, ou dólares (motor)    | —        |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | Vazio, ou inteiro (motor)    | —        |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | Vazio, ou inteiro (motor)    | —        |
+| `ARTICLE_BODY_IMAGES_MAX`           | Vazio, ou inteiro (motor)    | —        |
 
 O que cada grupo exige:
 
@@ -923,6 +924,9 @@ O que cada grupo exige:
   tentada até 3 vezes, a primeira inclusa; esgotadas, a produção para com o motivo
   `attempts_exhausted`. Aceita um inteiro de 1 a 25; outro valor barra o deploy no `check-env`,
   que cita só o nome da variável. O padrão é provisório até a primeira rodada real.
+- **`ARTICLE_BODY_IMAGES_MAX` (motor):** máximo de imagens no corpo de um artigo, o mesmo para
+  todos os sites; vazia, vale `2`. Com `0`, o artigo sai só com a capa. Aceita um inteiro de 0 a
+  10; outro valor barra o deploy no `check-env`, que cita só o nome da variável.
 - **Sinais no vigia (`HEARTBEAT_BASE_URL`):** além do `backoffice-worker` (a cada 5 minutos), o
   worker confere a cada minuto a página inicial de cada site publicado e, se ela responde 2xx,
   envia o sinal `site-<id do site>` (ex.: `site-exemplo-a`); quem avisa no Slack é o vigia, pela

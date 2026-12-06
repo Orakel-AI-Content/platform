@@ -196,6 +196,8 @@ services:
       GENERATOR_MAX_RUNNING_PRODUCTIONS: ${GENERATOR_MAX_RUNNING_PRODUCTIONS:-}
       # Tentativas de cada etapa de produção, a primeira inclusa; esgotadas, a produção para.
       PRODUCTION_STAGE_MAX_ATTEMPTS: ${PRODUCTION_STAGE_MAX_ATTEMPTS:-3}
+      # Máximo de imagens no corpo de um artigo (0 a 10), o mesmo para todos os sites; vazio, 2.
+      ARTICLE_BODY_IMAGES_MAX: ${ARTICLE_BODY_IMAGES_MAX:-}
       # Aviso no Slack da produção que parou (platform#1093), no mesmo Incoming Webhook do aviso
       # de erros do backoffice-worker. Vazio, o motor sobe e não avisa.
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
