@@ -22,6 +22,7 @@ import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue } from '../../src/jobs/runner.ts';
 import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
+import { IMAGE_EXECUTION_REF } from '../../src/llm/generate-image.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import { FIXTURE_PAGE } from '../../src/llm/search.ts';
@@ -30,6 +31,8 @@ import {
   ASSESS_STAGE_ID,
   DELIVER_STAGE_ID,
   IMAGE_PLAN_STAGE_ID,
+  IMAGES_STAGE_ID,
+  ImagesResultSchema,
   RESEARCH_STAGE_ID,
   SEO_STAGE_ID,
   WRITE_STAGE_ID,
@@ -37,15 +40,18 @@ import {
 import { noStopNotice } from '../../src/productions/notify-stop.ts';
 import { deliveryKeyOf, runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
-import { fakeContents, type ContentsCall } from './fake-contents.ts';
+import { getArticleCost } from '../../src/routes/runs.ts';
+import { fakeContents, fakeMediaUploads, type ContentsCall } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 // Pipeline do artigo (platform#1172, platform#1173, platform#1174, platform#1200, platform#1182)
 // no Postgres de verdade, pelo registro real: em modo `fixture`, a etapa `research` conclui sem
 // rede com o roteiro e as fontes no resultado gravado, a `write`, com o corpo em blocos válidos
 // pelo modelo de conteúdo, a `seo`, com título e descrição nos limites e ids de taxonomias do site
-// lido, a `image-plan`, com a capa e as imagens do corpo em posições do artigo escrito, e a
-// `assess`, com a avaliação; a execução de cada receita fica ligada à sua etapa. A `deliver` (platform#1175) fecha a produção com o artigo
+// lido, a `image-plan`, com a capa e as imagens do corpo em posições do artigo escrito, a `images`
+// (platform#1201), com a capa e as imagens do corpo guardadas como mídia do site (armazenamento em
+// memória e Backoffice simulado), e a `assess`, com a avaliação; a execução de cada receita e de
+// cada imagem fica ligada à sua etapa. A `deliver` (platform#1175) fecha a produção com o artigo
 // entregue à rota interna do Backoffice (simulada), "em revisão", com a avaliação gravada pela
 // `assess` no mesmo pedido (platform#1184), e o `contentId` na produção.
 
@@ -264,6 +270,94 @@ describe('pipeline do artigo em modo fixture', () => {
     fetch.mockRestore();
   });
 
+  /** Produção `article` com o bloco de imagem no site, rodada até a etapa `image-plan`. */
+  async function untilImages(): Promise<number> {
+    const readPublished = await exampleSnapshot();
+    const request = ProduceArticleRequestSchema.parse({
+      siteId: 'exemplo-a',
+      pipelineId: ARTICLE_PIPELINE_ID,
+      brief: 'Como podar roseiras no inverno.',
+      blockTypes: ['text', 'image'],
+      profile: {
+        theme_audience: 'Quem cuida de jardim',
+        editorial_style: 'Didático',
+        visual_style: 'Fotos claras, com luz natural.',
+      },
+    });
+    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const productionId = Number(started.productionId);
+    for (const stage of [RESEARCH_STAGE_ID, WRITE_STAGE_ID, SEO_STAGE_ID, IMAGE_PLAN_STAGE_ID]) {
+      await runStage(deps({ readPublished }), { productionId, stage });
+    }
+    return productionId;
+  }
+
+  async function stepOf(productionId: number, stage: string) {
+    const [step] = await db
+      .select()
+      .from(productionSteps)
+      .where(and(eq(productionSteps.productionId, productionId), eq(productionSteps.step, stage)));
+    if (step === undefined) throw new Error(`etapa ${stage} ausente`);
+    return step;
+  }
+
+  it('a etapa images, depois da image-plan, guarda a capa e as imagens do corpo do plano como mídia, sem rede', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const uploads = fakeMediaUploads('http://backoffice-web:3000', 'token-do-motor-0001');
+    const productionId = await untilImages();
+
+    const outcome = await runStage(deps({ storeImage: uploads.storeImage }), {
+      productionId,
+      stage: IMAGES_STAGE_ID,
+    });
+
+    const plan = (await stepOf(productionId, IMAGE_PLAN_STAGE_ID)).result as ImagePlanRecipeOutput;
+    const step = await stepOf(productionId, IMAGES_STAGE_ID);
+    const result = ImagesResultSchema.parse(step.result);
+    expect(outcome).toBe('completed_stage');
+    expect(plan.bodyImages.length).toBeGreaterThan(0);
+    expect(result.cover).toEqual({ mediaId: expect.any(Number) as number, alt: plan.cover.alt });
+    expect(result.bodyImages).toEqual(
+      plan.bodyImages.map(({ alt, afterBlock }) => ({
+        mediaId: expect.any(Number) as number,
+        alt,
+        afterBlock,
+      })),
+    );
+    expect(result.failures).toEqual([]);
+    const images = (await db.select().from(executions)).filter(
+      (row) => row.recipeId === IMAGE_EXECUTION_REF.id,
+    );
+    expect(images).toHaveLength(1 + plan.bodyImages.length);
+    for (const row of images) expect(row).toMatchObject({ stepId: step.id, outcome: 'succeeded' });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it('a etapa images conclui sem nenhuma imagem quando a guarda é recusada, com as falhas anotadas', async () => {
+    const uploads = fakeMediaUploads('http://backoffice-web:3000', 'token-do-motor-0001', {
+      outcome: () => ({ status: 'recusada', reason: 'Imagem corrompida' }),
+    });
+    const productionId = await untilImages();
+
+    const outcome = await runStage(deps({ storeImage: uploads.storeImage }), {
+      productionId,
+      stage: IMAGES_STAGE_ID,
+    });
+
+    const plan = (await stepOf(productionId, IMAGE_PLAN_STAGE_ID)).result as ImagePlanRecipeOutput;
+    const result = ImagesResultSchema.parse((await stepOf(productionId, IMAGES_STAGE_ID)).result);
+    expect(outcome).toBe('completed_stage');
+    expect(result.cover).toBeNull();
+    expect(result.bodyImages).toEqual([]);
+    expect(result.failures.map(({ image }) => image)).toEqual([
+      'cover',
+      ...plan.bodyImages.map(({ afterBlock }) => afterBlock),
+    ]);
+    for (const { message } of result.failures) expect(message).toContain('Imagem corrompida');
+  });
+
   it('a etapa assess, depois da image-plan, grava a avaliação e segue para a entrega, sem rede', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
     const readPublished = await exampleSnapshot();
@@ -330,14 +424,19 @@ describe('entrega do artigo do pipeline article', () => {
     const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
     const productionId = Number(started.productionId);
+    const uploads = fakeMediaUploads(BACKOFFICE_URL, GENERATOR_TOKEN);
     for (const stage of [
       RESEARCH_STAGE_ID,
       WRITE_STAGE_ID,
       SEO_STAGE_ID,
       IMAGE_PLAN_STAGE_ID,
+      IMAGES_STAGE_ID,
       ASSESS_STAGE_ID,
     ]) {
-      await runStage(deps({ readPublished }), { productionId, stage });
+      await runStage(deps({ readPublished, storeImage: uploads.storeImage }), {
+        productionId,
+        stage,
+      });
     }
     return productionId;
   }
@@ -405,6 +504,34 @@ describe('entrega do artigo do pipeline article', () => {
     expect(content.seo?.description).toBeTruthy();
     expect(content.blocks.map((block) => block.n)).toEqual(content.blocks.map((_, i) => i + 1));
     expect(content.coverMediaId).toBeUndefined();
+  });
+
+  it('o custo por etapa do artigo entregue traz a etapa images com a execução da capa', async () => {
+    const contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
+    const id = await untilDeliver(await exampleSnapshot());
+    await runStage(deps({ deliverContent: contents.deliverContent }), {
+      productionId: id,
+      stage: DELIVER_STAGE_ID,
+    });
+
+    const cost = await getArticleCost(db, 'exemplo-a', '101');
+    if (!cost.ok) throw new Error(cost.message);
+    const stages = cost.value.productions[0]?.stages ?? [];
+    expect(stages.map(({ stageId }) => stageId)).toEqual([
+      RESEARCH_STAGE_ID,
+      WRITE_STAGE_ID,
+      SEO_STAGE_ID,
+      IMAGE_PLAN_STAGE_ID,
+      IMAGES_STAGE_ID,
+      ASSESS_STAGE_ID,
+      DELIVER_STAGE_ID,
+    ]);
+    // Sem o bloco `image` no site, o plano só tem a capa: uma imagem, com custo conhecido.
+    expect(stages.find(({ stageId }) => stageId === IMAGES_STAGE_ID)).toMatchObject({
+      runCount: 1,
+      unknownCostRunCount: 0,
+      knownCostUsd: 0,
+    });
   });
 
   it('repetir a entrega da mesma produção manda a mesma chave e a mesma avaliação e não cria outro conteúdo', async () => {
