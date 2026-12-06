@@ -6,6 +6,7 @@ import {
   HealthSchema,
   MissingSectionsErrorSchema,
   PROFILE_SECTION_IDS,
+  RegenerateImageResponseSchema,
   RunRecipeResponseSchema,
   TestCallResponseSchema,
 } from '@orakel/generator-contract';
@@ -13,6 +14,7 @@ import type { ReportFailure } from '@orakel/monitoring/sentry';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createImageUploader } from './backoffice/media-uploads.ts';
 import { createDb } from './db/client.ts';
 import {
   FIXTURE_ADJUST_SUMMARY,
@@ -20,12 +22,15 @@ import {
   FIXTURE_USAGE,
   fixtureText,
 } from './llm/fixture.ts';
+import { fixtureImageModel } from './llm/image-fixture.ts';
 import { resolveModel, singleModel } from './llm/model.ts';
 import pg from 'pg';
 import { exampleRecipe } from './recipes/example.ts';
 import { PRODUCE_MAX_BODY_BYTES } from './routes/productions.ts';
+import { REGENERATE_IMAGE_PATH } from './routes/regenerate-image.ts';
 import { RUN_MAX_BODY_BYTES } from './routes/run-recipe.ts';
 import { memoryExecutionLog } from './testing/memory-executions.ts';
+import { memoryUploadStore } from './testing/memory-uploads.ts';
 import { TITLES_RECIPE_ID } from './testing/titles-recipe.ts';
 import type { ReadPublished } from './backoffice/published.ts';
 import type { ReadSnapshot } from '@orakel/content-client/v1';
@@ -826,5 +831,110 @@ describe('POST /v1/run-recipe com títulos publicados', () => {
       expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('internal');
     });
     expect(doGenerate).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /v1/regenerate-image', () => {
+  const realFetch = globalThis.fetch;
+  const REQUEST = {
+    source: { siteId: 'jardim', contentId: 7 },
+    profile: { theme_audience: 'Jardinagem.', visual_style: 'Fotos claras.' },
+    title: 'Como podar roseiras',
+    currentAlt: 'Roseira recém-podada',
+    comment: 'Mostre a tesoura em primeiro plano.',
+  };
+  const runs = memoryExecutionLog();
+  const uploads = memoryUploadStore();
+  const registered: unknown[] = [];
+  let imageServer: Server;
+  let imageBase: string;
+
+  const call = (target: string, body: unknown, authorization = `Bearer ${TOKEN}`) =>
+    realFetch(`${target}${REGENERATE_IMAGE_PATH}`, {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    imageServer = createGeneratorServer(
+      {
+        GENERATOR_VERSION: '1.2.3',
+        GENERATOR_SERVICE_TOKEN: TOKEN,
+        GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+        PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+      },
+      singleModel(resolveModel('fixture')),
+      db,
+      undefined,
+      {
+        executions: runs,
+        report,
+        imageModel: fixtureImageModel(),
+        uploadImage: createImageUploader(uploads, {
+          baseUrl: 'http://backoffice-web:3000',
+          token: 'token-do-motor-para-o-backoffice-0001',
+          fetch: (_, init) => {
+            registered.push(JSON.parse(init?.body as string));
+            return Promise.resolve(new Response('{}', { status: 201 }));
+          },
+        }),
+      },
+    );
+    await new Promise<void>((resolve) => imageServer.listen(0, '127.0.0.1', resolve));
+    imageBase = `http://127.0.0.1:${(imageServer.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => imageServer.close(resolve));
+  });
+
+  it('em fixture, responde 200 com a chave do envio e o texto alternativo', async () => {
+    const res = await call(imageBase, REQUEST);
+
+    expect(res.status).toBe(200);
+    const { uploadKey, alt } = RegenerateImageResponseSchema.parse(await res.json());
+    expect(alt).not.toBe('');
+    expect([...uploads.objects.keys()]).toEqual([uploadKey]);
+    expect(registered).toEqual([expect.objectContaining({ siteId: 'jardim', uploadKey })]);
+    expect(runs.rows.map((row) => row.open.source)).toEqual([REQUEST.source, REQUEST.source]);
+  });
+
+  it('sem credencial, responde 401', async () => {
+    const res = await call(imageBase, REQUEST, 'Bearer errado');
+
+    expect(res.status).toBe(401);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('unauthorized');
+  });
+
+  it('pedido fora do schema responde 400 bad_request', async () => {
+    const res = await call(imageBase, { ...REQUEST, comment: '' });
+
+    expect(res.status).toBe(400);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('bad_request');
+  });
+
+  it('sem a seção de estilo visual, responde o erro de seção ausente com a lista', async () => {
+    const res = await call(imageBase, { ...REQUEST, profile: { theme_audience: 'Jardinagem.' } });
+
+    expect(res.status).toBe(MISSING_SECTIONS_STATUS);
+    expect(MissingSectionsErrorSchema.parse(await res.json()).error.missingSections).toEqual([
+      'visual_style',
+    ]);
+  });
+
+  it('com GET, responde 404', async () => {
+    const res = await realFetch(`${imageBase}${REGENERATE_IMAGE_PATH}`, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+
+    expect(res.status).toBe(404);
+  });
+
+  it('servidor sem o modelo de imagem ou sem a gravação do envio responde 500 internal', async () => {
+    const res = await call(base, REQUEST);
+
+    expect(res.status).toBe(500);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('internal');
   });
 });

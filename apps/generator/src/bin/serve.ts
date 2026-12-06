@@ -31,7 +31,7 @@ import { initSentry, reportJobFailures } from '@orakel/monitoring/sentry';
 import { slackWebhook } from '@orakel/monitoring/slack';
 import pino, { type Logger } from 'pino';
 import { createContentDeliverer } from '../backoffice/contents.ts';
-import { createImageStore } from '../backoffice/media-uploads.ts';
+import { createImageStore, createImageUploader } from '../backoffice/media-uploads.ts';
 import { createPublishedReader } from '../backoffice/published.ts';
 import { createVersionDeliverer } from '../backoffice/versions.ts';
 import { createDb, createPool } from '../db/client.ts';
@@ -116,7 +116,16 @@ export async function serve(
     baseUrl: parsed.BACKOFFICE_URL,
     token: parsed.GENERATOR_TOKEN,
   });
-  const server = createGeneratorServer(parsed, models, db, logger, { readPublished });
+  // O motor só grava envios novos em media-originals/uploads/ (ADR 0036); registrar e ingerir é
+  // do Backoffice, pela rota interna de envios.
+  const uploadStore = s3UploadStore(createS3Client(parsed));
+  const mediaUploads = { baseUrl: parsed.BACKOFFICE_URL, token: parsed.GENERATOR_TOKEN };
+  const server = createGeneratorServer(parsed, models, db, logger, {
+    readPublished,
+    imageModel,
+    // A rota de outra imagem grava e registra o envio, sem esperar a ingestão.
+    uploadImage: createImageUploader(uploadStore, mediaUploads),
+  });
   // Sinal antes de a fila subir: não há o que parar.
   let stopQueue = (): Promise<void> => Promise.resolve();
   const closed = closeOnSignal(server, logger, { beforeClose: () => stopQueue() });
@@ -162,12 +171,7 @@ export async function serve(
       baseUrl: parsed.BACKOFFICE_URL,
       token: parsed.GENERATOR_TOKEN,
     }),
-    // O motor só grava envios novos em media-originals/uploads/ (ADR 0036); registrar e ingerir é
-    // do Backoffice, pela rota interna de envios.
-    storeImage: createImageStore(s3UploadStore(createS3Client(parsed)), {
-      baseUrl: parsed.BACKOFFICE_URL,
-      token: parsed.GENERATOR_TOKEN,
-    }),
+    storeImage: createImageStore(uploadStore, mediaUploads),
     costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
     bodyImagesMax: parsed.ARTICLE_BODY_IMAGES_MAX,
     notifyStop,
