@@ -14,9 +14,26 @@ export type GeneratedImage = {
   readonly mediaType: string;
 };
 
+/**
+ * As proporções que o motor sabe pedir (platform#1218): lista fechada, só com as que a ADR 0037
+ * registra como aceitas pelo Gemini. O tamanho não entra no pedido, então o preço por imagem é o
+ * mesmo em qualquer uma.
+ */
+export const IMAGE_ASPECT_RATIOS = ['1:1', '3:2', '4:3', '16:9'] as const;
+
+export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIOS)[number];
+
+/** O que quem pede a imagem pode escolher além do pedido em texto. */
+export type ImageOptions = {
+  /** Proporção da imagem; sem ela, a padrão do modelo. */
+  readonly aspectRatio?: ImageAspectRatio | undefined;
+};
+
 export type ImageRequest = {
   /** O pedido de imagem, em texto. */
   readonly prompt: string;
+  /** Proporção da imagem; sem ela, o provedor pede a padrão do modelo. */
+  readonly aspectRatio?: ImageAspectRatio | undefined;
   /** Prazo da chamada; o provedor desiste quando ele aborta. */
   readonly abortSignal: AbortSignal;
 };

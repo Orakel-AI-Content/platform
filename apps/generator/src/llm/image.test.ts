@@ -1,7 +1,12 @@
 import { inflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_IMAGE_MEDIA_TYPE, fixturePng } from './image-fixture.ts';
-import { ImageProviderError, resolveImageModel } from './image.ts';
+import {
+  IMAGE_ASPECT_RATIOS,
+  ImageProviderError,
+  resolveImageModel,
+  type ImageAspectRatio,
+} from './image.ts';
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -45,6 +50,22 @@ describe('modo fixture da geração de imagem', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('com proporção no pedido, devolve o mesmo PNG, sem erro', async () => {
+    const model = resolveImageModel('fixture');
+    const abortSignal = AbortSignal.timeout(1000);
+
+    const plain = await model.generate({ prompt: 'Capa: horta em vasos', abortSignal });
+    const wide = await model.generate({
+      prompt: 'Capa: horta em vasos',
+      aspectRatio: '16:9',
+      abortSignal,
+    });
+
+    expect(wide.images).toHaveLength(1);
+    expect(wide.images[0]?.mediaType).toBe(FIXTURE_IMAGE_MEDIA_TYPE);
+    expect([...(wide.images[0]?.bytes ?? [])]).toEqual([...(plain.images[0]?.bytes ?? [])]);
+  });
+
   it('o PNG tem cabeçalho, dados que descomprimem e fim', () => {
     const found = chunks(fixturePng());
     expect(found.map((chunk) => chunk.type)).toEqual(['IHDR', 'IDAT', 'IEND']);
@@ -58,6 +79,18 @@ describe('modo fixture da geração de imagem', () => {
     const first = fixturePng();
     first[0] = 0;
     expect(fixturePng()[0]).toBe(0x89);
+  });
+});
+
+describe('proporções do pedido de imagem', () => {
+  it('a lista do motor só tem as proporções que a ADR 0037 registra', () => {
+    expect(IMAGE_ASPECT_RATIOS).toEqual(['1:1', '3:2', '4:3', '16:9']);
+  });
+
+  it('proporção fora da lista não compila', () => {
+    // @ts-expect-error -- '21:9' não está em IMAGE_ASPECT_RATIOS: o tipo é fechado.
+    const outside: ImageAspectRatio = '21:9';
+    expect(IMAGE_ASPECT_RATIOS).not.toContain(outside);
   });
 });
 
