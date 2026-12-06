@@ -1,9 +1,12 @@
-// Consultas de execuções e de custo (workspace#185, R3; workspace#167): o Backoffice nunca lê
-// as tabelas do motor, pede a ele. Cinco rotas GET, atrás do Bearer como as demais:
+// Consultas de execuções e de custo (workspace#185, R3; workspace#167) e das fontes de um
+// conteúdo (workspace#171): o Backoffice nunca lê as tabelas do motor, pede a ele. Seis rotas GET, atrás do Bearer como as demais:
 //
 //   GET /v1/runs/:id                                 RunSchema; id desconhecido: not_found
 //   GET /v1/sites/:siteId/contents/:contentId/runs   ContentRunsSchema, por ordem de início
 //   GET /v1/sites/:siteId/contents/:contentId/cost   ArticleCostSchema, por produção e etapa
+//   GET /v1/sites/:siteId/contents/:contentId/research
+//                                                    ContentResearchSchema, da produção `article`
+//                                                    concluída mais recente do conteúdo
 //   GET /v1/sites/:siteId/cost?from=&to=             SiteCostSchema; datas inclusivas, em UTC
 //   GET /v1/sites/:siteId/generations?from=&to=      SiteGenerationsSchema; mesmo período
 //
@@ -14,6 +17,7 @@
 // desfechos, e ela entra quando a rota de executar receita a fecha.
 import {
   ArticleCostSchema,
+  ContentResearchSchema,
   ContentRunsSchema,
   ProduceArticleRequestSchema,
   RunInputsSchema,
@@ -22,16 +26,24 @@ import {
   SiteCostSchema,
   SiteGenerationsSchema,
   type ArticleCost,
+  type ContentResearch,
   type ContentRuns,
   type ErrorCode,
   type Run,
   type SiteCost,
   type SiteGenerations,
 } from '@orakel/generator-contract';
-import { and, asc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.ts';
 import { executions, productions, productionSteps } from '../db/schema.ts';
+import {
+  ARTICLE_PIPELINE_ID,
+  RESEARCH_STAGE_ID,
+  ResearchResultSchema,
+  SEO_STAGE_ID,
+  SeoResultSchema,
+} from '../pipelines/article.ts';
 
 /** Prefixos dos caminhos; o cliente do Backoffice monta os mesmos. */
 export const RUNS_PATH = '/v1/runs';
@@ -44,6 +56,7 @@ export type QueryRoute =
   | { kind: 'run'; id: string }
   | { kind: 'content-runs'; siteId: string; contentId: string }
   | { kind: 'article-cost'; siteId: string; contentId: string }
+  | { kind: 'content-research'; siteId: string; contentId: string }
   | { kind: 'site-cost'; siteId: string }
   | { kind: 'site-generations'; siteId: string };
 
@@ -73,6 +86,9 @@ export function matchQueryRoute(pathname: string): QueryRoute | null | 'bad_requ
   }
   if (rest.length === 3 && rest[0] === 'contents' && rest[2] === 'cost') {
     return { kind: 'article-cost', siteId: first, contentId: rest[1] ?? '' };
+  }
+  if (rest.length === 3 && rest[0] === 'contents' && rest[2] === 'research') {
+    return { kind: 'content-research', siteId: first, contentId: rest[1] ?? '' };
   }
   return null;
 }
@@ -296,6 +312,67 @@ export async function getArticleCost(
   };
 }
 
+/**
+ * Fontes e taxonomias sugeridas de um conteúdo (workspace#171), lidas dos resultados gravados das
+ * etapas `research` e `seo` da produção `article` concluída mais recente que o entregou. Produção
+ * de outro pipeline (a de correção também tem `content_id`) ou ainda não concluída fica de fora;
+ * sem nenhuma, as listas vêm vazias. Resultado gravado fora do schema lança: é falha do motor, e
+ * listas vazias esconderiam o dado corrompido como "sem fontes".
+ */
+export async function getContentResearch(
+  db: Db,
+  rawSiteId: string,
+  rawContentId: string,
+): Promise<QueryResult<ContentResearch>> {
+  const siteId = SiteIdSchema.safeParse(rawSiteId);
+  const contentId = ContentIdSchema.safeParse(rawContentId);
+  if (!siteId.success || !contentId.success) {
+    return { ok: false, code: 'bad_request', message: 'Site ou conteúdo fora do formato' };
+  }
+  const empty = { siteId: siteId.data, contentId: contentId.data, sources: [], suggestions: [] };
+  const [delivered] = await db
+    .select({ id: productions.id })
+    .from(productions)
+    .where(
+      and(
+        eq(productions.siteId, siteId.data),
+        eq(productions.contentId, contentId.data),
+        eq(productions.pipeline, ARTICLE_PIPELINE_ID),
+        eq(productions.state, 'completed'),
+      ),
+    )
+    .orderBy(desc(productions.finishedAt), desc(productions.id))
+    .limit(1);
+  if (delivered === undefined) {
+    return { ok: true, value: ContentResearchSchema.parse(empty) };
+  }
+  const steps = await db
+    .select({ step: productionSteps.step, result: productionSteps.result })
+    .from(productionSteps)
+    .where(
+      and(
+        eq(productionSteps.productionId, delivered.id),
+        inArray(productionSteps.step, [RESEARCH_STAGE_ID, SEO_STAGE_ID]),
+      ),
+    );
+  const result = (stage: string): unknown => steps.find((step) => step.step === stage)?.result;
+  const research = ResearchResultSchema.safeParse(result(RESEARCH_STAGE_ID));
+  const seo = SeoResultSchema.safeParse(result(SEO_STAGE_ID));
+  if (!research.success || !seo.success) {
+    throw new Error(
+      `Produção ${String(delivered.id)} sem resultado válido de ${RESEARCH_STAGE_ID} ou ${SEO_STAGE_ID}`,
+    );
+  }
+  return {
+    ok: true,
+    value: ContentResearchSchema.parse({
+      ...empty,
+      sources: research.data.sources.map(({ title, url }) => ({ title, url })),
+      suggestions: seo.data.suggestions,
+    }),
+  };
+}
+
 export async function getSiteCost(
   db: Db,
   rawSiteId: string,
@@ -511,7 +588,9 @@ export function runQuery(
   db: Db,
   route: QueryRoute,
   params: URLSearchParams,
-): Promise<QueryResult<Run | ContentRuns | ArticleCost | SiteCost | SiteGenerations>> {
+): Promise<
+  QueryResult<Run | ContentRuns | ArticleCost | ContentResearch | SiteCost | SiteGenerations>
+> {
   switch (route.kind) {
     case 'run':
       return getRun(db, route.id);
@@ -519,6 +598,8 @@ export function runQuery(
       return getContentRuns(db, route.siteId, route.contentId);
     case 'article-cost':
       return getArticleCost(db, route.siteId, route.contentId);
+    case 'content-research':
+      return getContentResearch(db, route.siteId, route.contentId);
     case 'site-cost':
       return getSiteCost(db, route.siteId, params);
     case 'site-generations':

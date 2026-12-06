@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   ArticleCostSchema,
+  ContentResearchSchema,
   ContentRunsSchema,
   ErrorResponseSchema,
   EXAMPLE_RECIPE_ID,
@@ -420,6 +421,143 @@ describe('GET /v1/sites/:siteId/contents/:contentId/cost', () => {
 
   it('sem Bearer responde 401 unauthorized', async () => {
     const res = await fetch(`${base}/v1/sites/site-a/contents/7/cost`);
+    expect(res.status).toBe(401);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('unauthorized');
+  });
+});
+
+describe('GET /v1/sites/:siteId/contents/:contentId/research', () => {
+  const sources = [
+    { url: 'https://exemplo.com/a', title: 'Página A' },
+    { url: 'https://exemplo.com/b', title: 'Página B' },
+  ];
+  const suggestions = [
+    { kind: 'category', name: 'Hortas urbanas' },
+    { kind: 'tag', name: 'Compostagem' },
+  ];
+  const researchResult = (list = sources) => ({
+    outline: { angle: 'Recorte.', sections: [{ heading: 'Seção', points: ['Ponto'] }] },
+    sources: list,
+  });
+  const seoResult = (list: unknown = suggestions) => ({
+    seo: { title: 'Título de SEO', description: 'Descrição de SEO.' },
+    categoryIds: [1],
+    tagIds: [],
+    suggestions: list,
+  });
+
+  /** Produção do site-a com as etapas dadas, cada uma concluída com o resultado. */
+  async function produce(
+    values: Partial<typeof productions.$inferInsert>,
+    results: Record<string, unknown>,
+  ): Promise<void> {
+    const finished = values.state !== 'running' && values.state !== 'queued';
+    const [row] = await db
+      .insert(productions)
+      .values({
+        siteId: 'site-a',
+        pipeline: 'article',
+        request: { siteId: 'site-a', pipelineId: 'article', brief: 'Pauta.', profile: {} },
+        state: 'completed',
+        contentId: 7,
+        finishedAt: finished ? new Date('2026-12-10T11:00:00Z') : null,
+        ...values,
+      })
+      .returning({ id: productions.id });
+    if (!row) throw new Error('produção não criada');
+    for (const [step, result] of Object.entries(results)) {
+      await db
+        .insert(productionSteps)
+        .values({ productionId: row.id, step, attempts: 1, result, finishedAt: new Date() });
+    }
+  }
+
+  async function research(path = '/v1/sites/site-a/contents/7/research') {
+    const { status, body } = await get(path);
+    expect(status).toBe(200);
+    return ContentResearchSchema.parse(body);
+  }
+
+  it('devolve as fontes da pesquisa e as sugestões do SEO da produção que entregou o conteúdo', async () => {
+    await produce({}, { research: researchResult(), write: {}, seo: seoResult() });
+
+    expect(await research()).toEqual({
+      siteId: 'site-a',
+      contentId: 7,
+      sources: [
+        { title: 'Página A', url: 'https://exemplo.com/a' },
+        { title: 'Página B', url: 'https://exemplo.com/b' },
+      ],
+      suggestions,
+    });
+  });
+
+  it('conteúdo sem produção devolve as duas listas vazias', async () => {
+    await produce({ contentId: 8 }, { research: researchResult(), seo: seoResult() });
+
+    expect(await research()).toEqual({
+      siteId: 'site-a',
+      contentId: 7,
+      sources: [],
+      suggestions: [],
+    });
+  });
+
+  it('ignora produção de outro pipeline, de outro site e não concluída', async () => {
+    await produce({ pipeline: 'correction' }, { correct: {} });
+    await produce({ siteId: 'site-b' }, { research: researchResult(), seo: seoResult() });
+    await produce(
+      { state: 'stopped', stopReason: 'attempts_exhausted' },
+      { research: researchResult(), seo: seoResult() },
+    );
+    await produce({ state: 'running' }, { research: researchResult() });
+
+    const found = await research();
+    expect(found.sources).toEqual([]);
+    expect(found.suggestions).toEqual([]);
+  });
+
+  it('com mais de uma produção article concluída, vale a mais recente', async () => {
+    await produce(
+      { finishedAt: new Date('2026-12-09T11:00:00Z') },
+      {
+        research: researchResult([{ url: 'https://antiga.com', title: 'Antiga' }]),
+        seo: seoResult([]),
+      },
+    );
+    await produce({}, { research: researchResult(), seo: seoResult() });
+
+    const found = await research();
+    expect(found.sources.map(({ url }) => url)).toEqual([
+      'https://exemplo.com/a',
+      'https://exemplo.com/b',
+    ]);
+    expect(found.suggestions).toEqual(suggestions);
+  });
+
+  it('resultado gravado fora do schema responde 500 internal', async () => {
+    await produce(
+      {},
+      { research: researchResult(), seo: seoResult([{ kind: 'series', name: 'X' }]) },
+    );
+
+    const { status, body } = await get('/v1/sites/site-a/contents/7/research');
+    expect(status).toBe(500);
+    expect(ErrorResponseSchema.parse(body).error.code).toBe('internal');
+  });
+
+  it.each([
+    `/v1/sites/${'x'.repeat(101)}/contents/7/research`,
+    '/v1/sites/site-a/contents/abc/research',
+    '/v1/sites/site-a/contents/0/research',
+  ])('%s responde 400 bad_request', async (path) => {
+    const { status, body } = await get(path);
+    expect(status).toBe(400);
+    expect(ErrorResponseSchema.parse(body).error.code).toBe('bad_request');
+  });
+
+  it('sem Bearer responde 401 unauthorized', async () => {
+    const res = await fetch(`${base}/v1/sites/site-a/contents/7/research`);
     expect(res.status).toBe(401);
     expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('unauthorized');
   });
