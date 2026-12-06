@@ -51,6 +51,7 @@ describe('fila do motor', () => {
       maxAttempts: 3,
       readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
       deliverContent: () => Promise.reject(new Error('entrega inesperada')),
+      storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
       costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
       maxRunning: 2,
       notifyStop: noStopNotice,

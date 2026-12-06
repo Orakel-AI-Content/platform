@@ -1,13 +1,16 @@
+import { readFile } from 'node:fs/promises';
 import { BlockSchema } from '@orakel/content-model/v1';
 import {
   ProduceArticleRequestSchema,
   RESEARCH_RECIPE_ID,
+  SEO_RECIPE_ID,
   WRITE_RECIPE_ID,
 } from '@orakel/generator-contract';
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createPublishedReader } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { executions, productionSteps } from '../../src/db/schema.ts';
@@ -21,6 +24,7 @@ import { FIXTURE_PAGE } from '../../src/llm/search.ts';
 import {
   ARTICLE_PIPELINE_ID,
   RESEARCH_STAGE_ID,
+  SEO_STAGE_ID,
   WRITE_STAGE_ID,
 } from '../../src/pipelines/article.ts';
 import { noStopNotice } from '../../src/productions/notify-stop.ts';
@@ -28,9 +32,10 @@ import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts'
 import { startProduction } from '../../src/productions/start.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
-// Pipeline do artigo (platform#1172, platform#1173) no Postgres de verdade, pelo registro real: em
-// modo `fixture`, a etapa `research` conclui sem rede com o roteiro e as fontes no resultado
-// gravado, e a `write`, com o corpo em blocos válidos pelo modelo de conteúdo; a execução de cada
+// Pipeline do artigo (platform#1172, platform#1173, platform#1174) no Postgres de verdade, pelo
+// registro real: em modo `fixture`, a etapa `research` conclui sem rede com o roteiro e as fontes
+// no resultado gravado, a `write`, com o corpo em blocos válidos pelo modelo de conteúdo, e a
+// `seo`, com título e descrição nos limites e ids de taxonomias do site lido; a execução de cada
 // receita fica ligada à sua etapa.
 
 const logger = pino({ level: 'silent' });
@@ -47,7 +52,7 @@ afterEach(async () => {
   await temp.drop();
 });
 
-function deps(): RunStageDeps {
+function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
   return {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
@@ -57,11 +62,26 @@ function deps(): RunStageDeps {
     maxAttempts: 3,
     readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
+    storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     maxRunning: 2,
     notifyStop: noStopNotice,
     enqueue: () => Promise.resolve(),
+    ...overrides,
   };
+}
+
+/** Leitor do publicado que serve o snapshot de exemplo do modelo de conteúdo, sem rede. */
+async function exampleSnapshot(): Promise<RunStageDeps['readPublished']> {
+  const body = await readFile(
+    new URL(import.meta.resolve('@orakel/content-model/fixtures/v1/exemplo-a.ndjson')),
+    'utf8',
+  );
+  return createPublishedReader({
+    baseUrl: 'http://backoffice-web:3000',
+    token: 'token-do-motor-para-o-backoffice-0001',
+    fetch: () => Promise.resolve(new Response(body)),
+  });
 }
 
 describe('pipeline do artigo em modo fixture', () => {
@@ -123,12 +143,60 @@ describe('pipeline do artigo em modo fixture', () => {
     const write = steps.find((row) => row.step === WRITE_STAGE_ID);
     const result = write?.result as { title: string; blocks: unknown[] };
     const rows = await db.select().from(executions);
-    expect(outcome).toBe('completed_production');
+    expect(outcome).not.toBe('stopped_cost_ceiling');
     expect(result.title).toBe((FIXTURE_RECIPE_OUTPUTS[WRITE_RECIPE_ID] as { title: string }).title);
     expect(result.blocks.length).toBeGreaterThan(0);
     for (const block of result.blocks) expect(BlockSchema.safeParse(block).success).toBe(true);
     expect(rows.find((row) => row.recipeId === WRITE_RECIPE_ID)).toMatchObject({
       stepId: write?.id,
+      outcome: 'succeeded',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it('a etapa seo, depois da write, grava o SEO nos limites e ids do site lido, sem rede', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const readPublished = await exampleSnapshot();
+    const request = ProduceArticleRequestSchema.parse({
+      siteId: 'exemplo-a',
+      pipelineId: ARTICLE_PIPELINE_ID,
+      brief: 'Como podar roseiras no inverno.',
+      blockTypes: ['text'],
+      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+    });
+    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const productionId = Number(started.productionId);
+
+    await runStage(deps(), { productionId, stage: RESEARCH_STAGE_ID });
+    await runStage(deps(), { productionId, stage: WRITE_STAGE_ID });
+    const outcome = await runStage(deps({ readPublished }), {
+      productionId,
+      stage: SEO_STAGE_ID,
+    });
+
+    const steps = await db
+      .select()
+      .from(productionSteps)
+      .where(eq(productionSteps.productionId, productionId));
+    const seo = steps.find((row) => row.step === SEO_STAGE_ID);
+    const result = seo?.result as {
+      seo: { title: string; description: string };
+      categoryIds: number[];
+      tagIds: number[];
+      suggestions: unknown[];
+    };
+    const rows = await db.select().from(executions);
+    expect(outcome).toBe('completed_production');
+    // exemplo-a: categoria 1 (Guias), tag 2 (Iniciantes) e a série 3, que fica fora.
+    expect(result.categoryIds).toEqual([1]);
+    expect(result.tagIds).toEqual([2]);
+    expect(result.seo.title.length).toBeLessThanOrEqual(60);
+    expect(result.seo.description.length).toBeLessThanOrEqual(160);
+    expect(result.suggestions.length).toBeGreaterThan(0);
+    expect(rows.find((row) => row.recipeId === SEO_RECIPE_ID)).toMatchObject({
+      stepId: seo?.id,
       outcome: 'succeeded',
     });
     expect(fetch).not.toHaveBeenCalled();

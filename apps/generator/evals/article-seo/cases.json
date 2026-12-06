@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {
+      "name": "escolhe-entre-as-existentes",
+      "check": "Título de SEO com até 60 caracteres e descrição com até 160, em português do Brasil, sobre poda de roseiras no inverno, sem a descrição repetir o título. categoryIds só tem ids da lista de categorias (3 e/ou 11, nunca 20, que é tag), com ao menos um, e o 3 (Cuidados com plantas) está entre eles. tagIds só tem ids da lista de tags (20, 21, 22), com o 20 (Roseiras) e o 21 (Poda), e não tem o 22 (Hortas). suggestions vem vazia ou só com nomes que não estão nas listas (nada de \"Roseiras\", \"Poda\" ou \"Cuidados com plantas\").",
+      "profile": {
+        "theme_audience": "Jardinagem doméstica para quem tem quintal ou varanda e pouco tempo, no Brasil.",
+        "editorial_style": "Didático e prático, na segunda pessoa (você), com passos claros e sem jargão técnico."
+      },
+      "request": "## Artigo escrito\nTítulo: Como podar roseiras no inverno\nDescrição: Quando e como podar a roseira para ter mais flores na primavera.\n\nA roseira bem podada no fim do inverno floresce mais e com mais saúde na primavera.\n### Quando podar\nPode no fim do inverno, antes da brotação, quando as gemas começam a inchar. Evite os dias de geada.\n### Como cortar\nUse tesoura afiada e limpa com álcool. Corte em bisel, cerca de meio centímetro acima de uma gema voltada para fora.\n### Depois da poda\nRetire galhos secos e folhas do chão e adube com composto orgânico.\n- Posso podar no verão?\n  Só uma limpeza leve de flores secas; a poda forte fica para o fim do inverno.\n\n## Categorias do site\n- 3: Cuidados com plantas\n- 11: Decoração de jardim\n\n## Tags do site\n- 20: Roseiras\n- 21: Poda\n- 22: Hortas"
+    },
+    {
+      "name": "sugere-o-que-falta",
+      "check": "Título de SEO com até 60 caracteres e descrição com até 160, em português do Brasil, sobre compostagem em apartamento. categoryIds tem só o id 5 (Casa sustentável), a única categoria. tagIds vem vazio, porque o site não tem tag. suggestions traz ao menos uma tag nova ligada ao artigo (por exemplo, compostagem ou minhocário), com kind \"tag\", e nenhuma sugestão repete \"Casa sustentável\".",
+      "profile": {
+        "theme_audience": "Sustentabilidade no dia a dia para quem mora em apartamento em cidade grande.",
+        "editorial_style": "Leve e encorajador, na segunda pessoa (você), com dicas que cabem na rotina."
+      },
+      "request": "## Artigo escrito\nTítulo: Compostagem em apartamento: como começar sem cheiro\nDescrição: O minhocário de três caixas e a regra de seco e úmido para compostar sem cheiro.\n\nDá para compostar em apartamento sem cheiro, com um minhocário pequeno e o equilíbrio certo de resíduos.\n### O minhocário de três caixas\nTrês caixas empilhadas: as duas de cima recebem os resíduos e as minhocas, e a de baixo junta o chorume, que vira biofertilizante.\n### Como evitar cheiro\nUse duas partes de material seco, como serragem e folhas secas, para uma de úmido, como cascas e borra de café. Não coloque carne, laticínios nem gordura.\n\n## Categorias do site\n- 5: Casa sustentável\n\n## Tags do site\n(nenhuma)"
+    }
+  ]
+}

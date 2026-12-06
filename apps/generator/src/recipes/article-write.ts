@@ -68,7 +68,7 @@ export const SOURCES_HEADING = 'Fontes da pesquisa';
 export const BLOCK_TYPES_HEADING = 'Tipos de bloco permitidos';
 
 /** Uma linha só: quebra de linha e espaços repetidos viram um espaço. */
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
   return text.replace(/\s+/gu, ' ').trim();
 }
 

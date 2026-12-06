@@ -48,6 +48,7 @@ function context(overrides: Partial<StageContext> = {}): StageContext {
     callRecipe: recipeCall(output).fn,
     callRecipeWithWeb: vi.fn(() => Promise.reject(new Error('leitura da web inesperada'))),
     generateImage: vi.fn(() => Promise.reject(new Error('imagem inesperada'))),
+    storeImage: vi.fn(() => Promise.reject(new Error('guarda de imagem inesperada'))),
     readPublished: vi.fn(() => Promise.reject(new Error('leitura do publicado inesperada'))),
     deliver: vi.fn(() => Promise.reject(new Error('entrega inesperada'))),
     ...overrides,

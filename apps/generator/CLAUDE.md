@@ -23,14 +23,17 @@ gerais no `CLAUDE.md` da raiz.
   Backoffice); nenhum dos dois aparece em log, erro, resposta ou linha do banco.
 - Acesso ao Backoffice só em `src/backoffice/`, com `BACKOFFICE_URL` e `GENERATOR_TOKEN`; a
   leitura do publicado é pelo `@orakel/content-client/v1`, nunca cliente próprio. A etapa o usa
-  pelo `readPublished` do contexto, já preso ao site do pedido. A única escrita é a entrega do
-  artigo "em revisão" (`POST /api/internal/v1/contents`, pelo `deliver` do contexto); o motor
-  nunca chama rota de aprovação ou publicação.
+  pelo `readPublished` do contexto, já preso ao site do pedido. As escritas são a entrega do
+  artigo "em revisão" (`POST /api/internal/v1/contents`, pelo `deliver` do contexto) e o registro
+  de envio de mídia já gravado (`POST /api/internal/v1/media-uploads`, com a consulta pelo `GET`
+  da mesma rota, pelo `storeImage` do contexto); o motor nunca chama rota de aprovação ou
+  publicação.
 - A única outra escrita (ADR 0036 da raiz) é gravar envio novo no armazenamento de mídia, só pelo
   `UploadStore` de `src/storage/`: `PutObject` em `media-originals/uploads/<site>/<uuid>.<ext>`,
   com a chave montada e conferida ali antes da chamada. Nunca receba chave pronta, nunca
   acrescente leitura, listagem, remoção ou outro bucket: o token do R2 alcança o bucket inteiro, e
-  a restrição a `uploads/` é só a do cliente. Registrar o envio e ingerir é do Backoffice. A
+  a restrição a `uploads/` é só a do cliente. Registrar o envio e ingerir é do Backoffice; o
+  registro leva sempre a chave devolvida pelo `putUpload`, nunca uma montada de novo. A
   credencial (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`) nunca vai para log, erro, resposta
   nem banco: erro do S3 vira `UploadStoreError`, sem a mensagem nem o `cause`.
 - `process` só no `src/bin/`; o servidor recebe o ambiente já validado e o modelo já resolvido.

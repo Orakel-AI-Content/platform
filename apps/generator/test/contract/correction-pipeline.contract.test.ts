@@ -47,6 +47,7 @@ function deps(): RunStageDeps {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
     imageModel: fixtureImageModel(),
+    storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
     log: createExecutionLog(db),
     logger,
     maxAttempts: 3,

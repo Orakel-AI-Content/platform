@@ -16,6 +16,12 @@ import {
   RESEARCH_TEXT_MAX_LENGTH,
   WRITE_RECIPE_ID,
   ResearchRecipeOutputSchema,
+  SEO_DESCRIPTION_MAX_LENGTH,
+  SEO_RECIPE_ID,
+  SEO_SUGGESTION_NAME_MAX_LENGTH,
+  SEO_SUGGESTIONS_MAX_COUNT,
+  SEO_TITLE_MAX_LENGTH,
+  SeoRecipeOutputSchema,
   BriefSuggestionsRecipeOutputSchema,
   COMMENT_MAX_LENGTH,
   CORRECTION_PIPELINE_ID,
@@ -448,6 +454,57 @@ describe('saída da receita de sugestões de pauta', () => {
     refuse({ topics: ['  '] });
     refuse({ topics: ['a'.repeat(BRIEF_MAX_LENGTH + 1)] });
     refuse({});
+  });
+});
+
+describe('saída da receita de SEO do artigo', () => {
+  const valid = {
+    title: 'Poda de roseiras no inverno',
+    description: 'Quando e como podar.',
+    categoryIds: [1],
+    tagIds: [],
+    suggestions: [{ kind: 'tag', name: 'Roseiras' }],
+  };
+
+  it('tem id próprio', () => {
+    expect(SEO_RECIPE_ID).not.toBe(WRITE_RECIPE_ID);
+    expect(SEO_RECIPE_ID).not.toBe(RESEARCH_RECIPE_ID);
+  });
+
+  it('aceita título e descrição nos limites, ao menos uma categoria e sugestões à parte', () => {
+    const atLimit = {
+      ...valid,
+      title: 'a'.repeat(SEO_TITLE_MAX_LENGTH),
+      description: ` ${'a'.repeat(SEO_DESCRIPTION_MAX_LENGTH)} `,
+      tagIds: [2, 3],
+    };
+    expect(SeoRecipeOutputSchema.parse(atLimit).description).toHaveLength(
+      SEO_DESCRIPTION_MAX_LENGTH,
+    );
+    expect(SeoRecipeOutputSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it('recusa título ou descrição acima do limite, nenhuma categoria e sugestão fora do formato', () => {
+    const refuse = (output: unknown) =>
+      expect(SeoRecipeOutputSchema.safeParse(output).success).toBe(false);
+    refuse({ ...valid, title: 'a'.repeat(SEO_TITLE_MAX_LENGTH + 1) });
+    refuse({ ...valid, description: 'a'.repeat(SEO_DESCRIPTION_MAX_LENGTH + 1) });
+    refuse({ ...valid, categoryIds: [] });
+    refuse({ ...valid, categoryIds: [0] });
+    refuse({ ...valid, tagIds: [1.5] });
+    refuse({ ...valid, suggestions: [{ kind: 'series', name: 'Série' }] });
+    refuse({ ...valid, suggestions: [{ kind: 'tag', name: '  ' }] });
+    refuse({
+      ...valid,
+      suggestions: [{ kind: 'tag', name: 'a'.repeat(SEO_SUGGESTION_NAME_MAX_LENGTH + 1) }],
+    });
+    refuse({
+      ...valid,
+      suggestions: Array.from(
+        { length: SEO_SUGGESTIONS_MAX_COUNT + 1 },
+        () => valid.suggestions[0],
+      ),
+    });
   });
 });
 

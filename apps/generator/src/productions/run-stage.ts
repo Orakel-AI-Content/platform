@@ -10,8 +10,9 @@
 //    aberta, não há chamada. A leitura da web leva só as ferramentas de buscar e ler da busca do
 //    provedor do modelo (llm/search.ts) e devolve, com a saída, as páginas consultadas. A leitura
 //    do publicado vai presa ao site do pedido; a chamada de imagem passa pelo generateImageLogged,
-//    também ligada à etapa, com o custo por imagem no mesmo teto; a entrega do artigo, ao site e à chave de entrega
-//    da produção (`production:<id>`, a mesma em toda tentativa), que torna a repetição da entrega
+//    também ligada à etapa, com o custo por imagem no mesmo teto; a guarda da imagem como mídia,
+//    ao site do pedido (platform#1199); a entrega do artigo, ao site e à chave de entrega da
+//    produção (`production:<id>`, a mesma em toda tentativa), que torna a repetição da entrega
 //    idempotente no Backoffice (platform#1074).
 // 4. Numa transação só: grava o resultado e o fim da etapa, marca o progresso da produção e
 //    enfileira a etapa seguinte — ou, na última, fecha a produção como `completed`, com o
@@ -28,6 +29,7 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { DeliverContent } from '../backoffice/contents.ts';
+import type { StoreImage } from '../backoffice/media-uploads.ts';
 import type { ReadPublished } from '../backoffice/published.ts';
 import type { Db } from '../db/client.ts';
 import { executions, productionSteps, productions } from '../db/schema.ts';
@@ -63,6 +65,8 @@ export type RunStageDeps = {
   readPublished: ReadPublished;
   /** Entrega do artigo ao Backoffice (src/backoffice/contents.ts). */
   deliverContent: DeliverContent;
+  /** Guarda de imagem gerada como mídia do site (src/backoffice/media-uploads.ts). */
+  storeImage: StoreImage;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
   costCeilingUsd: number;
   timeoutMs?: number;
@@ -246,6 +250,7 @@ export async function runStage(
       if (!generated.ok) throw new StageError(`Imagem: ${generated.message}`);
       return generated.image;
     },
+    storeImage: (image) => deps.storeImage(request.siteId, image),
     readPublished: () => deps.readPublished(request.siteId),
     deliver: (content) =>
       deps.deliverContent({

@@ -157,9 +157,17 @@ anexos pelo material de consulta, não lê a web e usa como fato o que está no 
 (`factsFromSources`). Devolve `title`, `description` e `blocks`, com os blocos `text`, `toc`,
 `quote` e `faq` do `@orakel/content-model/v1` sem o número (`n`). É a única receita com schema de
 saída no motor, e não no contrato, porque o contrato não depende do modelo de conteúdo; a etapa
-pede ao modelo o schema estreitado aos tipos do pedido (`articleWriteSchema`). A receita de
+pede ao modelo o schema estreitado aos tipos do pedido (`articleWriteSchema`). A receita de SEO
+do artigo (`SEO_RECIPE_ID`, `src/recipes/article-seo.ts`; workspace#171, R4; platform#1174) exige
+as mesmas duas seções, recebe pelo pedido livre o artigo escrito (título, descrição e o texto do
+corpo, sem links) e as categorias e tags do site (id e nome), não lê a web e devolve o
+`SeoRecipeOutputSchema`: `title` até 60 e `description` até 160 caracteres, `categoryIds` (ao
+menos um) e `tagIds` existentes e, à parte, `suggestions` de categoria ou tag nova, só pelo nome.
+A etapa pede ao modelo o schema estreitado aos ids do site (`articleSeoSchema`), como lista
+fechada. No `fixture`, a saída de SEO escolhe o primeiro id de cada lista fechada do schema
+recebido, para valer em qualquer site. A receita de
 correção do artigo (`CORRECT_RECIPE_ID`, `src/recipes/article-correct.ts`; workspace#172,
-platform#1188) segue o mesmo molde: exige as mesmas duas seções e recebe pelo pedido livre o
+platform#1188) segue o molde da de escrita: exige as mesmas duas seções e recebe pelo pedido livre o
 comentário de quem revisou (numa linha), o artigo atual em JSON (título, descrição, SEO e só os
 blocos dos tipos permitidos, cada um com o seu `n`) e os tipos permitidos. Devolve `title`,
 `description`, `seo` opcional e `blocks` com `n` opcional: com ele, o bloco é mantido ou alterado;
@@ -440,7 +448,7 @@ artigo de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId
 autor).
 
 O pipeline do artigo (`article`, `src/pipelines/article.ts`; workspace#171) é a produção real,
-ainda registrada sem ser o padrão: SEO e entrega chegam nas Tasks seguintes. A etapa `research`: confere as seções que a receita de pesquisa exige (sem elas, `StageError`
+ainda registrada sem ser o padrão: a entrega chega na Task seguinte. A etapa `research`: confere as seções que a receita de pesquisa exige (sem elas, `StageError`
 com o motivo, antes de qualquer chamada paga), chama a receita pelo `callRecipeWithWeb`, com a
 pauta no pedido livre e os anexos no material de consulta, e grava `{ outline, sources }`: o
 roteiro e, como fontes, exatamente as páginas que a leitura externa devolveu. Sem nenhuma página
@@ -454,6 +462,16 @@ estreitado e confere todo link do corpo (`href` dos links e `sourceUrl` das cita
 fontes, pelo endereço normalizado: qualquer endereço fora delas, inclusive caminho do site, faz a
 etapa falhar e tentar de novo. Grava `{ title, description, blocks }`, com os blocos numerados a
 partir de 1.
+
+A etapa `seo` (platform#1174) fecha o artigo: com as seções exigidas, lê o resultado da `write`
+(ausente ou inválido, `StageError`) e as categorias e tags do site pelo `readPublished` (séries
+ficam fora). Site sem nenhuma categoria não produz artigo: a etapa falha com esse motivo antes da
+chamada paga. Chama a receita de SEO pelo `callRecipe`, com o schema fechado nos ids do site:
+id inventado, tag no lugar de categoria ou título e descrição acima dos limites são saída
+inválida, e a etapa não conclui e tenta de novo. Grava `{ seo: { title, description },
+categoryIds, tagIds, suggestions }`, com os ids sem repetição e só as sugestões de fato novas
+(sem repetir, sem diferença de caixa, o nome de uma taxonomia do site do mesmo tipo). As
+sugestões nunca viram taxonomia aqui: quem revisa decide.
 
 O pipeline de correção (`correction`, `src/pipelines/correction.ts`; workspace#172, R4) corrige a
 versão devolvida na revisão. O pedido traz `correction` (`contentId`, `baseVersion`, `comment` e
@@ -525,6 +543,19 @@ slug, autores, taxonomias, capa e datas da versão devolvida.
   citar a chave de acesso. No R2 o token do motor alcança o bucket inteiro (não há restrição por
   prefixo); a restrição a `uploads/` é a do cliente. Nos testes, `src/testing/memory-uploads.ts`;
   o S3 de verdade, em `test/contract/upload-store.contract.test.ts`.
+- **Guarda da imagem gerada** (`src/backoffice/media-uploads.ts`, platform#1199): a etapa guarda
+  uma imagem como mídia do site pelo `storeImage` do contexto, preso ao site do pedido. Ele
+  escolhe a extensão pelo tipo da imagem (`image/png`, `image/jpeg`, `image/webp`, `image/avif`;
+  outro tipo falha sem gravar), grava o arquivo pelo `UploadStore`, registra a chave devolvida
+  com um `POST` em `/api/internal/v1/media-uploads` do `BACKOFFICE_URL`, com o `GENERATOR_TOKEN`
+  (201 na criação, 200 na repetição), e consulta o estado com `GET` na mesma rota a cada 2 s até
+  `pronta` (devolve o `mediaId`) ou `recusada`. A ingestão e as variantes são do worker do
+  Backoffice. Envio `recusado` (com o motivo), registro ou consulta recusados (status, título e
+  códigos), rede, prazo de cada pedido (30 s), falha do armazenamento e mídia que não sai de
+  `processando` em 3 min viram `StageError`, nunca com o token nem a credencial do S3: quem
+  decide seguir sem a imagem é a etapa. O arquivo de um envio recusado fica no armazenamento.
+  Nos testes de contrato, as rotas simuladas são o `fakeMediaUploads` de
+  `test/contract/fake-contents.ts`.
 - **Entrega em revisão** (`src/backoffice/contents.ts`): a etapa entrega o artigo pelo
   `deliver` do contexto — um `POST` em `/api/internal/v1/contents` do `BACKOFFICE_URL`, com o
   `GENERATOR_TOKEN`, o site do pedido e a chave de entrega `production:<id>`, a mesma em toda

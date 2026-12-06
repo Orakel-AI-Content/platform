@@ -2,6 +2,7 @@
 // Id desconhecido volta como resultado, não como exceção: a rota o traduz em erro do contrato.
 import { articleCorrectRecipe } from './article-correct.ts';
 import { articleResearchRecipe } from './article-research.ts';
+import { articleSeoRecipe } from './article-seo.ts';
 import { articleWriteRecipe } from './article-write.ts';
 import { briefSuggestionsRecipe } from './brief-suggestions.ts';
 import { exampleRecipe } from './example.ts';
@@ -16,6 +17,7 @@ export const RECIPES: readonly Recipe[] = [
   briefSuggestionsRecipe,
   articleResearchRecipe,
   articleWriteRecipe,
+  articleSeoRecipe,
   articleCorrectRecipe,
 ];
 
