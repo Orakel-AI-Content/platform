@@ -795,7 +795,32 @@ describe('etapa deliver', () => {
     tagIds: [9],
     suggestions: [{ kind: 'tag', name: 'Poda' }],
   };
-  const previous = { research: { outline, sources: pages }, write: written, seo };
+  const assessment: ArticleAssessment = {
+    score: 3,
+    criteria: {
+      estrutura_blocos: 'Boa.',
+      tamanho: 'Curto.',
+      valor_original: 'Pouco.',
+      trechos_repetidos: 'Nenhum.',
+      links_internos: 'Ok.',
+    },
+    opinion: {
+      valor_original: { verdict: 'inconclusivo', justification: 'Pouco.', excerpts: ['TEXTO'] },
+      politicas_anuncios_afiliados: {
+        verdict: 'atende',
+        justification: 'Ok.',
+        excerpts: ['TEXTO'],
+      },
+      linha_editorial: { verdict: 'atende', justification: 'Ok.', excerpts: ['TEXTO'] },
+    },
+    manipulationSignals: [],
+  };
+  const previous = {
+    research: { outline, sources: pages },
+    write: written,
+    seo,
+    assess: { assessment },
+  };
   const slugInUse = () =>
     new DeliveryRefusedError('Entrega recusada (422) [content.slug_in_use]', 422, [
       'content.slug_in_use',
@@ -817,6 +842,7 @@ describe('etapa deliver', () => {
     expect(await deliverStage.run(deliverContext(deliver))).toEqual({ contentId: 321 });
 
     expect(deliver).toHaveBeenCalledOnce();
+    expect(deliver.mock.calls[0]?.[1]).toEqual(assessment);
     const content = deliver.mock.calls[0]?.[0] as DeliveredContent;
     expect(content).toMatchObject({
       kind: 'article',
@@ -850,6 +876,7 @@ describe('etapa deliver', () => {
     expect(deliver).toHaveBeenCalledTimes(2);
     const [first, second] = deliver.mock.calls.map(([content]) => content);
     expect(second).toEqual({ ...first, slug: 'poda-de-roseiras-no-inverno-7' });
+    expect(deliver.mock.calls.map(([, sent]) => sent)).toEqual([assessment, assessment]);
     expect(SlugSchema.safeParse(second?.slug).success).toBe(true);
   });
 
@@ -876,14 +903,25 @@ describe('etapa deliver', () => {
   });
 
   it.each([
-    ['escrita', { research: previous.research, seo }],
-    ['SEO', { research: previous.research, write: written }],
+    ['escrita', { research: previous.research, seo, assess: previous.assess }],
+    ['SEO', { research: previous.research, write: written, assess: previous.assess }],
+    ['avaliação', { research: previous.research, write: written, seo }],
+    ['avaliação fora do contrato', { ...previous, assess: { assessment: { score: 9 } } }],
     ['SEO sem categoria', { ...previous, seo: { ...seo, categoryIds: [] } }],
   ])('sem o resultado de %s válido, falha sem entregar', async (_, results) => {
     const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 1 }));
     await expect(deliverStage.run(deliverContext(deliver, { previous: results }))).rejects.toThrow(
       StageError,
     );
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('sem o resultado da avaliação, falha com esse motivo e nada é entregue', async () => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 1 }));
+    const withoutAssessment = { research: previous.research, write: written, seo };
+    await expect(
+      deliverStage.run(deliverContext(deliver, { previous: withoutAssessment })),
+    ).rejects.toThrow('Resultado da avaliação ausente ou inválido');
     expect(deliver).not.toHaveBeenCalled();
   });
 });
