@@ -69,6 +69,8 @@ export type RunStageDeps = {
   storeImage: StoreImage;
   /** Teto de custo por artigo, em dólares (PRODUCTION_COST_CEILING_USD). */
   costCeilingUsd: number;
+  /** Máximo de imagens no corpo do artigo (ARTICLE_BODY_IMAGES_MAX), passado à etapa. */
+  bodyImagesMax: number;
   timeoutMs?: number;
   now?: () => Date;
   /** Máximo de produções `running` ao mesmo tempo (GENERATOR_MAX_RUNNING_PRODUCTIONS). */
@@ -238,6 +240,7 @@ export async function runStage(
     productionId,
     request,
     previous,
+    bodyImagesMax: deps.bodyImagesMax,
     callRecipe: async (recipe, prompt) => (await callPaid(recipe, prompt, false)).output,
     callRecipeWithWeb: (recipe, prompt) => callPaid(recipe, prompt, true),
     generateImage: async (prompt, options) => {

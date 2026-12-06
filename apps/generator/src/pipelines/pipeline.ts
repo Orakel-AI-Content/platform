@@ -32,6 +32,8 @@ export type StageContext = {
   readonly request: ProduceArticleRequest;
   /** Resultados das etapas anteriores, pelo id da etapa. */
   readonly previous: Readonly<Record<string, StageResult>>;
+  /** Máximo de imagens no corpo do artigo (ARTICLE_BODY_IMAGES_MAX), o mesmo para todo site. */
+  readonly bodyImagesMax: number;
   /**
    * Chamada paga a uma receita: abre a execução ligada à etapa, chama o LLM e fecha a execução.
    * Devolve a saída no formato da receita; falha (registro, provedor, saída) vira exceção, e a

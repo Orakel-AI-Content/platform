@@ -164,6 +164,7 @@ export async function serve(
       token: parsed.GENERATOR_TOKEN,
     }),
     costCeilingUsd: parsed.PRODUCTION_COST_CEILING_USD,
+    bodyImagesMax: parsed.ARTICLE_BODY_IMAGES_MAX,
     notifyStop,
     heartbeatBaseUrl: parsed.HEARTBEAT_BASE_URL,
   });

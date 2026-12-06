@@ -49,6 +49,7 @@ describe('erro de teste do motor', () => {
         deliverContent: () => Promise.reject(new Error('entrega inesperada')),
         storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
         costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+        bodyImagesMax: 2,
         maxRunning: 2,
         heartbeatBaseUrl: undefined,
         notifyStop: noStopNotice,

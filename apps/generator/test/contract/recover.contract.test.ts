@@ -99,6 +99,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
     log,
     logger,
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
+    bodyImagesMax: 2,
     maxRunning: MAX_RUNNING,
     maxAttempts: MAX_ATTEMPTS,
     readPublished,

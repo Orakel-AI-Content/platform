@@ -55,6 +55,7 @@ function context(
     productionId: 7,
     request,
     previous: {},
+    bodyImagesMax: 2,
     callRecipe: vi.fn(() => Promise.reject(new Error('chamada sem web inesperada'))),
     callRecipeWithWeb,
     generateImage: vi.fn(() => Promise.reject(new Error('imagem inesperada'))),

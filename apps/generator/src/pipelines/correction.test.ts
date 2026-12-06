@@ -45,6 +45,7 @@ function context(overrides: Partial<StageContext> = {}): StageContext {
     productionId: 9,
     request,
     previous: {},
+    bodyImagesMax: 2,
     callRecipe: recipeCall(output).fn,
     callRecipeWithWeb: vi.fn(() => Promise.reject(new Error('leitura da web inesperada'))),
     generateImage: vi.fn(() => Promise.reject(new Error('imagem inesperada'))),

@@ -1,3 +1,4 @@
+import { IMAGE_PLAN_BODY_IMAGES_LIMIT } from '@orakel/generator-contract';
 import { describe, expect, it } from 'vitest';
 import { EnvError, parseEnv } from './env.ts';
 
@@ -38,6 +39,7 @@ describe('parseEnv', () => {
       PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
       PRODUCTION_COST_CEILING_USD: 1,
       GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+      ARTICLE_BODY_IMAGES_MAX: 2,
     });
   });
 
@@ -156,6 +158,35 @@ describe('parseEnv', () => {
         /GENERATOR_MAX_RUNNING_PRODUCTIONS/,
       );
     });
+  });
+
+  describe('ARTICLE_BODY_IMAGES_MAX', () => {
+    it.each([
+      ['ausente', undefined],
+      ['vazia', ''],
+    ])('%s, usa o padrão 2', (_, value) => {
+      const env = parseEnv({ ...FIXTURE, ARTICLE_BODY_IMAGES_MAX: value });
+      expect(env.ARTICLE_BODY_IMAGES_MAX).toBe(2);
+    });
+
+    it.each([
+      ['0', 0],
+      ['5', 5],
+      [String(IMAGE_PLAN_BODY_IMAGES_LIMIT), IMAGE_PLAN_BODY_IMAGES_LIMIT],
+    ])('converte %s, de 0 até o teto do contrato', (value, expected) => {
+      expect(parseEnv({ ...FIXTURE, ARTICLE_BODY_IMAGES_MAX: value }).ARTICLE_BODY_IMAGES_MAX).toBe(
+        expected,
+      );
+    });
+
+    it.each(['-1', '1.5', 'duas', String(IMAGE_PLAN_BODY_IMAGES_LIMIT + 1)])(
+      '%s, barra citando o nome',
+      (value) => {
+        expect(() => parseEnv({ ...FIXTURE, ARTICLE_BODY_IMAGES_MAX: value })).toThrow(
+          /ARTICLE_BODY_IMAGES_MAX/,
+        );
+      },
+    );
   });
 
   describe('SLACK_WEBHOOK_URL', () => {
