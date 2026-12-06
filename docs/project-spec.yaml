@@ -21,7 +21,7 @@ project:
     - sem prazo rígido para a fase 0
     - orçamento de infraestrutura mínimo (planos gratuitos/baratos da Cloudflare + uma VPS pequena)
     - GitHub Free, repositório privado (2.000 min/mês de Actions)
-    - nenhum segredo de produção no GitHub; CI sem segredos
+    - nenhum segredo de produção no GitHub; no CI, só o token do cache remoto do Turbo (ADR 0038)
     - LGPD — eventos de visitantes anônimos (sem cookie, sem identificador persistente, sem IP armazenado)
     - fase 0 = ambiente local ponta a ponta em containers, antes do primeiro deploy
 
@@ -83,8 +83,8 @@ decisions:
     }
   monorepo.pipeline:
     {
-      value: 'dev, build, lint, typecheck, test, test:e2e, test:contract, build:examples, test:a11y, test:parity, db:migrate, db:seed; cache local + actions/cache no CI; turbo --affected',
-      rationale: Cache remoto da Vercel exigiria token (CI sem segredos),
+      value: 'dev, build, lint, typecheck, test, test:e2e, test:contract, build:examples, test:a11y, test:parity, db:migrate, db:seed; cache local + cache remoto da Vercel no CI, com artefatos assinados (ADR 0038); turbo --affected',
+      rationale: O actions/cache guardava o cache inteiro por commit e estourava os 10 GB do repositório; o token do cache remoto é a exceção registrada no ADR 0038,
       source: inferred,
       input_ref: 'CI',
     }

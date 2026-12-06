@@ -1,5 +1,6 @@
-# CI de todo PR e da main (ADR 0008). Sem segredos. Roda só o que o commit afetou:
-# filtros de caminho escolhem os jobs e o `turbo --affected` escolhe os pacotes.
+# CI de todo PR e da main (ADR 0008). Sem segredos de produção: só o token do cache remoto do
+# Turbo (ADR 0038). Roda só o que o commit afetou: filtros de caminho escolhem os jobs e o
+# `turbo --affected` escolhe os pacotes.
 # Jobs cujas tarefas nenhuma unidade define ainda terminam sem executar nada.
 name: CI
 
@@ -17,6 +18,13 @@ concurrency:
 
 env:
   TURBO_TELEMETRY_DISABLED: '1'
+  # Cache remoto do Turbo na Vercel (ADR 0038): cada tarefa é guardada uma vez, pelo hash das
+  # entradas, e PR e main leem o mesmo cache. Artefatos assinados (`remoteCache.signature` do
+  # turbo.json): o que não confere com a chave vira cache miss. Sem o token (PR de fork ou
+  # secret ausente), o Turbo roda tudo sem cache remoto.
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
   # Base do `--affected`. Em PR, o checkout traz `origin/<base>`, mas não a branch local, e o
   # Turbo não resolve o nome curto sozinho (roda tudo). No push, é a base que ele já deduz.
   TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
@@ -113,11 +121,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/cache@v6
-        with:
-          path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
-          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
       - run: pnpm format:check
       - run: pnpm turbo run lint typecheck //#lint:root --affected
       # O --filter do Turbo escolhe pacotes, não tarefas: o `test` vai numa invocação à parte para
@@ -155,11 +158,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/cache@v6
-        with:
-          path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
-          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
       - run: pnpm turbo run test --affected --filter=@orakel/backoffice
 
   contract:
@@ -231,11 +229,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/cache@v6
-        with:
-          path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
-          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
       # Os sites de exemplo são construídos a partir das fixtures NDJSON versionadas (ADR 0005).
       - name: Navegador do Playwright
         if: hashFiles('apps/blog/package.json') != ''
