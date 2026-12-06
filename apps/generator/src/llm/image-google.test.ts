@@ -69,6 +69,16 @@ describe('provedor de imagem do Google, com o modelo do AI SDK simulado', () => 
     expect(options?.abortSignal).toBe(sent.abortSignal);
   });
 
+  it('com proporção no pedido, envia a proporção na chamada, ainda sem tamanho', async () => {
+    const { model, calls } = simulated(() => Promise.resolve(answer([PNG_BASE64])));
+
+    await model.generate({ ...request('Capa: horta em vasos'), aspectRatio: '16:9' });
+
+    const options = calls.mock.calls[0]?.[0];
+    expect(options).toMatchObject({ prompt: 'Capa: horta em vasos', n: 1, aspectRatio: '16:9' });
+    expect(options?.size).toBeUndefined();
+  });
+
   it('resposta sem imagem vira lista vazia, sem tentar de novo e sem a mensagem do provedor', async () => {
     const { model, calls } = simulated(() =>
       Promise.resolve(

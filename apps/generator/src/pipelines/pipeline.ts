@@ -11,7 +11,7 @@
 import type { ReadSnapshot } from '@orakel/content-client/v1';
 import type { ProduceArticleRequest } from '@orakel/generator-contract';
 import type { DeliveredContent } from '../backoffice/contents.ts';
-import type { GeneratedImage } from '../llm/image.ts';
+import type { GeneratedImage, ImageOptions } from '../llm/image.ts';
 import type { ConsultedPage } from '../llm/search.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
@@ -53,9 +53,11 @@ export type StageContext = {
    * Chamada paga de imagem (platform#1195): abre a execução ligada à etapa, pede a imagem ao
    * provedor do IMAGE_MODEL e fecha a execução, com o custo por imagem — que entra no teto de
    * custo da produção como o das receitas. Devolve os bytes e o tipo do arquivo; falha (registro,
-   * provedor, prazo) vira StageError, que a etapa pode tratar para seguir sem a imagem.
+   * provedor, prazo) vira StageError, que a etapa pode tratar para seguir sem a imagem. A
+   * proporção é opcional (platform#1218), numa lista fechada do motor; sem ela, a padrão do
+   * modelo. O preço por imagem é o mesmo em qualquer proporção.
    */
-  readonly generateImage: (prompt: string) => Promise<GeneratedImage>;
+  readonly generateImage: (prompt: string, options?: ImageOptions) => Promise<GeneratedImage>;
   /**
    * Guarda uma imagem gerada como mídia do site do pedido (platform#1199): grava o arquivo no
    * prefixo de envios do armazenamento, registra o envio no Backoffice (rota interna de envios) e

@@ -103,7 +103,10 @@ provedores:
   `google:gemini-nano-banana-2.1`). Só os modelos Gemini de imagem; outro id do Google barra o
   boot. Exige a `IMAGE_API_KEY`, uma chave do Google AI Studio que só o motor lê (em produção,
   a `GENERATOR_IMAGE_API_KEY`), separada da `LLM_API_KEY`; sem ela, o `check-env` acusa
-  `IMAGE_API_KEY`. Pede uma imagem por chamada, no tamanho e na proporção padrão do modelo.
+  `IMAGE_API_KEY`. Pede uma imagem por chamada, no tamanho padrão do modelo (1K). A proporção
+  é opcional no pedido (`aspectRatio`), numa lista fechada do motor (`IMAGE_ASPECT_RATIOS`:
+  `1:1`, `3:2`, `4:3` e `16:9`); sem ela, vale a padrão do modelo, quadrada. O preço por imagem
+  é o mesmo em qualquer proporção. O `fixture` aceita a proporção e a ignora.
   Recusa por HTTP fecha a execução como `provider_error`; resposta sem imagem (inclusive pedido
   barrado pelo filtro de conteúdo), como `invalid_output`. Os testes trocam o modelo do AI SDK
   por um simulado (`googleImageModelFrom`): nada chama o Google no CI.

@@ -3,7 +3,7 @@
 // abrir e fechar a execução, o prazo e o custo ficam na chamada registrada (generate-image.ts).
 // A chave só vem de quem chama; sem ela o pacote leria GOOGLE_GENERATIVE_AI_API_KEY do processo,
 // e o motor não lê process fora do bin/. Uma tentativa só (`maxRetries: 0`), uma imagem por
-// chamada, no tamanho e na proporção padrão do modelo.
+// chamada, no tamanho padrão do modelo e na proporção do pedido (sem ela, a padrão do modelo).
 import { createGoogle } from '@ai-sdk/google';
 import { generateImage, NoImageGeneratedError, type ImageModel } from 'ai';
 import type { ResolvedImageModel } from './image.ts';
@@ -20,9 +20,16 @@ export function googleImageModelFrom(id: string, model: ImageModel): ResolvedIma
   return {
     id,
     provider: 'google',
-    generate: async ({ prompt, abortSignal }) => {
+    generate: async ({ prompt, aspectRatio, abortSignal }) => {
       try {
-        const result = await generateImage({ model, prompt, n: 1, maxRetries: 0, abortSignal });
+        const result = await generateImage({
+          model,
+          prompt,
+          n: 1,
+          maxRetries: 0,
+          abortSignal,
+          ...(aspectRatio === undefined ? {} : { aspectRatio }),
+        });
         return {
           images: result.images.map((file) => ({
             bytes: file.uint8Array,

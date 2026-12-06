@@ -15,7 +15,12 @@ import { APICallError } from 'ai';
 import type { Logger } from 'pino';
 import type { ExecutionEnd, ExecutionLog, FailureReason, OpenExecution } from '../executions.ts';
 import { IMAGE_PRICE_USD, imageCostUsd, type ImagePricingTable } from '../pricing.ts';
-import { ImageProviderError, type GeneratedImage, type ResolvedImageModel } from './image.ts';
+import {
+  ImageProviderError,
+  type GeneratedImage,
+  type ImageOptions,
+  type ResolvedImageModel,
+} from './image.ts';
 
 /** Referência gravada no lugar da receita em toda execução de imagem. */
 export const IMAGE_EXECUTION_REF = { id: 'image', version: 1 } as const satisfies RecipeRef;
@@ -53,6 +58,7 @@ class ImageTimeoutError extends Error {
 async function callWithin(
   model: ResolvedImageModel,
   prompt: string,
+  options: ImageOptions,
   timeoutMs: number,
 ): ReturnType<ResolvedImageModel['generate']> {
   const signal = AbortSignal.timeout(timeoutMs);
@@ -62,7 +68,12 @@ async function callWithin(
     signal.addEventListener('abort', onAbort, { once: true });
   });
   try {
-    return await Promise.race([model.generate({ prompt, abortSignal: signal }), expired]);
+    const request = {
+      prompt,
+      abortSignal: signal,
+      ...(options.aspectRatio === undefined ? {} : { aspectRatio: options.aspectRatio }),
+    };
+    return await Promise.race([model.generate(request), expired]);
   } catch (error) {
     throw signal.aborted ? new ImageTimeoutError() : error;
   } finally {
@@ -102,13 +113,15 @@ function knownFailure(
 
 /**
  * Abre a execução, pede a imagem ao provedor e fecha a execução com o desfecho. Sem registro
- * aberto não há chamada: a falha ao abrir vira internal. Devolve a primeira imagem gerada.
+ * aberto não há chamada: a falha ao abrir vira internal. Devolve a primeira imagem gerada. A
+ * proporção das opções (platform#1218) vai ao provedor e não muda o registro nem o custo.
  */
 export async function generateImageLogged(
   { log, now, timeoutMs, logger, prices = IMAGE_PRICE_USD }: ImageLogged,
   model: ResolvedImageModel,
   opening: ImageOpening,
   prompt: string,
+  options: ImageOptions = {},
 ): Promise<GeneratedImageLogged | GenerateImageFailure> {
   let runId: string;
   try {
@@ -141,7 +154,7 @@ export async function generateImageLogged(
 
   let response;
   try {
-    response = await callWithin(model, prompt, timeoutMs);
+    response = await callWithin(model, prompt, options, timeoutMs);
   } catch (error) {
     const known = knownFailure(error, model, timeoutMs, logger);
     if (known === undefined) {

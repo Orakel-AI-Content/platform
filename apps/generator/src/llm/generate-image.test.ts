@@ -194,6 +194,51 @@ describe('generateImageLogged', () => {
     });
   });
 
+  it('repassa a proporção das opções ao provedor, sem mudar o registro da execução', async () => {
+    const { log, deps } = setup();
+    const model = imageModel('fixture', fixtureImageModel().generate);
+
+    const result = await generateImageLogged(deps, model, opening, 'Uma roseira', {
+      aspectRatio: '16:9',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(model.calls).toHaveBeenCalledTimes(1);
+    expect(model.calls.mock.calls[0]?.[0]).toMatchObject({
+      prompt: 'Uma roseira',
+      aspectRatio: '16:9',
+    });
+    expect(log.rows[0]?.open).toMatchObject({
+      ...opening,
+      recipe: IMAGE_EXECUTION_REF,
+      prompt: { system: '', prompt: 'Uma roseira' },
+    });
+  });
+
+  it('sem proporção, o pedido ao provedor não leva a chave da proporção', async () => {
+    const { deps } = setup();
+    const model = imageModel('fixture', fixtureImageModel().generate);
+
+    await generateImageLogged(deps, model, opening, 'Uma roseira');
+
+    expect(model.calls.mock.calls[0]?.[0]).not.toHaveProperty('aspectRatio');
+  });
+
+  it('a imagem com proporção custa o mesmo preço por imagem da tabela', async () => {
+    const { log, deps } = setup({ prices: { 'teste:imagem': 0.04 } });
+    const model = imageModel('teste:imagem', async (request) => {
+      const response = await fixtureImageModel().generate(request);
+      return { ...response, modelId: 'teste:imagem' };
+    });
+
+    const result = await generateImageLogged(deps, model, opening, 'Uma roseira', {
+      aspectRatio: '16:9',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(log.rows[0]?.close).toMatchObject({ outcome: 'succeeded', costUsd: 0.04 });
+  });
+
   it('falha ao fechar não perde a imagem já gerada', async () => {
     const { log, deps } = setup();
     log.failClose();
