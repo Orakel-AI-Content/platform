@@ -7,7 +7,9 @@
 // devolve 200 com o conteúdo já criado, em vez de 201 e um conteúdo novo. As duas respostas são
 // sucesso. Recusa (401, 404, 422…), resposta sem id, rede ou prazo viram StageError: a etapa não
 // conclui e o job falha, sujeito às tentativas da fila. A mensagem leva o site, o status, o título
-// do problema e os códigos das issues, nunca o token nem o corpo enviado.
+// do problema e os códigos das issues, nunca o token nem o corpo enviado. A recusa é um
+// DeliveryRefusedError, que também carrega os códigos: a etapa que entrega decide por eles (ex.:
+// slug em uso), sem interpretar a mensagem.
 import { z } from 'zod';
 import { StageError } from '../pipelines/pipeline.ts';
 
@@ -38,6 +40,18 @@ export type Delivery = {
   readonly deliveryKey: string;
   readonly content: DeliveredContent;
 };
+
+/** Recusa da rota interna: um StageError com o status e os códigos das issues, sem repetição. */
+export class DeliveryRefusedError extends StageError {
+  readonly status: number;
+  readonly codes: readonly string[];
+
+  constructor(message: string, status: number, codes: readonly string[]) {
+    super(message);
+    this.status = status;
+    this.codes = codes;
+  }
+}
 
 /** Cria o conteúdo (ou devolve o já criado pela chave) e devolve o id dele no site. */
 export type DeliverContent = (delivery: Delivery) => Promise<{ id: number }>;
@@ -84,12 +98,14 @@ export function createContentDeliverer(target: DeliveryTarget): DeliverContent {
     const codes = problem.success
       ? [...new Set((problem.data.issues ?? []).map((issue) => issue.code))]
       : [];
-    throw new StageError(
+    throw new DeliveryRefusedError(
       [
         `Entrega ao site ${siteId} recusada (${String(response.status)})`,
         title === '' ? '' : `: ${title}`,
         codes.length === 0 ? '' : ` [${codes.join(', ')}]`,
       ].join(''),
+      response.status,
+      codes,
     );
   };
 }
