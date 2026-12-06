@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { BlockSchema } from '@orakel/content-model/v1';
 import {
+  ASSESS_RECIPE_ID,
   ProduceArticleRequestSchema,
   RESEARCH_RECIPE_ID,
   SEO_RECIPE_ID,
@@ -23,6 +24,7 @@ import { singleModel } from '../../src/llm/model.ts';
 import { FIXTURE_PAGE } from '../../src/llm/search.ts';
 import {
   ARTICLE_PIPELINE_ID,
+  ASSESS_STAGE_ID,
   RESEARCH_STAGE_ID,
   SEO_STAGE_ID,
   WRITE_STAGE_ID,
@@ -188,7 +190,8 @@ describe('pipeline do artigo em modo fixture', () => {
       suggestions: unknown[];
     };
     const rows = await db.select().from(executions);
-    expect(outcome).toBe('completed_production');
+    // A seo não é mais a última etapa: a assess vem depois dela.
+    expect(outcome).toBe('completed_stage');
     // exemplo-a: categoria 1 (Guias), tag 2 (Iniciantes) e a série 3, que fica fora.
     expect(result.categoryIds).toEqual([1]);
     expect(result.tagIds).toEqual([2]);
@@ -197,6 +200,44 @@ describe('pipeline do artigo em modo fixture', () => {
     expect(result.suggestions.length).toBeGreaterThan(0);
     expect(rows.find((row) => row.recipeId === SEO_RECIPE_ID)).toMatchObject({
       stepId: seo?.id,
+      outcome: 'succeeded',
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it('a etapa assess, depois da seo, grava a avaliação e conclui a produção, sem rede', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const readPublished = await exampleSnapshot();
+    const request = ProduceArticleRequestSchema.parse({
+      siteId: 'exemplo-a',
+      pipelineId: ARTICLE_PIPELINE_ID,
+      brief: 'Como podar roseiras no inverno.',
+      blockTypes: ['text'],
+      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+    });
+    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const productionId = Number(started.productionId);
+
+    await runStage(deps(), { productionId, stage: RESEARCH_STAGE_ID });
+    await runStage(deps(), { productionId, stage: WRITE_STAGE_ID });
+    await runStage(deps({ readPublished }), { productionId, stage: SEO_STAGE_ID });
+    const outcome = await runStage(deps({ readPublished }), {
+      productionId,
+      stage: ASSESS_STAGE_ID,
+    });
+
+    const steps = await db
+      .select()
+      .from(productionSteps)
+      .where(eq(productionSteps.productionId, productionId));
+    const assess = steps.find((row) => row.step === ASSESS_STAGE_ID);
+    const rows = await db.select().from(executions);
+    expect(outcome).toBe('completed_production');
+    expect(assess?.result).toEqual({ assessment: FIXTURE_RECIPE_OUTPUTS[ASSESS_RECIPE_ID] });
+    expect(rows.find((row) => row.recipeId === ASSESS_RECIPE_ID)).toMatchObject({
+      stepId: assess?.id,
       outcome: 'succeeded',
     });
     expect(fetch).not.toHaveBeenCalled();
