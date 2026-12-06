@@ -200,4 +200,16 @@ com `runId`, `recipe` (id e versão), `outcome`, `costUsd` e `startedAt`; conta 
 execução, de custo desconhecido quando `costUsd` é `null`. Traduzir o grupo para o tipo de
 conteúdo é do Backoffice.
 
+## Fontes e sugestões do conteúdo
+
+A resposta da consulta das fontes de um conteúdo (workspace#171), servida pelo motor a partir dos
+resultados gravados das etapas `research` e `seo` da produção `article` concluída mais recente
+que entregou o conteúdo. Sem essa produção, as duas listas vêm vazias. O Backoffice não guarda
+nenhuma das duas.
+
+| Schema                  | Sentido            | Conteúdo                                                                                                       |
+| ----------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `ContentResearchSchema` | motor → Backoffice | `siteId`, `contentId`, `sources` e `suggestions` (`TaxonomySuggestionSchema`: `kind` e `name`; pode ser vazia) |
+| `ResearchSourceSchema`  | dentro da resposta | `title` e `url` de uma página que as ferramentas de fato consultaram                                           |
+
 Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`.
