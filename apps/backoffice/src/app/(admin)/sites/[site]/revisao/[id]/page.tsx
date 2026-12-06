@@ -9,6 +9,7 @@ import { ReviewChecks } from '@/components/review/ReviewChecks';
 import { ReviewCost } from '@/components/review/ReviewCost';
 import { ReviewOpinion } from '@/components/review/ReviewOpinion';
 import { ReviewPanel } from '@/components/review/ReviewPanel';
+import { ReviewSources } from '@/components/review/ReviewSources';
 import { hasError, reviewCheckItems } from '@/components/review/reviewCheckItems.ts';
 import { CONTENT_STATUS_LABEL, CONTENT_STATUS_TAG } from '@/components/shared/siteLabels.ts';
 import { StateTag } from '@/components/sites/SiteStatus';
@@ -42,6 +43,7 @@ import {
 } from '../actions.ts';
 
 import { readArticleCost } from './article-cost.ts';
+import { readContentSources } from './content-research.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,7 +80,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * passo quando remonta numa versão nova. No passo Ajustes (#767), com `content.amend` e a versão
  * em revisão, o editor no modo `amend` (#751, ADR 0022 da unidade): salvar grava a N+1 em revisão
  * e volta para cá em `?passo=ajustes`, com a prévia nova. Entre o cabeçalho e o painel, fora do
- * wizard, o custo do artigo por etapa (#1125), lido do motor: com ele fora do ar, só o bloco avisa.
+ * wizard, o custo do artigo por etapa (#1125) e as fontes consultadas pela pesquisa (#1177), lidos
+ * do motor: com ele fora do ar, só os blocos avisam.
  */
 export default async function ReviewPage({ params, searchParams }: Params & SearchParams) {
   const { site: siteId, id } = await params;
@@ -99,16 +102,19 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
   }
   const latest = versions.value.at(-1)!;
   const target = { siteId, contentId, version: latest.version };
-  // O custo (#1125) vem do motor, junto das demais leituras; a falha dele fica no bloco.
-  const [checks, links, opinion, assessment, confirmations, changes, cost] = await Promise.all([
-    reviewChecks(db, actor, siteId, contentId),
-    linkCheckFor(db, actor, target),
-    opinionFor(db, actor, target),
-    assessmentFor(db, actor, target),
-    reviewConfirmations(db, actor, siteId, contentId, latest.version),
-    reviewChanges(db, actor, siteId, contentId),
-    readArticleCost(siteId, contentId),
-  ]);
+  // O custo (#1125) e as fontes (#1177) vêm do motor, junto das demais leituras; a falha dele
+  // fica nos blocos.
+  const [checks, links, opinion, assessment, confirmations, changes, cost, sources] =
+    await Promise.all([
+      reviewChecks(db, actor, siteId, contentId),
+      linkCheckFor(db, actor, target),
+      opinionFor(db, actor, target),
+      assessmentFor(db, actor, target),
+      reviewConfirmations(db, actor, siteId, contentId, latest.version),
+      reviewChanges(db, actor, siteId, contentId),
+      readArticleCost(siteId, contentId),
+      readContentSources(siteId, contentId),
+    ]);
   if (
     !checks.ok ||
     !links.ok ||
@@ -162,6 +168,7 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
         ]}
       />
       <ReviewCost cost={cost} timeZone={timeZone} />
+      <ReviewSources sources={sources} />
       <ReviewPanel
         // Outra versão (depois de uma correção) começa do que está gravado nela.
         key={latest.version}

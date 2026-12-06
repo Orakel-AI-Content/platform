@@ -4,8 +4,7 @@ import { TEST_USERS } from '../../src/bin/seed.ts';
 
 // Sessão de um usuário de teste sem passar pelo login do access-mock (#474): o JWT vem da rota
 // de token do mock (só de teste, ADR 0004) e vai para o contexto inteiro, no header que o app
-// lê e no cookie que o forward_auth do Caddy confere. Assim o mesmo spec roda na camada
-// `telas` (sem Caddy, pelo header) e contra a pilha (pelo cookie).
+// lê e no cookie que o forward_auth do Caddy confere.
 
 export type TestRole = (typeof TEST_USERS)[number]['roles'][number];
 
@@ -23,10 +22,8 @@ function emailFor(role: TestRole): string {
 /** Entra como o usuário do papel e abre /sites, como o login pelo access-mock fazia. */
 export async function asRole(page: Page, role: TestRole): Promise<void> {
   const baseURL = test.info().project.use.baseURL ?? 'https://admin.orakel.localhost';
-  // Na camada `telas`, o mock tem porta própria (playwright.config.ts); na pilha, o Caddy
-  // repassa /cdn-cgi/access/* do próprio host para ele.
-  const accessURL = process.env.E2E_ACCESS_URL ?? baseURL;
-  const response = await page.request.get(`${accessURL}/cdn-cgi/access/token`, {
+  // O Caddy repassa /cdn-cgi/access/* do próprio host para o access-mock.
+  const response = await page.request.get(`${baseURL}/cdn-cgi/access/token`, {
     params: { email: emailFor(role) },
   });
   expect(response.status(), 'rota de token do access-mock').toBe(200);
