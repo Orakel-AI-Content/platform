@@ -19,15 +19,17 @@ import { createForReview } from '../../src/domain/content/generated.ts';
 import { createEditorialContext } from '../../src/domain/generation/editorial-contexts.ts';
 import { FIXTURE_INVALID_TOPIC } from '../../src/domain/generation/fixture.ts';
 import { resolveModel, type GenerationSettings } from '../../src/domain/generation/generate.ts';
-import { pendingCorrection } from '../../src/domain/generation/runs.ts';
+import { enqueueCorrection, pendingCorrection } from '../../src/domain/generation/runs.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
 import { pendingReturn, returnVersion } from '../../src/domain/reviews/reviews.ts';
 import { createCorrectArticleTask } from '../../src/jobs/tasks/correct-article.ts';
 import { resetDatabase, setupDatabase } from './helpers.ts';
 
-// Correção automática de ponta a ponta no Postgres (#800), em LLM_MODEL=fixture: a devolução
-// pede a correção; a task chama o modelo uma vez e grava a N+1 pela rota interna de verdade
-// (POST /api/internal/v1/contents/<id>/versions, com o token do gerador), sem rede.
+// Correção automática da rotina antiga de ponta a ponta no Postgres (#800), em LLM_MODEL=fixture:
+// a correção é pedida direto (`enqueueCorrection`), porque a devolução passou a pedi-la ao motor
+// (workspace#172), e a rotina fica até a workspace#188; a task chama o modelo uma vez e grava a
+// N+1 pela rota interna de verdade (POST /api/internal/v1/contents/<id>/versions, com o token do
+// gerador), sem rede.
 
 let db: Db;
 let close: () => Promise<void>;
@@ -104,13 +106,20 @@ async function generated(title = 'Café coado'): Promise<number> {
   return created.value.id;
 }
 
-/** Devolve a versão 1 com a correção automática pedida: a execução `correcao` `pendente`. */
+/** Devolve a versão 1 e pede a correção da rotina antiga: a execução `correcao` `pendente`. */
 async function returnedWithCorrection(contentId: number): Promise<number> {
-  const back = await db.transaction((tx) =>
-    returnVersion(tx, revisor, SITE, contentId, 1, COMMENT, { autoCorrect: true }),
-  );
-  if (!back.ok || back.value.runId === undefined) throw new Error(JSON.stringify(back));
-  return back.value.runId;
+  return db.transaction(async (tx) => {
+    const back = await returnVersion(tx, revisor, SITE, contentId, 1, COMMENT);
+    if (!back.ok) throw new Error(JSON.stringify(back));
+    const { runId } = await enqueueCorrection(tx, {
+      siteId: SITE,
+      contentId,
+      baseVersion: 1,
+      reviewId: back.value.reviewId,
+      createdBy: revisor.email,
+    });
+    return runId;
+  });
 }
 
 async function runRow(runId: number) {
