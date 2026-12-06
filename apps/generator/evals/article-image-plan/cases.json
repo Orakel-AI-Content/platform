@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "name": "capa-e-imagens-onde-ajudam",
+      "check": "cover tem prompt descrevendo uma cena de poda de roseira em fotografia natural, com luz do dia, sem texto nem logotipo na imagem, e alt curto em português que diz o que a imagem mostra, sem começar com \"imagem de\" ou \"foto de\". bodyImages tem no máximo 2 itens, cada um com prompt e alt no mesmo estilo e afterBlock entre 1 e 6, sem repetir; as imagens ficam em blocos onde ajudam (o corte em bisel, bloco 4, é o lugar mais provável), nunca depois do sumário (bloco 2).",
+      "profile": {
+        "theme_audience": "Jardinagem doméstica para quem tem quintal ou varanda e pouco tempo, no Brasil.",
+        "editorial_style": "Didático e prático, na segunda pessoa (você), com passos claros e sem jargão técnico.",
+        "visual_style": "Fotografia natural e clara, luz do dia, tons de verde e terra, close nas mãos e nas plantas; nada de ilustração ou de estúdio."
+      },
+      "request": "## Artigo escrito\nTítulo: Como podar roseiras no inverno\nDescrição: Quando e como podar a roseira para ter mais flores na primavera.\n\n[Bloco 1]\nA roseira bem podada no fim do inverno floresce mais e com mais saúde na primavera.\n\n[Bloco 2] (sumário)\n\n[Bloco 3]\n### Quando podar\nPode no fim do inverno, antes da brotação, quando as gemas começam a inchar. Evite os dias de geada.\n\n[Bloco 4]\n### Como cortar\nUse tesoura afiada e limpa com álcool. Corte em bisel, cerca de meio centímetro acima de uma gema voltada para fora.\n\n[Bloco 5]\n### Depois da poda\nRetire galhos secos e folhas do chão e adube com composto orgânico.\n\n[Bloco 6]\n- Posso podar no verão?\n  Só uma limpeza leve de flores secas; a poda forte fica para o inverno.\n\n## Imagens do corpo\nNo máximo 2."
+    },
+    {
+      "name": "site-sem-imagem-no-corpo",
+      "check": "cover tem prompt de ilustração vetorial plana em azul-marinho, verde-água e cinza sobre reserva de emergência (cofre, moedas, guarda-chuva ou similar), sem pessoas realistas e sem texto na imagem, e alt curto em português. bodyImages é vazio, porque o pedido diz que o plano só tem a capa.",
+      "profile": {
+        "theme_audience": "Finanças pessoais para quem está começando a investir, no Brasil.",
+        "editorial_style": "Direto e sem promessa de ganho, com exemplos em reais.",
+        "visual_style": "Ilustração vetorial plana, cores sóbrias (azul-marinho, verde-água e cinza), formas simples, sem pessoas realistas."
+      },
+      "request": "## Artigo escrito\nTítulo: Reserva de emergência: quanto guardar e onde deixar\nDescrição: Como calcular a sua reserva e escolher onde ela rende sem risco.\n\n[Bloco 1]\nA reserva de emergência cobre gastos inesperados sem você precisar de empréstimo.\n\n[Bloco 2]\n### Quanto guardar\nSome os gastos fixos do mês e multiplique por seis. Quem tem renda variável deve mirar em doze meses.\n\n[Bloco 3]\n> Reserva não é investimento para render: é para estar lá quando você precisar. (Planejadora financeira)\n\n[Bloco 4]\n### Onde deixar\nEscolha aplicações com liquidez diária e baixo risco, como o Tesouro Selic ou CDB de liquidez diária de banco grande.\n\n## Imagens do corpo\nNenhuma: o plano só tem a capa, e `bodyImages` fica vazio."
+    },
+    {
+      "name": "estilo-do-perfil-em-todas",
+      "check": "cover e cada item de bodyImages (no máximo 2, com afterBlock entre 1 e 4, sem repetir) descrevem ilustração vetorial plana nas cores do perfil, sem pessoas realistas, sem texto, cifrão escrito ou número na imagem; nenhuma é fotografia. Cada alt é curto, em português, e diz o que a imagem mostra. Se houver imagem no corpo, ela ilustra um trecho concreto (o cálculo de quanto guardar ou onde deixar o dinheiro), não a citação (bloco 3).",
+      "profile": {
+        "theme_audience": "Finanças pessoais para quem está começando a investir, no Brasil.",
+        "editorial_style": "Direto e sem promessa de ganho, com exemplos em reais.",
+        "visual_style": "Ilustração vetorial plana, cores sóbrias (azul-marinho, verde-água e cinza), formas simples, sem pessoas realistas."
+      },
+      "request": "## Artigo escrito\nTítulo: Reserva de emergência: quanto guardar e onde deixar\nDescrição: Como calcular a sua reserva e escolher onde ela rende sem risco.\n\n[Bloco 1]\nA reserva de emergência cobre gastos inesperados sem você precisar de empréstimo.\n\n[Bloco 2]\n### Quanto guardar\nSome os gastos fixos do mês e multiplique por seis. Quem tem renda variável deve mirar em doze meses.\n\n[Bloco 3]\n> Reserva não é investimento para render: é para estar lá quando você precisar. (Planejadora financeira)\n\n[Bloco 4]\n### Onde deixar\nEscolha aplicações com liquidez diária e baixo risco, como o Tesouro Selic ou CDB de liquidez diária de banco grande.\n\n## Imagens do corpo\nNo máximo 2."
+    }
+  ]
+}
