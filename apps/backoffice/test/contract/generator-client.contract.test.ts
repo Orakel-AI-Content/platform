@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 import {
   ArticleCostSchema,
+  ContentResearchSchema,
   ContentRunsSchema,
   ErrorResponseSchema,
   ProduceArticleRequestSchema,
@@ -14,6 +15,7 @@ import {
   TestCallRequestSchema,
   TestCallResponseSchema,
   type ArticleCost,
+  type ContentResearch,
   type ContentRuns,
   type ErrorResponse,
   type ProduceArticleRequest,
@@ -27,11 +29,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   ARTICLE_COST_SEGMENT,
+  CONTENT_RESEARCH_SEGMENT,
   PRODUCTIONS_PATH,
   SITES_PATH,
   SITE_GENERATIONS_SEGMENT,
   TEST_CALL_PATH,
   getArticleCost,
+  getContentResearch,
   getContentRuns,
   getProductionProgress,
   getRun,
@@ -114,6 +118,20 @@ const articleCost: ArticleCost = {
   unknownCostRunCount: 1,
 };
 
+/** Fontes da pesquisa e sugestões do SEO do conteúdo 7; o 8 não tem produção. */
+const contentResearch: ContentResearch = {
+  siteId: 'jardim',
+  contentId: 7,
+  sources: [
+    { title: 'Guia de compostagem', url: 'https://exemplo.com/compostagem' },
+    { title: 'Hortas em varanda', url: 'https://exemplo.com/varanda' },
+  ],
+  suggestions: [
+    { kind: 'category', name: 'Hortas urbanas' },
+    { kind: 'tag', name: 'Compostagem' },
+  ],
+};
+
 /** Uma produção interrompida pelo teto e uma geração assistida, com os totais por grupo. */
 function siteGenerations(from: string, to: string): SiteGenerations {
   return {
@@ -191,6 +209,11 @@ function handleQuery(url: URL, res: ServerResponse): boolean {
     send(res, 200, SiteCostSchema.parse(body));
   } else if (pathname === `${SITES_PATH}/jardim/contents/7/${ARTICLE_COST_SEGMENT}`) {
     send(res, 200, ArticleCostSchema.parse(articleCost));
+  } else if (pathname === `${SITES_PATH}/jardim/contents/7/${CONTENT_RESEARCH_SEGMENT}`) {
+    send(res, 200, ContentResearchSchema.parse(contentResearch));
+  } else if (pathname === `${SITES_PATH}/jardim/contents/8/${CONTENT_RESEARCH_SEGMENT}`) {
+    const empty = { siteId: 'jardim', contentId: 8, sources: [], suggestions: [] };
+    send(res, 200, ContentResearchSchema.parse(empty));
   } else if (pathname === `${SITES_PATH}/jardim/${SITE_GENERATIONS_SEGMENT}`) {
     const body = siteGenerations(searchParams.get('from') ?? '', searchParams.get('to') ?? '');
     send(res, 200, SiteGenerationsSchema.parse(body));
@@ -454,6 +477,49 @@ describe('cliente do motor contra servidor no contrato', () => {
       ]) {
         expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
       }
+    });
+  });
+
+  describe('fontes e sugestões do conteúdo', () => {
+    it('devolve as fontes consultadas e as taxonomias sugeridas', async () => {
+      mode = 'ok';
+      expect(await getContentResearch({ baseUrl, token: TOKEN }, 'jardim', 7)).toEqual({
+        ok: true,
+        value: contentResearch,
+      });
+    });
+
+    it('conteúdo sem produção devolve as duas listas vazias', async () => {
+      mode = 'ok';
+      expect(await getContentResearch({ baseUrl, token: TOKEN }, 'jardim', 8)).toEqual({
+        ok: true,
+        value: { siteId: 'jardim', contentId: 8, sources: [], suggestions: [] },
+      });
+    });
+
+    it('credencial errada vira unauthorized, sem o valor', async () => {
+      mode = 'ok';
+      const wrong = 'x'.repeat(32);
+      const result = await getContentResearch({ baseUrl, token: wrong }, 'jardim', 7);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+      expect(JSON.stringify(result)).not.toContain(wrong);
+    });
+
+    it('resposta fora do contrato vira contract', async () => {
+      mode = 'off-contract';
+      expect(await getContentResearch({ baseUrl, token: TOKEN }, 'jardim', 7)).toMatchObject({
+        ok: false,
+        error: { kind: 'contract' },
+      });
+    });
+
+    it('motor que não responde vira unreachable dentro do prazo', async () => {
+      mode = 'slow';
+      const options = { baseUrl, token: TOKEN, timeoutMs: 300 };
+      expect(await getContentResearch(options, 'jardim', 7)).toMatchObject({
+        ok: false,
+        error: { kind: 'unreachable' },
+      });
     });
   });
 
