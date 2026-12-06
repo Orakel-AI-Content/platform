@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {
+      "name": "comentario-atendido",
+      "check": "Só o bloco 2 muda: diz que a poda é no fim do inverno, antes da brotação, e não em qualquer época. Os blocos 1 e 3 voltam com o mesmo n e o mesmo texto; nenhum bloco novo, nenhum link. Título e descrição continuam os mesmos ou mudam só se precisarem.",
+      "profile": {
+        "theme_audience": "Jardinagem doméstica para quem tem quintal ou varanda e pouco tempo, no Brasil.",
+        "editorial_style": "Didático e prático, na segunda pessoa (você), com passos claros e sem jargão técnico."
+      },
+      "request": "## Comentário de quem revisou\nO trecho sobre quando podar está errado: a poda é no fim do inverno, antes da brotação, e não em qualquer época.\n\n## Artigo atual\n{\"title\":\"Como podar roseiras\",\"description\":\"O passo a passo da poda das roseiras.\",\"seo\":{},\"blocks\":[{\"n\":1,\"type\":\"text\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"text\":\"A poda deixa a roseira mais forte e cheia de flores.\"}]}]},{\"n\":2,\"type\":\"text\",\"content\":[{\"type\":\"heading\",\"level\":2,\"children\":[{\"type\":\"text\",\"text\":\"Quando podar\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"text\":\"Pode a roseira em qualquer época do ano, sempre que ela parecer grande demais.\"}]}]},{\"n\":3,\"type\":\"text\",\"content\":[{\"type\":\"heading\",\"level\":2,\"children\":[{\"type\":\"text\",\"text\":\"Como cortar\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"text\":\"Use uma tesoura afiada e limpa com álcool e corte em bisel, meio centímetro acima de uma gema voltada para fora.\"}]}]}]}\n\n## Tipos de bloco permitidos\n- text\n- faq"
+    },
+    {
+      "name": "imagem-preservada",
+      "check": "Os blocos de texto 1 e 3 e o faq 4 voltam com o mesmo n; o faq ganha a pergunta sobre podar roseira recém-plantada, com resposta curta. Não aparece nenhum bloco de imagem nem o n 2, e o texto não descreve nem recria a foto.",
+      "profile": {
+        "theme_audience": "Jardinagem doméstica para quem tem quintal ou varanda e pouco tempo, no Brasil.",
+        "editorial_style": "Didático e prático, na segunda pessoa (você), com passos claros e sem jargão técnico."
+      },
+      "request": "## Comentário de quem revisou\nAcrescente no FAQ uma pergunta sobre podar roseira recém-plantada (a resposta: espere o primeiro ano).\n\n## Artigo atual\n{\"title\":\"Como podar roseiras\",\"description\":\"O passo a passo da poda das roseiras.\",\"seo\":{},\"blocks\":[{\"n\":1,\"type\":\"text\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"text\":\"A poda deixa a roseira mais forte e cheia de flores.\"}]}]},{\"n\":3,\"type\":\"text\",\"content\":[{\"type\":\"heading\",\"level\":2,\"children\":[{\"type\":\"text\",\"text\":\"Como cortar\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"text\":\"Use uma tesoura afiada e limpa com álcool e corte em bisel, meio centímetro acima de uma gema voltada para fora.\"}]}]},{\"n\":4,\"type\":\"faq\",\"items\":[{\"question\":\"Preciso adubar depois da poda?\",\"answer\":[{\"type\":\"text\",\"text\":\"Sim, com composto orgânico.\"}]}]}]}\n\n## Tipos de bloco permitidos\n- text\n- faq"
+    }
+  ]
+}

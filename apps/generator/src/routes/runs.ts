@@ -213,8 +213,8 @@ function addTotals(items: readonly CostTotals[]): CostTotals {
 }
 
 /** Só a instrução extra do pedido gravado; o resto do pedido não sai na consulta. */
-const RequestExtraInstructionsSchema = ProduceArticleRequestSchema.pick({
-  extraInstructions: true,
+const RequestExtraInstructionsSchema = z.object({
+  extraInstructions: ProduceArticleRequestSchema.shape.extraInstructions,
 });
 
 /**

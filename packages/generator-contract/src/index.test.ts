@@ -24,6 +24,7 @@ import {
   SeoRecipeOutputSchema,
   BriefSuggestionsRecipeOutputSchema,
   COMMENT_MAX_LENGTH,
+  CORRECTION_PIPELINE_ID,
   CONTRACT_VERSION,
   ContentRunsSchema,
   ERROR_CODES,
@@ -1081,6 +1082,71 @@ describe('pedido de produzir artigo', () => {
         extraInstructions: 'a'.repeat(EXTRA_INSTRUCTIONS_MAX_LENGTH + 1),
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('pedido de produzir artigo com os dados da correção', () => {
+  const correction = {
+    contentId: 12,
+    baseVersion: 3,
+    comment: '  Troque o exemplo do segundo parágrafo.  ',
+    version: {
+      kind: 'article',
+      slug: 'poda',
+      title: 'Poda de roseiras',
+      blocks: [
+        { n: 1, type: 'text', content: [] },
+        { n: 2, type: 'image', mediaId: 5, alt: 'Roseira' },
+      ],
+    },
+  };
+  const request = {
+    siteId: 'jardim',
+    pipelineId: CORRECTION_PIPELINE_ID,
+    brief: 'Poda de roseiras',
+    profile,
+    correction,
+  };
+
+  it('aceita a correção, tira os espaços do comentário e guarda a versão como veio', () => {
+    const parsed = ProduceArticleRequestSchema.parse(request);
+    expect(parsed.correction?.comment).toBe('Troque o exemplo do segundo parágrafo.');
+    expect(parsed.correction?.version).toEqual(correction.version);
+  });
+
+  it('recusa o pipeline de correção sem os dados da correção', () => {
+    const incomplete: Record<string, unknown> = { ...request };
+    delete incomplete.correction;
+    const parsed = ProduceArticleRequestSchema.safeParse(incomplete);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.path).toEqual(['correction']);
+  });
+
+  it('o pedido dos outros pipelines continua válido sem os dados da correção', () => {
+    const article: Record<string, unknown> = { ...request, pipelineId: 'article' };
+    delete article.correction;
+    expect(ProduceArticleRequestSchema.safeParse(article).success).toBe(true);
+  });
+
+  it.each([
+    { contentId: 0 },
+    { baseVersion: 1.5 },
+    { comment: '   ' },
+    { comment: 'a'.repeat(COMMENT_MAX_LENGTH + 1) },
+    { version: { title: 'Sem blocos', blocks: [] } },
+    { version: { blocks: [{ type: 'text' }] } },
+    { version: { blocks: [{ n: 1, type: '' }] } },
+  ])('recusa a correção %j', (change) => {
+    expect(
+      ProduceArticleRequestSchema.safeParse({
+        ...request,
+        correction: { ...correction, ...change },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('a correção é aditiva: o contrato segue na versão 1', () => {
+    expect(CONTRACT_VERSION).toBe(1);
   });
 });
 
