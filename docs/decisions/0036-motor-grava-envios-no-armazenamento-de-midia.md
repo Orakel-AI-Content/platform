@@ -70,5 +70,9 @@ aprovação ou publicação do Backoffice.
 - A rotação do token do motor entra no calendário de 90 dias (`docs/guides/rotation.md`).
 - Se o R2 passar a restringir o token por prefixo, o token do motor deve ficar só em `uploads/`, e
   esta ADR muda.
+- O `UploadStore` tem dois chamadores, os dois pelo mesmo módulo
+  (`apps/generator/src/backoffice/media-uploads.ts`): a etapa do pipeline, que espera a mídia
+  ficar pronta, e a rota de outra imagem por comentário (platform#1203), que grava, registra e
+  devolve a chave. Nenhum recebe chave pronta.
 - Envios do motor que a ingestão não processa ficam em `uploads/`, como os do envio manual (ADR
   0012 do backoffice).

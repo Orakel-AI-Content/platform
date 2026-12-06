@@ -14,6 +14,7 @@ andamento.
 | `GET /health`                                                     | nenhuma    | 200, `HealthSchema` (`status`, `version`, `contractVersion`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `POST /v1/test-call`                                              | Bearer     | 200, `TestCallResponseSchema` (`text`, `model`, `usage`); corpo fora do `TestCallRequestSchema`: 400 `bad_request`; erro ou prazo do provedor: 503 `provider_unavailable`                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `POST /v1/run-recipe`                                             | Bearer     | 200, `RunRecipeResponseSchema` (`output` no formato da receita, `recipe` com id e versão, `model`, `usage`, `summary` vazio na geração e atualizado no ajuste, `runId` da execução registrada); seção exigida ausente: 422 `MissingSectionsErrorSchema`; corpo fora do contrato, receita desconhecida, proposta atual fora do formato da receita, receita que lê o publicado sem `source` ou receita de lote sem `quantity`: 400 `bad_request`; erro, prazo ou saída fora do formato: 503 `provider_unavailable`; registro que não abre (banco fora) ou leitura do publicado que falha: 500 `internal` |
+| `POST /v1/regenerate-image`                                       | Bearer     | 200, `RegenerateImageResponseSchema` (`uploadKey`, a chave do envio já gravado e registrado, e `alt`, o texto alternativo da imagem nova), sem esperar a mídia ficar pronta; seção exigida ausente (`theme_audience` ou `visual_style`): 422 `MissingSectionsErrorSchema`; corpo fora do `RegenerateImageRequestSchema`: 400 `bad_request`; erro, prazo ou saída fora do formato da receita ou da imagem: 503 `provider_unavailable`; registro que não abre, envio que não grava ou não registra, ou motor sem imagem configurada: 500 `internal`                                                      |
 | `GET /v1/runs/:id`                                                | Bearer     | 200, `RunSchema`; id inexistente ou fora do formato: 404 `not_found`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `GET /v1/sites/:siteId/contents/:contentId/runs`                  | Bearer     | 200, `ContentRunsSchema` (lista vazia e totais zerados quando não há execução); site ou conteúdo fora do formato: 400 `bad_request`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `GET /v1/sites/:siteId/contents/:contentId/cost`                  | Bearer     | 200, `ArticleCostSchema` (produções que entregaram o conteúdo, cada uma com as etapas, a soma das execuções de cada etapa e a instrução extra do pedido; lista vazia e totais zerados quando não há produção); site ou conteúdo fora do formato: 400 `bad_request`                                                                                                                                                                                                                                                                                                                                     |
@@ -281,6 +282,29 @@ cortado (`batch.take`), e a resposta traz exatamente a quantidade, na geração 
 fixture devolve `SUGGESTIONS_MAX_COUNT` temas, cortados para qualquer quantidade. Receita que
 não declara ignora `quantity` e `existingTopics`: o pedido ao LLM é o de antes. O teto do corpo
 (`RUN_MAX_BODY_BYTES`) é 1 MiB, para caber os temas existentes no teto.
+
+## Outra imagem por comentário
+
+`POST /v1/regenerate-image` (`src/routes/regenerate-image.ts`; workspace#173, R5): na revisão, a
+pessoa pede outra imagem no lugar de uma do artigo, a capa ou uma do corpo. A rota valida o
+pedido pelo `RegenerateImageRequestSchema` (site e conteúdo, perfil, título, texto alternativo da
+imagem atual e comentário) e, se falta seção exigida, responde 422 com a lista, sem chamada paga.
+Senão faz duas chamadas, as duas registradas com o site e o conteúdo do pedido:
+
+1. a receita do plano de imagens (`article-image-plan`, a mesma versão e as mesmas instruções da
+   etapa `image-plan`), com o schema estreitado a zero imagens do corpo e o pedido livre do
+   `anotherImageRequest`: o título em "Artigo", o texto alternativo atual e o comentário em
+   "Imagem a substituir" e "Imagens do corpo: nenhuma". A imagem nova vem em `cover`, seja a capa
+   ou uma do corpo;
+2. a imagem, pelo `generateImageLogged`, com o `cover.prompt` e a proporção padrão do modelo.
+
+A imagem é gravada e registrada pelo `createImageUploader` (`src/backoffice/media-uploads.ts`), e
+a rota responde a chave do envio com o `cover.alt`, sem consultar o estado: quem acompanha o
+envio até a mídia ficar pronta é o Backoffice. Se a receita ou a imagem falham, nada é gravado
+nem registrado. Prazos: 40 s da receita, 60 s da imagem e 20 s do envio, somados abaixo dos 130 s
+do cliente do Backoffice. O custo aparece nas execuções do conteúdo, fora do custo da produção.
+Como a receita e a versão não mudam, o pedido novo não pede rodada de `pnpm eval`. O teto do corpo
+é o de executar receita.
 
 ## Avaliação de receitas
 
@@ -621,6 +645,8 @@ desatualizada e o artigo continua devolvido.
   decide seguir sem a imagem é a etapa. O arquivo de um envio recusado fica no armazenamento.
   Nos testes de contrato, as rotas simuladas são o `fakeMediaUploads` de
   `test/contract/fake-contents.ts`.
+  A gravação com o registro também serve sozinha (`createImageUploader`, que devolve a chave):
+  é o que a rota de outra imagem usa, sem a consulta do estado.
 - **Entrega em revisão** (`src/backoffice/contents.ts`): a etapa entrega o artigo pelo
   `deliver` do contexto — um `POST` em `/api/internal/v1/contents` do `BACKOFFICE_URL`, com o
   `GENERATOR_TOKEN`, o site do pedido e a chave de entrega `production:<id>`, a mesma em toda
