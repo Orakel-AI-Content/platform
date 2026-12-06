@@ -844,6 +844,14 @@ domínio e não mudam com os rótulos.
     da nota da fila ("Nota N de 5", com "(baixa)" abaixo de 4); os sinais de manipulação num
     `Alert` do Ecme `type="danger"`, e sem sinais uma linha de texto que diz que nenhum foi
     encontrado; os vereditos dos três pontos com as mesmas cores do parecer antigo.
+- **Blocos do motor na revisão:** entre o cabeçalho e o painel, fora do wizard, um `Card` por
+  leitura do motor, com `h2` de seção e lista com divisórias: "Custo da geração" (`ReviewCost`,
+  #1125) e "Categorias e tags sugeridas" (`ReviewSuggestions`, #1178). Motor fora do ar ou não
+  configurado: `Alert` `type="warning"` no bloco, e o resto da revisão segue; sem dado, uma
+  linha de texto. Cada sugestão mostra nome e tipo (`TAXONOMY_KIND_LABEL`) e, com
+  `content.amend` e a versão em revisão, um `Button` `sm` "Aceitar" com o nome completo no
+  `aria-label` ("Aceitar tag “Café”") e `loading` enquanto roda; o sucesso vai ao toast, a
+  recusa ao `ActionAlert` do bloco, e a página remonta na N+1 sem a sugestão aceita.
 - **Botão de ícone:** `IconButton` (`src/components/shared/IconButton.tsx`), sobre o `Button`
   (`plain`, `xs`: 32 px, acima do mínimo de 24 px) e o `Tooltip` do Ecme, para ações repetidas
   e compactas, como os controles de cada bloco do editor e a ação de editar de cada linha das
