@@ -131,6 +131,7 @@ describe('pedido de correção ao motor', () => {
       .select({ data: contentVersions.data })
       .from(contentVersions)
       .where(and(eq(contentVersions.siteId, SITE), eq(contentVersions.contentId, id)));
+    if (returned === undefined) throw new Error('versão devolvida sumiu');
     const produce = accepting();
 
     const result = await requestCorrection(db, SYSTEM_ACTOR, requestId, produce);
@@ -142,7 +143,7 @@ describe('pedido de correção ao motor', () => {
       pipelineId: 'correction',
       brief: 'Café coado',
       blockTypes: RESOURCES.blockTypes,
-      correction: { contentId: id, baseVersion: 1, comment: COMMENT, version: returned?.data },
+      correction: { contentId: id, baseVersion: 1, comment: COMMENT, version: returned.data },
       profile: { editorial_style: 'Tom leve.' },
       extraInstructions: 'Frases curtas.',
     } satisfies ProduceArticleRequest);
