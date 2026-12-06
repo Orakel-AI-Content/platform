@@ -8,6 +8,11 @@ import {
   ATTACHMENTS_MAX_COUNT,
   BLOCK_TYPE_MAX_LENGTH,
   BLOCK_TYPES_MAX_COUNT,
+  IMAGE_PLAN_ALT_MAX_LENGTH,
+  IMAGE_PLAN_BODY_IMAGES_LIMIT,
+  IMAGE_PLAN_PROMPT_MAX_LENGTH,
+  IMAGE_PLAN_RECIPE_ID,
+  ImagePlanRecipeOutputSchema,
   BRIEF_MAX_LENGTH,
   BRIEF_SUGGESTIONS_RECIPE_ID,
   RESEARCH_POINTS_MAX_COUNT,
@@ -504,6 +509,50 @@ describe('saída da receita de SEO do artigo', () => {
         { length: SEO_SUGGESTIONS_MAX_COUNT + 1 },
         () => valid.suggestions[0],
       ),
+    });
+  });
+});
+
+describe('saída da receita do plano de imagens do artigo', () => {
+  const image = { prompt: 'Tesoura cortando um galho.', alt: 'Corte em bisel', afterBlock: 2 };
+  const valid = {
+    cover: { prompt: 'Roseira podada no jardim, luz da manhã.', alt: 'Roseira recém-podada' },
+    bodyImages: [image],
+  };
+
+  it('tem id próprio', () => {
+    expect(IMAGE_PLAN_RECIPE_ID).not.toBe(SEO_RECIPE_ID);
+    expect(IMAGE_PLAN_RECIPE_ID).not.toBe(WRITE_RECIPE_ID);
+  });
+
+  it('aceita a capa sozinha e imagens do corpo até o teto', () => {
+    expect(ImagePlanRecipeOutputSchema.safeParse({ ...valid, bodyImages: [] }).success).toBe(true);
+    const atLimit = {
+      ...valid,
+      bodyImages: Array.from({ length: IMAGE_PLAN_BODY_IMAGES_LIMIT }, (_, index) => ({
+        ...image,
+        afterBlock: index + 1,
+      })),
+    };
+    expect(ImagePlanRecipeOutputSchema.safeParse(atLimit).success).toBe(true);
+  });
+
+  it('recusa capa ausente, texto alternativo vazio, posição inválida e imagens além do teto', () => {
+    const refuse = (output: unknown) =>
+      expect(ImagePlanRecipeOutputSchema.safeParse(output).success).toBe(false);
+    refuse({ bodyImages: [] });
+    refuse({ ...valid, cover: { ...valid.cover, alt: '  ' } });
+    refuse({ ...valid, cover: { ...valid.cover, alt: 'a'.repeat(IMAGE_PLAN_ALT_MAX_LENGTH + 1) } });
+    refuse({
+      ...valid,
+      cover: { ...valid.cover, prompt: 'a'.repeat(IMAGE_PLAN_PROMPT_MAX_LENGTH + 1) },
+    });
+    refuse({ ...valid, bodyImages: [{ ...image, alt: '' }] });
+    refuse({ ...valid, bodyImages: [{ ...image, afterBlock: 0 }] });
+    refuse({ ...valid, bodyImages: [{ ...image, afterBlock: 1.5 }] });
+    refuse({
+      ...valid,
+      bodyImages: Array.from({ length: IMAGE_PLAN_BODY_IMAGES_LIMIT + 1 }, () => image),
     });
   });
 });
