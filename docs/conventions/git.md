@@ -4,10 +4,13 @@ Consulte ao criar branch, commit, PR ou release.
 
 ## Branches e PRs
 
-- `main` é a única branch longa; sem proteção enquanto o time tiver uma pessoa.
+- `main` é a única branch longa, protegida por ruleset: só entra por PR, com o check `CI ok`
+  verde, pela fila de merge. Push direto só do administrador (o arquivo cifrado de produção).
 - Branch de trabalho: `<número-da-issue>-<slug-curto>` (ex.: `42-schema-bloco-faq`).
 - PR pequeno e mergeável; **squash merge**. O título do PR vira o commit na `main`.
-- O CI (`ci.yml`) precisa estar verde antes do merge.
+- O `CI ok` do `ci.yml` precisa estar verde no PR. O merge (`gh pr merge --squash`) põe o PR na
+  fila: o CI roda de novo no resultado integrado com a `main` e, verde, o PR entra sozinho. PR
+  aberto antes do `CI ok` existir precisa ser atualizado com a `main` para ganhar o check.
 
 ## Commits
 
