@@ -302,7 +302,7 @@ decisions:
     }
   ops.ci:
     {
-      value: 'GitHub Actions sem segredos: ci.yml (filtros de caminho, turbo --affected, fixtures NDJSON para os sites de exemplo), images.yml (bake → GHCR, tag = SHA, mantém 30 versões), release.yml (workflow_dispatch com version, cria a tag site-builder-vX.Y.Z ao final), e2e.yml (pilha completa: push na main, noturno, label e2e:completo e manual; ADR 0017)',
+      value: 'GitHub Actions sem segredos: ci.yml (filtros de caminho, turbo --affected, fixtures NDJSON para os sites de exemplo), images.yml (bake → GHCR, tag = SHA, mantém 30 versões), release.yml (workflow_dispatch com version, cria a tag site-builder-vX.Y.Z ao final), e2e.yml (pilha completa: só disparo manual e label e2e:completo; ADR 0017)',
       source: input,
       input_ref: 'CI',
     }
