@@ -1,5 +1,6 @@
 import {
   ArticleCostSchema,
+  ContentResearchSchema,
   ContentRunsSchema,
   ErrorResponseSchema,
   MissingSectionsErrorSchema,
@@ -17,6 +18,7 @@ import {
   TestCallRequestSchema,
   TestCallResponseSchema,
   type ArticleCost,
+  type ContentResearch,
   type ContentRuns,
   type ProduceArticleRequest,
   type ProduceArticleResponse,
@@ -65,6 +67,12 @@ export const SITES_PATH = '/v1/sites';
  */
 export const ARTICLE_COST_SEGMENT = 'cost';
 export const SITE_GENERATIONS_SEGMENT = 'generations';
+
+/**
+ * Último segmento da consulta das fontes e das taxonomias sugeridas de um conteúdo
+ * (workspace#171), sob `SITES_PATH`: `/:siteId/contents/:contentId/research` (#1176).
+ */
+export const CONTENT_RESEARCH_SEGMENT = 'research';
 
 /** Rota de "produzir artigo" e prefixo do andamento no motor (#1072 serve as mesmas). */
 export const PRODUCTIONS_PATH = '/v1/productions';
@@ -294,6 +302,24 @@ export async function getArticleCost(
     path: `${SITES_PATH}/${site}/contents/${content}/${ARTICLE_COST_SEGMENT}`,
     defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
     success: ArticleCostSchema,
+  });
+}
+
+/**
+ * As fontes consultadas e as taxonomias sugeridas de um conteúdo, da produção que o entregou.
+ * Sem produção, as duas listas vêm vazias.
+ */
+export async function getContentResearch(
+  options: GeneratorClientOptions,
+  siteId: string,
+  contentId: number,
+): Promise<GeneratorResult<ContentResearch>> {
+  const site = segment(SiteIdSchema.parse(siteId));
+  const content = segment(ContentIdSchema.parse(contentId));
+  return send(options, {
+    path: `${SITES_PATH}/${site}/contents/${content}/${CONTENT_RESEARCH_SEGMENT}`,
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: ContentResearchSchema,
   });
 }
 

@@ -21,7 +21,7 @@
 // e título e descrição acima dos limites são saída inválida: a etapa não conclui e tenta de novo.
 // Grava o título e a descrição de SEO, os ids escolhidos e, à parte, as sugestões de categoria ou
 // tag nova que não repetem uma do site; quem revisa decide se viram taxonomia.
-import { ResearchRecipeOutputSchema } from '@orakel/generator-contract';
+import { ResearchRecipeOutputSchema, TaxonomySuggestionSchema } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { articleResearchRecipe } from '../recipes/article-research.ts';
 import {
@@ -133,6 +133,14 @@ export const WriteResultSchema = z.object({
       ]),
     )
     .min(1),
+});
+
+/** O resultado gravado pela etapa `seo`, como a consulta das fontes e sugestões o lê. */
+export const SeoResultSchema = z.object({
+  seo: z.object({ title: z.string().min(1), description: z.string().min(1) }),
+  categoryIds: z.array(z.number().int().positive()).min(1),
+  tagIds: z.array(z.number().int().positive()),
+  suggestions: z.array(TaxonomySuggestionSchema),
 });
 
 export const seoStage: Stage = {
