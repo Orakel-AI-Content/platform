@@ -5,16 +5,15 @@ Consulte ao escrever ou rodar testes. Cada unidade complementa em
 
 ## Tipos
 
-| Tipo                               | Ferramenta                 | Onde                                | Tarefa                                              |
-| ---------------------------------- | -------------------------- | ----------------------------------- | --------------------------------------------------- |
-| Unitário                           | Vitest                     | `src/**/*.test.ts`, junto do código | `test`                                              |
-| Contrato com Postgres              | Vitest + Postgres (+ S3)   | backoffice, generator               | `test:contract`                                     |
-| Sites de exemplo (orçamento de JS) | build do blog com fixtures | blog                                | `build:examples`                                    |
-| Acessibilidade                     | Playwright + axe           | blog                                | `test:a11y`                                         |
-| Paridade estático × SSR            | Playwright                 | blog                                | `test:parity`                                       |
-| E2E de telas (fluxos críticos)     | Playwright + Postgres      | backoffice                          | `playwright test --project=telas` (job `e2e-telas`) |
-| E2E da pilha completa              | Playwright                 | backoffice                          | `test:e2e` (`e2e.yml`, fora do PR)                  |
-| Avaliação de receita (modelo real) | comando próprio            | generator, `evals/<receita>/`       | `pnpm eval <receita>`, à mão, fora do CI            |
+| Tipo                               | Ferramenta                 | Onde                                | Tarefa                                   |
+| ---------------------------------- | -------------------------- | ----------------------------------- | ---------------------------------------- |
+| Unitário                           | Vitest                     | `src/**/*.test.ts`, junto do código | `test`                                   |
+| Contrato com Postgres              | Vitest + Postgres (+ S3)   | backoffice, generator               | `test:contract`                          |
+| Sites de exemplo (orçamento de JS) | build do blog com fixtures | blog                                | `build:examples`                         |
+| Acessibilidade                     | Playwright + axe           | blog                                | `test:a11y`                              |
+| Paridade estático × SSR            | Playwright                 | blog                                | `test:parity`                            |
+| E2E da pilha completa              | Playwright                 | backoffice                          | `test:e2e` (`e2e.yml`, fora do PR)       |
+| Avaliação de receita (modelo real) | comando próprio            | generator, `evals/<receita>/`       | `pnpm eval <receita>`, à mão, fora do CI |
 
 O CI nunca tem chave de provedor: os testes do LLM usam o modo `fixture`. A avaliação de
 receita roda à mão, com a chave de quem roda, e o `result.json` versionado leva a comparação
@@ -49,17 +48,14 @@ export default mergeConfig(baseConfig, withCoverageThreshold(90)); // só nos pa
 - Tudo: `pnpm test`
 - Uma unidade: `pnpm turbo run test --filter=@orakel/<nome>`
 - Um arquivo (na pasta da unidade): `pnpm vitest run src/<arquivo>.test.ts`
-- E2E de telas local, opcional, só a área tocada: `pnpm local:e2e:telas <área>` (sem build;
-  só o Postgres do compose)
 - E2E da área contra a pilha local: `pnpm local:up && pnpm local:seed && pnpm local:e2e:area <área>`
-- E2E de telas: no CI, em todo PR que afeta o Backoffice (job `e2e-telas` do `ci.yml`)
 - E2E da pilha completa: fora do PR e sem rodar sozinho (`e2e.yml`: disparo manual e label
   `e2e:completo`; ADR 0017)
 
 ## E2E do Backoffice: só fluxos críticos (ADR 0019)
 
 - O E2E cobre o que o produto não pode deixar de fazer e só o app inteiro prova: gravação pela
-  tela, permissão por papel e publicação. Hoje são 10 testes de telas e 4 de pilha.
+  tela, permissão por papel e publicação. Todos rodam contra a pilha completa (`@stack`); não há E2E no PR.
 - Tela nova ou alterada não ganha E2E. Só um fluxo crítico novo entra no E2E.
 - No teste de fluxo, nada de aparência: classe, tamanho, posição, título da aba, ordem de
   colunas e axe não entram.
@@ -84,5 +80,4 @@ export default mergeConfig(baseConfig, withCoverageThreshold(90)); // só nos pa
 ## Definição de pronto
 
 Uma tarefa está pronta com `lint`, `typecheck`, `test` e, se tocar o domínio, `test:contract`
-(ADR 0017, ADR 0032). O E2E de telas local é opcional; o da pilha completa não roda na
-sessão.
+(ADR 0017, ADR 0032). O E2E da pilha completa não roda na sessão.

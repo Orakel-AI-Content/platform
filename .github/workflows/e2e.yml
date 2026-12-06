@@ -1,7 +1,7 @@
 # E2E completo (#475, ADR 0019): os fluxos `@stack` contra o ambiente local em containers,
 # como no `pnpm local:up`. Não roda sozinho: só por disparo manual (`gh workflow run e2e.yml`)
-# e em PR com o label `e2e:completo`. O resto da suíte é o job `e2e-telas` do ci.yml, sem
-# Docker. O release.yml exige o último run da main verde.
+# e em PR com o label `e2e:completo`. É o único E2E do Backoffice: o ci.yml não tem navegador.
+# O release.yml exige o último run da main verde.
 name: E2E completo
 
 on:

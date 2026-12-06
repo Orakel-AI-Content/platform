@@ -160,9 +160,8 @@ passa a constar do `CLAUDE.md` da raiz e de `units:` em `docs/project-spec.yaml`
 - **Orçamento de JS** por página nos sites de exemplo, verificado no CI.
 - **Paridade estático × SSR**: a visualização renderiza o mesmo HTML que o build.
 - **Acessibilidade** WCAG 2.2 AA (`docs/design/accessibility.md`).
-- **Testes de interface do Backoffice** (ADR 0017, ADR 0032): componente em happy-dom e E2E em
-  duas camadas, telas (Next + Postgres + access-mock, sem Docker; job `e2e-telas` em todo PR e
-  `pnpm local:e2e:telas <área>` no local) e pilha completa (`e2e.yml`, fora do PR). O E2E
+- **Testes de interface do Backoffice** (ADR 0017, ADR 0032): componente em happy-dom e E2E só
+  contra a pilha completa (`e2e.yml`, fora do PR, por disparo manual). O E2E
   cobre só fluxos críticos (ADR 0019); axe, teclado, foco e tema não têm verificação
   automática (ADR 0032).
 - **Privacidade**: eventos anônimos — sem cookie, sem identificador persistente, sem IP
