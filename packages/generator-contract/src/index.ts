@@ -330,6 +330,14 @@ export type SeoRecipeOutput = z.infer<typeof SeoRecipeOutputSchema>;
  */
 export const CORRECT_RECIPE_ID = 'article-correct';
 
+/**
+ * Receita de avaliação do artigo (workspace#172, R1 e R3; platform#1182): a partir do artigo
+ * escrito, do perfil e dos fatos exatos que o motor calcula (tamanho, blocos, links internos e
+ * trechos repetidos do que o site já publicou), a avaliação inteira, numa chamada só. A saída é o
+ * `ArticleAssessmentSchema`, abaixo.
+ */
+export const ASSESS_RECIPE_ID = 'article-assess';
+
 /** Códigos estáveis: o Backoffice decide pelo código, nunca pelo texto da mensagem. */
 export const ERROR_CODES = [
   'bad_request',
