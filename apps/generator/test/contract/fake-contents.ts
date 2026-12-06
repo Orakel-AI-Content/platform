@@ -6,6 +6,8 @@ import {
   type DeliverContent,
   type DeliveredContent,
 } from '../../src/backoffice/contents.ts';
+import { createImageStore, type StoreImage } from '../../src/backoffice/media-uploads.ts';
+import { memoryUploadStore, type MemoryUploadStore } from '../../src/testing/memory-uploads.ts';
 
 export type ContentsCall = {
   readonly method: string;
@@ -53,4 +55,120 @@ export function fakeContents(
     },
   });
   return { deliverContent, calls, created };
+}
+
+// Rotas internas de envio de mídia do Backoffice, simuladas (platform#1198/#1199): o registro
+// responde 201 na primeira vez de uma chave e 200 na repetição, e só aceita chave já gravada no
+// armazenamento (como o `registerUpload`, que confere o objeto); a consulta responde
+// `processando` nas primeiras `processingPolls` vezes e depois o estado final do envio.
+export type MediaUploadCall = {
+  readonly method: string;
+  readonly url: URL;
+  readonly authorization: string | null;
+  readonly body: { siteId: string; uploadKey: string; originalName: string } | undefined;
+};
+
+export type MediaUploadOutcome =
+  | { readonly status: 'pronta'; readonly mediaId: number }
+  | { readonly status: 'recusada'; readonly reason: string }
+  | { readonly status: 'processando' };
+
+export type FakeMediaUploads = {
+  readonly storeImage: StoreImage;
+  readonly store: MemoryUploadStore;
+  /** Chamadas recebidas, em ordem. */
+  readonly calls: MediaUploadCall[];
+  /** Envios registrados, pela chave. */
+  readonly registered: Map<string, { siteId: string; polls: number }>;
+};
+
+export function fakeMediaUploads(
+  baseUrl: string,
+  token: string,
+  options: {
+    outcome?: (uploadKey: string) => MediaUploadOutcome;
+    processingPolls?: number;
+    readyTimeoutMs?: number;
+    /** Token que o Backoffice simulado aceita; por padrão, o mesmo que o motor manda. */
+    acceptedToken?: string;
+  } = {},
+): FakeMediaUploads {
+  const store = memoryUploadStore();
+  const calls: MediaUploadCall[] = [];
+  const registered = new Map<string, { siteId: string; polls: number }>();
+  let nextMediaId = 500;
+  const outcomes = new Map<string, MediaUploadOutcome>();
+  const outcomeOf = (key: string): MediaUploadOutcome => {
+    let outcome = outcomes.get(key);
+    if (outcome === undefined) {
+      nextMediaId += 1;
+      outcome = options.outcome?.(key) ?? { status: 'pronta', mediaId: nextMediaId };
+      outcomes.set(key, outcome);
+    }
+    return outcome;
+  };
+  let clock = 0;
+  const storeImage = createImageStore(store, {
+    baseUrl,
+    token,
+    pollIntervalMs: 1_000,
+    readyTimeoutMs: options.readyTimeoutMs ?? 10_000,
+    now: () => clock,
+    sleep: (ms) => {
+      clock += ms;
+      return Promise.resolve();
+    },
+    fetch: (input, init) => {
+      const method = init?.method ?? 'GET';
+      const call: MediaUploadCall = {
+        method,
+        url: new URL(
+          input instanceof URL ? input.href : typeof input === 'string' ? input : input.url,
+        ),
+        authorization: new Headers(init?.headers).get('authorization'),
+        body:
+          init?.body === undefined
+            ? undefined
+            : (JSON.parse(init.body as string) as MediaUploadCall['body']),
+      };
+      calls.push(call);
+      if (call.authorization !== `Bearer ${options.acceptedToken ?? token}`) {
+        return Promise.resolve(
+          Response.json({ title: 'Token do gerador inválido' }, { status: 401 }),
+        );
+      }
+      if (method === 'POST') {
+        const body = call.body;
+        if (body === undefined || !store.objects.has(body.uploadKey)) {
+          return Promise.resolve(
+            Response.json(
+              { title: 'Envio recusado', issues: [{ code: 'media.upload_not_found' }] },
+              { status: 422 },
+            ),
+          );
+        }
+        const existing = registered.get(body.uploadKey);
+        if (existing === undefined)
+          registered.set(body.uploadKey, { siteId: body.siteId, polls: 0 });
+        return Promise.resolve(
+          Response.json(
+            { uploadKey: body.uploadKey, status: 'processando' },
+            { status: existing === undefined ? 201 : 200 },
+          ),
+        );
+      }
+      const key = call.url.searchParams.get('key') ?? '';
+      const upload = registered.get(key);
+      if (upload === undefined || upload.siteId !== call.url.searchParams.get('siteId')) {
+        return Promise.resolve(Response.json({ title: 'Envio não encontrado' }, { status: 404 }));
+      }
+      upload.polls += 1;
+      const state =
+        upload.polls <= (options.processingPolls ?? 1)
+          ? { status: 'processando' as const }
+          : outcomeOf(key);
+      return Promise.resolve(Response.json({ uploadKey: key, ...state }));
+    },
+  });
+  return { storeImage, store, calls, registered };
 }

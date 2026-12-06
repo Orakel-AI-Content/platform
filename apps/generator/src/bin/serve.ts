@@ -9,7 +9,8 @@
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
 // os mesmos modelos e o mesmo registro de execuções do HTTP, e leem o publicado no Backoffice
-// (BACKOFFICE_URL, com o GENERATOR_TOKEN). A cada vez que a fila conecta, as produções em espera
+// (BACKOFFICE_URL, com o GENERATOR_TOKEN); a imagem gerada é gravada no armazenamento de mídia
+// (S3_*, só o prefixo de envios) e registrada no Backoffice pela rota interna de envios. A cada vez que a fila conecta, as produções em espera
 // são admitidas até o GENERATOR_MAX_RUNNING_PRODUCTIONS (platform#1070); a etapa que esgota as
 // tentativas (PRODUCTION_STAGE_MAX_ATTEMPTS) para a produção pelo `job:failed` de cada runner, e
 // a vaga liberada admite a próxima.
@@ -30,6 +31,7 @@ import { initSentry, reportJobFailures } from '@orakel/monitoring/sentry';
 import { slackWebhook } from '@orakel/monitoring/slack';
 import pino, { type Logger } from 'pino';
 import { createContentDeliverer } from '../backoffice/contents.ts';
+import { createImageStore } from '../backoffice/media-uploads.ts';
 import { createPublishedReader } from '../backoffice/published.ts';
 import { createDb, createPool } from '../db/client.ts';
 import { EnvError, parseEnv } from '../env.ts';
@@ -44,6 +46,7 @@ import { recoverInterruptedProductions } from '../productions/recover.ts';
 import { stopProductionsOnExhaustion } from '../productions/stop.ts';
 import { generatorEventFilter } from '../sentry.ts';
 import { createGeneratorServer } from '../server.ts';
+import { createS3Client, s3UploadStore } from '../storage/s3.ts';
 
 interface SignalSource {
   once(signal: NodeJS.Signals, listener: () => void): unknown;
@@ -151,6 +154,12 @@ export async function serve(
     ...admission,
     readPublished,
     deliverContent: createContentDeliverer({
+      baseUrl: parsed.BACKOFFICE_URL,
+      token: parsed.GENERATOR_TOKEN,
+    }),
+    // O motor só grava envios novos em media-originals/uploads/ (ADR 0036); registrar e ingerir é
+    // do Backoffice, pela rota interna de envios.
+    storeImage: createImageStore(s3UploadStore(createS3Client(parsed)), {
       baseUrl: parsed.BACKOFFICE_URL,
       token: parsed.GENERATOR_TOKEN,
     }),
