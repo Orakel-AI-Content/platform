@@ -41,7 +41,12 @@ import { noStopNotice } from '../../src/productions/notify-stop.ts';
 import { deliveryKeyOf, runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
 import { getArticleCost } from '../../src/routes/runs.ts';
-import { fakeContents, fakeMediaUploads, type ContentsCall } from './fake-contents.ts';
+import {
+  fakeContents,
+  fakeMediaUploads,
+  type ContentsCall,
+  type MediaUploadOutcome,
+} from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 // Pipeline do artigo (platform#1172, platform#1173, platform#1174, platform#1200, platform#1182)
@@ -407,13 +412,22 @@ describe('entrega do artigo do pipeline article', () => {
   const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
   const writtenTitle = (FIXTURE_RECIPE_OUTPUTS[WRITE_RECIPE_ID] as { title: string }).title;
 
-  /** Produção `article` no site de exemplo, rodada até a etapa `assess`, pronta para a entrega. */
-  async function untilDeliver(readPublished: RunStageDeps['readPublished']): Promise<number> {
+  /**
+   * Produção `article` no site de exemplo, rodada até a etapa `assess`, pronta para a entrega. Por
+   * padrão, o site não exibe o bloco `image` e toda imagem é guardada.
+   */
+  async function untilDeliver(
+    readPublished: RunStageDeps['readPublished'],
+    options: {
+      blockTypes?: string[];
+      mediaOutcome?: (uploadKey: string) => MediaUploadOutcome;
+    } = {},
+  ): Promise<number> {
     const request = ProduceArticleRequestSchema.parse({
       siteId: 'exemplo-a',
       pipelineId: ARTICLE_PIPELINE_ID,
       brief: 'Como podar roseiras no inverno.',
-      blockTypes: ['text', 'faq'],
+      blockTypes: options.blockTypes ?? ['text', 'faq'],
       authorId: 12,
       profile: {
         theme_audience: 'Quem cuida de jardim',
@@ -424,7 +438,11 @@ describe('entrega do artigo do pipeline article', () => {
     const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
     const productionId = Number(started.productionId);
-    const uploads = fakeMediaUploads(BACKOFFICE_URL, GENERATOR_TOKEN);
+    const uploads = fakeMediaUploads(
+      BACKOFFICE_URL,
+      GENERATOR_TOKEN,
+      options.mediaOutcome === undefined ? {} : { outcome: options.mediaOutcome },
+    );
     for (const stage of [
       RESEARCH_STAGE_ID,
       WRITE_STAGE_ID,
@@ -439,6 +457,15 @@ describe('entrega do artigo do pipeline article', () => {
       });
     }
     return productionId;
+  }
+
+  /** O resultado que a etapa `images` gravou para a produção. */
+  async function storedImages(id: number) {
+    const [step] = await db
+      .select()
+      .from(productionSteps)
+      .where(and(eq(productionSteps.productionId, id), eq(productionSteps.step, IMAGES_STAGE_ID)));
+    return ImagesResultSchema.parse(step?.result);
   }
 
   /** A avaliação que a etapa `assess` gravou para a produção. */
@@ -503,7 +530,59 @@ describe('entrega do artigo do pipeline article', () => {
     expect(content.seo?.title).toBeTruthy();
     expect(content.seo?.description).toBeTruthy();
     expect(content.blocks.map((block) => block.n)).toEqual(content.blocks.map((_, i) => i + 1));
+    // Sem o bloco `image` no site: a capa guardada entra, e nenhum bloco de imagem.
+    const { cover } = await storedImages(id);
+    expect(cover).not.toBeNull();
+    expect(content.coverMediaId).toBe(cover?.mediaId);
+    expect(content.coverAlt).toBe(cover?.alt);
+    expect(content.blocks.some((block) => block.type === 'image')).toBe(false);
+  });
+
+  it('com o bloco image no site, entrega a capa e cada imagem do corpo depois do bloco do plano', async () => {
+    const contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
+    const id = await untilDeliver(await exampleSnapshot(), { blockTypes: ['text', 'image'] });
+
+    const outcome = await runStage(deps({ deliverContent: contents.deliverContent }), {
+      productionId: id,
+      stage: DELIVER_STAGE_ID,
+    });
+
+    expect(outcome).toBe('completed_production');
+    const images = await storedImages(id);
+    expect(images.bodyImages.length).toBeGreaterThan(0);
+    const { body } = contents.calls[0] as ContentsCall;
+    const content = ContentSchema.parse({ id: 101, ...body.content });
+    expect(content.coverMediaId).toBe(images.cover?.mediaId);
+    expect(content.coverAlt).toBe(images.cover?.alt);
+    expect(content.blocks.map((block) => block.n)).toEqual(content.blocks.map((_, i) => i + 1));
+    const written = content.blocks.filter((block) => block.type !== 'image');
+    for (const { mediaId, alt, afterBlock } of images.bodyImages) {
+      const at = content.blocks.findIndex(
+        (block) => block.type === 'image' && block.mediaId === mediaId,
+      );
+      // A imagem vem logo depois do bloco escrito de número `afterBlock` (contando só os escritos).
+      expect(content.blocks[at]).toMatchObject({ type: 'image', alt });
+      expect(content.blocks[at - 1]).toBe(written[afterBlock - 1]);
+    }
+  });
+
+  it('com a capa recusada na guarda, entrega o artigo sem capa', async () => {
+    const contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
+    const id = await untilDeliver(await exampleSnapshot(), {
+      mediaOutcome: () => ({ status: 'recusada', reason: 'Imagem corrompida' }),
+    });
+
+    const outcome = await runStage(deps({ deliverContent: contents.deliverContent }), {
+      productionId: id,
+      stage: DELIVER_STAGE_ID,
+    });
+
+    expect(outcome).toBe('completed_production');
+    expect((await storedImages(id)).cover).toBeNull();
+    const { body } = contents.calls[0] as ContentsCall;
+    const content = ContentSchema.parse({ id: 101, ...body.content });
     expect(content.coverMediaId).toBeUndefined();
+    expect(content.coverAlt).toBeUndefined();
   });
 
   it('o custo por etapa do artigo entregue traz a etapa images com a execução da capa', async () => {

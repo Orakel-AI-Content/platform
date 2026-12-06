@@ -46,11 +46,15 @@
 // seguinte, e a etapa nunca reescreve nem descarta o artigo.
 //
 // `deliver`: sem chamada paga, monta o artigo com o título, a descrição e os blocos da `write`, o
-// SEO, as categorias e as tags da `seo` e o autor do pedido, e o entrega ao Backoffice, que o cria
-// "em revisão", com a avaliação da `assess` no mesmo pedido (platform#1184), guardada na versão
-// criada. Sem o resultado da `assess` válido, a etapa falha antes de entregar. O slug sai do título; se o Backoffice recusar só porque o slug já está em uso no
-// site, a etapa entrega de novo com o id da produção no fim do slug. Qualquer outra recusa faz a
-// etapa falhar, com os códigos das issues no motivo. Grava o `contentId`, que vira o da produção.
+// SEO, as categorias e as tags da `seo`, o autor do pedido e as imagens da `images`
+// (platform#1202): a capa com o texto alternativo, quando foi guardada, e cada imagem do corpo
+// como bloco `image` logo depois do bloco do plano, só se o pedido traz o bloco `image` entre os
+// tipos do site. Entrega ao Backoffice, que o cria "em revisão", com a avaliação da `assess` no
+// mesmo pedido (platform#1184), guardada na versão criada. Sem o resultado da `images` ou da
+// `assess` válido, a etapa falha antes de entregar. O slug sai do título; se o Backoffice recusar
+// só porque o slug já está em uso no site, a etapa entrega de novo com o id da produção no fim do
+// slug. Qualquer outra recusa faz a etapa falhar, com os códigos das issues no motivo. Grava o
+// `contentId`, que vira o da produção.
 import {
   type ArticleAssessment,
   ArticleAssessmentSchema,
@@ -411,16 +415,38 @@ export function titleSlug(title: string): string {
 }
 
 /**
+ * Os blocos escritos com as imagens do corpo: cada uma logo depois do bloco de número `afterBlock`,
+ * na ordem do plano, como bloco `image` com o texto alternativo. Sem o bloco `image` entre os tipos
+ * do pedido, nenhuma entra. A numeração final é da `articleContent`.
+ */
+export function blocksWithImages(
+  blocks: z.infer<typeof WriteResultSchema>['blocks'],
+  bodyImages: z.infer<typeof ImagesResultSchema>['bodyImages'],
+  blockTypes: readonly string[] | undefined,
+): Readonly<Record<string, unknown>>[] {
+  const images = blockTypes?.includes('image') === true ? bodyImages : [];
+  return blocks.flatMap((block) => [
+    block,
+    ...images
+      .filter(({ afterBlock }) => afterBlock === block.n)
+      .map(({ mediaId, alt }) => ({ type: 'image', mediaId, alt })),
+  ]);
+}
+
+/**
  * Artigo real, no formato do `content` da rota interna (`ContentSchema` sem o id): título,
- * descrição e blocos da escrita, SEO da etapa `seo`, as categorias seguidas das tags, o autor do
- * pedido (sem ele, sem autor) e o slug do título. Sem capa: imagens são da workspace#173.
+ * descrição e blocos da escrita, com as imagens do corpo da etapa `images` (`blocksWithImages`),
+ * SEO da etapa `seo`, as categorias seguidas das tags, o autor do pedido (sem ele, sem autor), o
+ * slug do título e a capa com o texto alternativo (sem capa guardada, nenhum dos dois).
  */
 export function articleContent(
   written: z.infer<typeof WriteResultSchema>,
   seo: z.infer<typeof SeoResultSchema>,
+  images: z.infer<typeof ImagesResultSchema>,
+  request: { readonly authorId?: number; readonly blockTypes?: readonly string[] },
   publishedAt: Date,
-  authorId?: number,
 ): DeliveredContent & { readonly slug: string } {
+  const { authorId, blockTypes } = request;
   return {
     kind: 'article',
     slug: titleSlug(written.title),
@@ -430,7 +456,13 @@ export function articleContent(
     taxonomyIds: [...new Set([...seo.categoryIds, ...seo.tagIds])],
     publishedAt: publishedAt.toISOString(),
     seo: { title: seo.seo.title, description: seo.seo.description },
-    blocks: written.blocks.map((block, index) => ({ ...block, n: index + 1 })),
+    ...(images.cover === null
+      ? {}
+      : { coverMediaId: images.cover.mediaId, coverAlt: images.cover.alt }),
+    blocks: blocksWithImages(written.blocks, images.bodyImages, blockTypes).map((block, index) => ({
+      ...block,
+      n: index + 1,
+    })),
   };
 }
 
@@ -441,10 +473,12 @@ export const deliverStage: Stage = {
     if (!written.success) throw new StageError('Resultado da escrita ausente ou inválido');
     const seo = SeoResultSchema.safeParse(previous[SEO_STAGE_ID]);
     if (!seo.success) throw new StageError('Resultado do SEO ausente ou inválido');
+    const images = ImagesResultSchema.safeParse(previous[IMAGES_STAGE_ID]);
+    if (!images.success) throw new StageError('Resultado das imagens ausente ou inválido');
     const assessed = AssessResultSchema.safeParse(previous[ASSESS_STAGE_ID]);
     if (!assessed.success) throw new StageError('Resultado da avaliação ausente ou inválido');
     const { assessment } = assessed.data;
-    const article = articleContent(written.data, seo.data, new Date(), request.authorId);
+    const article = articleContent(written.data, seo.data, images.data, request, new Date());
     try {
       const { id } = await deliver(article, assessment);
       return { contentId: id };
