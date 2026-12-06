@@ -53,6 +53,7 @@ function deps(): RunStageDeps {
     maxAttempts: 3,
     readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
+    deliverVersion: () => Promise.reject(new Error('entrega de versão inesperada')),
     costCeilingUsd: DEFAULT_PRODUCTION_COST_CEILING_USD,
     bodyImagesMax: 2,
     maxRunning: 2,

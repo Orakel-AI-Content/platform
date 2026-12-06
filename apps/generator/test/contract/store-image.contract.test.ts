@@ -94,6 +94,7 @@ function deps(uploads: FakeMediaUploads): RunStageDeps {
     maxAttempts: 3,
     readPublished: () => Promise.reject(new Error('leitura do publicado inesperada')),
     deliverContent: () => Promise.reject(new Error('entrega inesperada')),
+    deliverVersion: () => Promise.reject(new Error('entrega de versão inesperada')),
     storeImage: uploads.storeImage,
     costCeilingUsd: 1,
     bodyImagesMax: 2,
