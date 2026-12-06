@@ -4,6 +4,9 @@
 // (`GET`, mesma rota) até a ingestão do worker do Backoffice deixar a mídia `pronta`, devolvendo
 // o id dela. Os dois pedidos levam o GENERATOR_TOKEN (motor → Backoffice), só no cabeçalho.
 //
+// A gravação com o registro (`createImageUploader`) também serve sozinha: a rota de outra imagem
+// (platform#1203) devolve a chave logo depois do registro, e quem acompanha o envio é o Backoffice.
+//
 // A chave registrada é a que o `putUpload` devolveu, nunca montada de novo. Envio recusado,
 // registro recusado, Backoffice inacessível, falha do armazenamento ou estado que não sai de
 // `processando` dentro do prazo viram StageError: quem decide seguir sem a imagem é a etapa. A
@@ -46,6 +49,9 @@ export type MediaUploadsTarget = {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
 };
+
+/** Grava a imagem e registra o envio, sem esperar a ingestão; devolve a chave gravada. */
+export type UploadImage = (siteId: string, image: GeneratedImage) => Promise<{ uploadKey: string }>;
 
 /** Grava a imagem, registra o envio e devolve o id da mídia quando ela fica pronta. */
 export type StoreImage = (siteId: string, image: GeneratedImage) => Promise<{ mediaId: number }>;
@@ -90,15 +96,13 @@ async function refusal(label: string, response: Response): Promise<StageError> {
   );
 }
 
-export function createImageStore(store: UploadStore, target: MediaUploadsTarget): StoreImage {
-  const doFetch = target.fetch ?? fetch;
-  const sleep = target.sleep ?? defaultSleep;
-  const now = target.now ?? Date.now;
-  const requestTimeoutMs = target.requestTimeoutMs ?? MEDIA_UPLOAD_REQUEST_TIMEOUT_MS;
-  const pollIntervalMs = target.pollIntervalMs ?? MEDIA_UPLOAD_POLL_INTERVAL_MS;
-  const readyTimeoutMs = target.readyTimeoutMs ?? MEDIA_UPLOAD_READY_TIMEOUT_MS;
+type Call = (label: string, url: URL, json?: unknown) => Promise<Response>;
 
-  const call = async (label: string, url: URL, json?: unknown): Promise<Response> => {
+/** O pedido à rota interna, com o token no cabeçalho e o prazo do alvo. */
+function createCall(target: MediaUploadsTarget): Call {
+  const doFetch = target.fetch ?? fetch;
+  const requestTimeoutMs = target.requestTimeoutMs ?? MEDIA_UPLOAD_REQUEST_TIMEOUT_MS;
+  return async (label, url, json) => {
     try {
       return await doFetch(url, {
         method: json === undefined ? 'GET' : 'POST',
@@ -118,7 +122,14 @@ export function createImageStore(store: UploadStore, target: MediaUploadsTarget)
       throw new StageError(`${label}: Backoffice inacessível (${kind})`);
     }
   };
+}
 
+/**
+ * Grava a imagem no armazenamento e registra o envio no Backoffice; devolve a chave que o
+ * `putUpload` gravou. As falhas saem como StageError, como na guarda completa.
+ */
+export function createImageUploader(store: UploadStore, target: MediaUploadsTarget): UploadImage {
+  const call = createCall(target);
   return async (siteId, image) => {
     const extension = EXTENSION_BY_TYPE.get(image.mediaType);
     if (extension === undefined) {
@@ -150,6 +161,20 @@ export function createImageStore(store: UploadStore, target: MediaUploadsTarget)
       throw await refusal(register, registered);
     }
     await registered.body?.cancel();
+    return { uploadKey };
+  };
+}
+
+export function createImageStore(store: UploadStore, target: MediaUploadsTarget): StoreImage {
+  const call = createCall(target);
+  const upload = createImageUploader(store, target);
+  const sleep = target.sleep ?? defaultSleep;
+  const now = target.now ?? Date.now;
+  const pollIntervalMs = target.pollIntervalMs ?? MEDIA_UPLOAD_POLL_INTERVAL_MS;
+  const readyTimeoutMs = target.readyTimeoutMs ?? MEDIA_UPLOAD_READY_TIMEOUT_MS;
+
+  return async (siteId, image) => {
+    const { uploadKey } = await upload(siteId, image);
 
     const consult = `Consulta do envio de mídia do site ${siteId}`;
     const stateUrl = new URL(MEDIA_UPLOADS_PATH, target.baseUrl);
