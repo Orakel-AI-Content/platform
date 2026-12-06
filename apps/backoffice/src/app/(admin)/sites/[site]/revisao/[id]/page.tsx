@@ -10,10 +10,15 @@ import { ReviewCost } from '@/components/review/ReviewCost';
 import { ReviewOpinion } from '@/components/review/ReviewOpinion';
 import { ReviewPanel } from '@/components/review/ReviewPanel';
 import { ReviewSources } from '@/components/review/ReviewSources';
+import {
+  ReviewSuggestions,
+  type ReviewSuggestionsState,
+} from '@/components/review/ReviewSuggestions';
 import { hasError, reviewCheckItems } from '@/components/review/reviewCheckItems.ts';
 import { CONTENT_STATUS_LABEL, CONTENT_STATUS_TAG } from '@/components/shared/siteLabels.ts';
 import { StateTag } from '@/components/sites/SiteStatus';
 import { can } from '@/domain/access/rbac.ts';
+import { listTaxonomies } from '@/domain/content/taxonomies.ts';
 import { assessmentFor } from '@/domain/reviews/assessments.ts';
 import { reviewConfirmations } from '@/domain/reviews/confirmations.ts';
 import { linkCheckFor } from '@/domain/reviews/link-checks.ts';
@@ -33,6 +38,7 @@ import { readVersionReferences } from '../../conteudos/version-references.ts';
 import { positiveInt } from '../../conteudos/params.ts';
 import { sitePageContext } from '../../editorial-page.tsx';
 import {
+  acceptSuggestionAction,
   approveAction,
   approvePublishAction,
   approveScheduleAction,
@@ -43,7 +49,7 @@ import {
 } from '../actions.ts';
 
 import { readArticleCost } from './article-cost.ts';
-import { readContentSources } from './content-research.ts';
+import { pendingSuggestions, readContentResearch, sourcesState } from './content-research.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,7 +87,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * em revisão, o editor no modo `amend` (#751, ADR 0022 da unidade): salvar grava a N+1 em revisão
  * e volta para cá em `?passo=ajustes`, com a prévia nova. Entre o cabeçalho e o painel, fora do
  * wizard, o custo do artigo por etapa (#1125) e as fontes consultadas pela pesquisa (#1177), lidos
- * do motor: com ele fora do ar, só os blocos avisam.
+ * do motor: com ele fora do ar, só os blocos avisam. Logo abaixo, as categorias e tags sugeridas pela produção (#1178), também do motor, sem as já
+ * aplicadas à versão; aceitar exige o mesmo que a correção (`content.amend` e versão em revisão).
  */
 export default async function ReviewPage({ params, searchParams }: Params & SearchParams) {
   const { site: siteId, id } = await params;
@@ -102,9 +109,9 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
   }
   const latest = versions.value.at(-1)!;
   const target = { siteId, contentId, version: latest.version };
-  // O custo (#1125) e as fontes (#1177) vêm do motor, junto das demais leituras; a falha dele
-  // fica nos blocos.
-  const [checks, links, opinion, assessment, confirmations, changes, cost, sources] =
+  // O custo (#1125), as fontes (#1177) e as sugestões (#1178) vêm do motor, junto das demais
+  // leituras; a falha dele fica nos blocos. Fontes e sugestões saem da mesma resposta.
+  const [checks, links, opinion, assessment, confirmations, changes, cost, research] =
     await Promise.all([
       reviewChecks(db, actor, siteId, contentId),
       linkCheckFor(db, actor, target),
@@ -113,7 +120,7 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
       reviewConfirmations(db, actor, siteId, contentId, latest.version),
       reviewChanges(db, actor, siteId, contentId),
       readArticleCost(siteId, contentId),
-      readContentSources(siteId, contentId),
+      readContentResearch(siteId, contentId),
     ]);
   if (
     !checks.ok ||
@@ -139,8 +146,23 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
   const preview = previewUrl(site.id, latest.data);
   // As opções do editor só são lidas quando a correção está disponível.
   const canAmend = can(actor, 'content.amend');
-  const options =
-    canAmend && latest.status === 'em_revisao' ? await editorOptions(db, actor, siteId) : undefined;
+  // As sugestões já aplicadas saem: as taxonomias do site só são lidas quando há sugestão.
+  async function suggestionsFor(
+    state: Awaited<ReturnType<typeof readContentResearch>>,
+  ): Promise<ReviewSuggestionsState | undefined> {
+    if (state.state === 'unavailable') return state;
+    const proposed = state.research.suggestions;
+    if (proposed.length === 0) return { state: 'suggestions', suggestions: [] };
+    const listed = await listTaxonomies(db, actor, siteId);
+    if (!listed.ok) return undefined;
+    const applied = listed.value.filter((taxonomy) =>
+      latest.data.taxonomyIds.includes(taxonomy.id),
+    );
+    return { state: 'suggestions', suggestions: pendingSuggestions(proposed, applied) };
+  }
+  const amendable = canAmend && latest.status === 'em_revisao';
+  const options = amendable ? await editorOptions(db, actor, siteId) : undefined;
+  const suggestions = await suggestionsFor(research);
 
   return (
     <section aria-labelledby="review-title" className="list-width space-y-4">
@@ -168,7 +190,17 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
         ]}
       />
       <ReviewCost cost={cost} timeZone={timeZone} />
-      <ReviewSources sources={sources} />
+      <ReviewSources sources={sourcesState(research)} />
+      {suggestions !== undefined && (
+        <ReviewSuggestions
+          suggestions={suggestions}
+          accept={
+            amendable
+              ? acceptSuggestionAction.bind(null, site.id, contentId, latest.version)
+              : undefined
+          }
+        />
+      )}
       <ReviewPanel
         // Outra versão (depois de uma correção) começa do que está gravado nela.
         key={latest.version}

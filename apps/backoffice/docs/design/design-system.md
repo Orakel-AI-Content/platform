@@ -507,16 +507,6 @@ página de uma coisa só (site, conteúdo, versão, revisão), definido na #368:
   (`grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-y-7 gap-x-4`); no diálogo da mídia (uma
   coluna) e nos "Dados" da versão, o padrão do `InfoList` (`gap-4`). Nunca a grade
   `grid-cols-[auto_1fr]`, que estoura a 375 px.
-- **Blocos do motor na revisão:** entre o cabeçalho e o painel da revisão, fora do wizard, um
-  `Card` por leitura do motor, só informativo, com `h2` de seção (`SECTION_TITLE_CLASS`):
-  "Custo da geração" (`ReviewCost`, #1125) e, logo abaixo, "Fontes" (`ReviewSources`, #1177),
-  as páginas que a pesquisa do artigo consultou, numa lista com divisórias: o título em
-  `font-semibold` e, embaixo, o endereço como link em nova aba (`rel="noopener noreferrer"`,
-  "(abre em nova aba)" em `sr-only`, `wrap-anywhere`); endereço que não é `http(s)` aparece
-  como texto, sem link. Sem dado no motor, a dica em `SECTION_HINT_CLASS` ("Não há fontes
-  registradas…"); com o motor fora do ar ou não configurado, o `Alert` `warning` avisa, e o resto
-  da revisão segue. A leitura nunca lança (`revisao/[id]/article-cost.ts` e
-  `content-research.ts`).
 - **Página do site** (#595): no cabeçalho, só "Editar configuração" (site.configure). As ações
   de operação (`src/components/sites/SiteOperations.tsx`, só com operations.run) ficam nas
   etapas da aba "Publicação" (#648), cada uma abaixo do estado da sua etapa (ver "Sequência de
@@ -854,6 +844,18 @@ domínio e não mudam com os rótulos.
     da nota da fila ("Nota N de 5", com "(baixa)" abaixo de 4); os sinais de manipulação num
     `Alert` do Ecme `type="danger"`, e sem sinais uma linha de texto que diz que nenhum foi
     encontrado; os vereditos dos três pontos com as mesmas cores do parecer antigo.
+- **Blocos do motor na revisão:** entre o cabeçalho e o painel, fora do wizard, um `Card` por
+  leitura do motor, com `h2` de seção e lista com divisórias: "Custo da geração" (`ReviewCost`,
+  #1125), "Fontes" (`ReviewSources`, #1177) e "Categorias e tags sugeridas"
+  (`ReviewSuggestions`, #1178); fontes e sugestões saem de uma leitura só
+  (`revisao/[id]/content-research.ts`). Motor fora do ar ou não configurado: `Alert`
+  `type="warning"` no bloco, e o resto da revisão segue; sem dado, uma linha de texto. Cada
+  fonte mostra o título em `font-semibold` e, embaixo, o endereço como link em nova aba
+  (`rel="noopener noreferrer"`, "(abre em nova aba)" em `sr-only`, `wrap-anywhere`); endereço
+  que não é `http(s)` aparece como texto, sem link. Cada sugestão mostra nome e tipo (`TAXONOMY_KIND_LABEL`) e, com
+  `content.amend` e a versão em revisão, um `Button` `sm` "Aceitar" com o nome completo no
+  `aria-label` ("Aceitar tag “Café”") e `loading` enquanto roda; o sucesso vai ao toast, a
+  recusa ao `ActionAlert` do bloco, e a página remonta na N+1 sem a sugestão aceita.
 - **Botão de ícone:** `IconButton` (`src/components/shared/IconButton.tsx`), sobre o `Button`
   (`plain`, `xs`: 32 px, acima do mínimo de 24 px) e o `Tooltip` do Ecme, para ações repetidas
   e compactas, como os controles de cada bloco do editor e a ação de editar de cada linha das

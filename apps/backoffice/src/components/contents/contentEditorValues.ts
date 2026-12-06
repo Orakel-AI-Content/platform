@@ -11,6 +11,7 @@ import {
 import * as z from 'zod';
 
 import type { ContentEdit } from '@/domain/content/contents.ts';
+import { slugFrom } from '@/domain/content/slug.ts';
 
 import { clean, emptyValue } from '@/components/forms/schemaWalk.ts';
 import type { FormActionResult } from '@/components/shared/actionResult.ts';
@@ -32,17 +33,8 @@ const meta = Object.fromEntries(
 ) as Omit<typeof rest, 'id' | 'blocks'>;
 export const ContentMetaSchema = z.object({ kind, title, slug, ...meta });
 
-/**
- * Slug a partir do título (#590), na regra do `SlugSchema`: sem acentos (NFD sem as marcas),
- * minúsculas, cada trecho fora de `a-z0-9` vira um hífen e as pontas ficam sem hífen.
- */
-export const slugFromTitle = (value: string): string =>
-  value
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+/** Slug a partir do título (#590): a mesma regra da taxonomia aceita na revisão. */
+export const slugFromTitle = slugFrom;
 
 export const BLOCK_SCHEMAS: Record<Block['type'], z.ZodType> = {
   text: TextBlockSchema,

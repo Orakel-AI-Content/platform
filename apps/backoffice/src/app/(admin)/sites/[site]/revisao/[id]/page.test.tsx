@@ -6,6 +6,7 @@ import { ReviewCost } from '@/components/review/ReviewCost';
 import { ReviewOpinion } from '@/components/review/ReviewOpinion';
 import { ReviewPanel } from '@/components/review/ReviewPanel';
 import { ReviewSources } from '@/components/review/ReviewSources';
+import { ReviewSuggestions } from '@/components/review/ReviewSuggestions';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
 import type { Role } from '@/db/schema/index.ts';
 
@@ -15,7 +16,9 @@ import type { Role } from '@/db/schema/index.ts';
 // dele são lidas), e o "Corrigir" da rota provisória (#751) não existe mais. O parecer automático
 // da versão vista (workspace#94) vai ao painel com os rótulos dos três pontos. O custo do artigo
 // (#1125) e as fontes (#1177) vão a blocos próprios, e o motor fora do ar não tira o painel da tela. A avaliação do
-// motor da versão vista (workspace#172) vai ao mesmo cartão, sem entrar no bloqueio.
+// motor da versão vista (workspace#172) vai ao mesmo cartão, sem entrar no bloqueio. As
+// sugestões de taxonomia (#1178) vão ao bloco próprio, sem as já aplicadas, e o aceite só com
+// `content.amend` e a versão em revisão.
 
 const state = vi.hoisted(() => ({
   roles: ['revisor'] as Role[],
@@ -39,11 +42,14 @@ const cost = vi.hoisted(() => ({
   read: vi.fn(() => Promise.resolve<{ state: string }>({ state: 'unavailable' })),
 }));
 
-const sources = vi.hoisted(() => ({
-  read: vi.fn(() => Promise.resolve<{ state: string }>({ state: 'unavailable' })),
+const research = vi.hoisted(() => ({
+  read: vi.fn(() =>
+    Promise.resolve<{ state: string; research?: unknown }>({ state: 'unavailable' }),
+  ),
 }));
+const taxonomies = vi.hoisted(() => ({ list: vi.fn() }));
 
-const data = { kind: 'article', slug: 'guia', title: 'Guia', blocks: [] };
+const data = { kind: 'article', slug: 'guia', title: 'Guia', blocks: [], taxonomyIds: [1] };
 
 vi.mock('../../editorial-page.tsx', () => ({
   sitePageContext: () =>
@@ -90,8 +96,16 @@ vi.mock('@/components/review/reviewCheckItems.ts', () => ({
   hasError: () => false,
 }));
 vi.mock('./article-cost.ts', () => ({ readArticleCost: cost.read }));
-vi.mock('./content-research.ts', () => ({ readContentSources: sources.read }));
+vi.mock('./content-research.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readContentResearch: research.read,
+}));
+vi.mock('@/domain/content/taxonomies.ts', () => ({
+  listTaxonomies: taxonomies.list,
+  sameTaxonomyName: (a: string, b: string) => a.toLowerCase() === b.toLowerCase(),
+}));
 vi.mock('../actions.ts', () => ({
+  acceptSuggestionAction: { bind: (...args: unknown[]) => ({ bound: args.slice(1) }) },
   amendAction: vi.fn(),
   approveAction: vi.fn(),
   approvePublishAction: vi.fn(),
@@ -232,16 +246,80 @@ describe('tela de revisão, custo do artigo (#1125)', () => {
   });
 });
 
-describe('tela de revisão, fontes do artigo (#1177)', () => {
-  it('lê as fontes do conteúdo e as passa ao bloco', async () => {
-    const value = { state: 'sources', sources: [{ title: 'Guia', url: 'https://exemplo.com' }] };
-    sources.read.mockResolvedValueOnce(value);
-    const page = await render();
-    expect(sources.read).toHaveBeenCalledWith('exemplo-a', 7);
-    expect(findAll(page, ReviewSources)[0]!.props).toEqual({ sources: value });
+describe('tela de revisão, taxonomias sugeridas (#1178)', () => {
+  const proposed = [
+    { kind: 'category', name: 'guias' },
+    { kind: 'tag', name: 'Café' },
+  ];
+
+  beforeEach(() => {
+    state.roles = ['revisor'];
+    state.status = 'em_revisao';
+    taxonomies.list.mockReset();
+    taxonomies.list.mockResolvedValue({
+      ok: true,
+      value: [
+        { id: 1, kind: 'category', slug: 'guias', name: 'Guias' },
+        { id: 2, kind: 'tag', slug: 'cafe', name: 'Café' },
+      ],
+    });
+    research.read.mockResolvedValueOnce({
+      state: 'research',
+      research: { siteId: 'exemplo-a', contentId: 7, sources: [], suggestions: proposed },
+    });
   });
 
-  it('com as fontes indisponíveis, o bloco avisa e o painel da revisão continua na tela', async () => {
+  it('passa ao bloco só as não aplicadas à versão, com o aceite ligado à versão vista', async () => {
+    const page = await render();
+    expect(research.read).toHaveBeenCalledWith('exemplo-a', 7);
+    const block = findAll(page, ReviewSuggestions)[0]!;
+    // "guias" é a categoria 1, já aplicada; a tag "Café" existe no site, mas não no artigo.
+    expect(block.props.suggestions).toEqual({
+      state: 'suggestions',
+      suggestions: [{ kind: 'tag', name: 'Café' }],
+    });
+    expect(block.props.accept).toEqual({ bound: ['exemplo-a', 7, 2] });
+  });
+
+  it('sem content.amend, o bloco lista sem aceite', async () => {
+    state.roles = ['editor'];
+    const page = await render();
+    expect(findAll(page, ReviewSuggestions)[0]!.props.accept).toBeUndefined();
+  });
+
+  it('com a versão fora de revisão, o bloco lista sem aceite', async () => {
+    state.status = 'aprovado';
+    const page = await render();
+    expect(findAll(page, ReviewSuggestions)[0]!.props.accept).toBeUndefined();
+  });
+
+  it('com o motor indisponível, o bloco avisa sem ler as taxonomias e o painel continua', async () => {
+    research.read.mockReset();
+    research.read.mockResolvedValue({ state: 'unavailable' });
+    const page = await render();
+    expect(findAll(page, ReviewSuggestions)[0]!.props.suggestions).toEqual({
+      state: 'unavailable',
+    });
+    expect(taxonomies.list).not.toHaveBeenCalled();
+    expect(findAll(page, ReviewPanel)).toHaveLength(1);
+  });
+});
+
+describe('tela de revisão, fontes do artigo (#1177)', () => {
+  it('passa ao bloco as fontes da mesma leitura das sugestões', async () => {
+    const sources = [{ title: 'Guia', url: 'https://exemplo.com' }];
+    research.read.mockResolvedValueOnce({
+      state: 'research',
+      research: { siteId: 'exemplo-a', contentId: 7, sources, suggestions: [] },
+    });
+    const page = await render();
+    expect(research.read).toHaveBeenCalledWith('exemplo-a', 7);
+    expect(findAll(page, ReviewSources)[0]!.props).toEqual({
+      sources: { state: 'sources', sources },
+    });
+  });
+
+  it('com o motor indisponível, o bloco avisa e o painel da revisão continua na tela', async () => {
     const page = await render();
     expect(findAll(page, ReviewSources)[0]!.props.sources).toEqual({ state: 'unavailable' });
     expect(findAll(page, ReviewPanel)).toHaveLength(1);
