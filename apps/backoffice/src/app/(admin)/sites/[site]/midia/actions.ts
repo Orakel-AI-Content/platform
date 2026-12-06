@@ -82,6 +82,7 @@ export async function uploadStatusAction(
 const IMAGE_MESSAGES: Record<string, string> = {
   forbidden: 'Você não tem permissão para editar este conteúdo.',
   'content.not_found': 'O conteúdo não foi encontrado; recarregue a página.',
+  'review.not_in_review': 'O conteúdo não está mais em revisão; recarregue a página.',
   'image.invalid_request': 'O pedido não é válido: confira o comentário e o título.',
   'image.generator_not_configured': 'O motor de geração não está configurado neste ambiente.',
   'image.generator_unreachable':
