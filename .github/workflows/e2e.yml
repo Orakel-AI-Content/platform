@@ -1,23 +1,10 @@
 # E2E completo (#475, ADR 0019): os fluxos `@stack` contra o ambiente local em containers,
-# como no `pnpm local:up`. Fica fora do caminho do PR: roda em todo push na main que afeta o
-# Backoffice, toda noite, em PR com o label `e2e:completo` e manual. O resto da suíte é o job
-# `e2e-telas` do ci.yml, sem Docker. Falha na main ou no noturno abre (ou comenta) a issue
-# com o label `e2e-completo-quebrado`; o release.yml exige o último run da main verde.
+# como no `pnpm local:up`. Não roda sozinho: só por disparo manual (`gh workflow run e2e.yml`)
+# e em PR com o label `e2e:completo`. O resto da suíte é o job `e2e-telas` do ci.yml, sem
+# Docker. O release.yml exige o último run da main verde.
 name: E2E completo
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/backoffice/**'
-      - 'packages/**'
-      - 'infra/local/**'
-      - 'docker/**'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/e2e.yml'
-  schedule:
-    # 03:00 em Brasília.
-    - cron: '0 6 * * *'
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
@@ -26,8 +13,8 @@ permissions:
   contents: read
 
 # Só o PR cancela o run anterior, e só um run que vai rodar (um `labeled` com outro label
-# cairia no mesmo grupo e cancelaria o E2E em curso). Na main, cada run tem o próprio grupo:
-# a trava do release lê o último run concluído.
+# cairia no mesmo grupo e cancelaria o E2E em curso). O disparo manual tem o próprio grupo:
+# a trava do release lê o último run concluído da main.
 concurrency:
   group: >-
     e2e-${{ github.event_name == 'pull_request'
@@ -122,28 +109,3 @@ jobs:
           if-no-files-found: ignore
       - if: always()
         run: pnpm local:down
-
-  aviso:
-    name: Aviso de falha na main
-    needs: e2e
-    if: failure() && (github.event_name == 'push' || github.event_name == 'schedule')
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-    steps:
-      # Uma issue só, comentada a cada falha, enquanto estiver aberta.
-      - name: Abre ou comenta a issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          EVENT: ${{ github.event_name }}
-          SHA: ${{ github.sha }}
-        run: |
-          body="O E2E completo falhou (\`$EVENT\`) em $SHA: $RUN_URL. O relatório do Playwright e os logs do compose estão no artefato \`playwright-report\` do run."
-          issue="$(gh issue list --label e2e-completo-quebrado --state open --limit 1 --json number --jq '.[0].number // empty')"
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body "$body"
-          else
-            gh issue create --title 'E2E completo quebrado na main' --label e2e-completo-quebrado --body "$body"
-          fi

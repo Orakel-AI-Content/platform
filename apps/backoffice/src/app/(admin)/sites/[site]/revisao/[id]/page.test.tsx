@@ -5,6 +5,7 @@ import { ContentEditor } from '@/components/contents/ContentEditor';
 import { ReviewCost } from '@/components/review/ReviewCost';
 import { ReviewOpinion } from '@/components/review/ReviewOpinion';
 import { ReviewPanel } from '@/components/review/ReviewPanel';
+import { ReviewSources } from '@/components/review/ReviewSources';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
 import type { Role } from '@/db/schema/index.ts';
 
@@ -13,7 +14,7 @@ import type { Role } from '@/db/schema/index.ts';
 // versão não aparece embutida (#880). Sem a permissão, ou fora de revisão, nada de editor (nem as opções
 // dele são lidas), e o "Corrigir" da rota provisória (#751) não existe mais. O parecer automático
 // da versão vista (workspace#94) vai ao painel com os rótulos dos três pontos. O custo do artigo
-// (#1125) vai ao bloco próprio, e o motor fora do ar não tira o painel da tela. A avaliação do
+// (#1125) e as fontes (#1177) vão a blocos próprios, e o motor fora do ar não tira o painel da tela. A avaliação do
 // motor da versão vista (workspace#172) vai ao mesmo cartão, sem entrar no bloqueio.
 
 const state = vi.hoisted(() => ({
@@ -35,6 +36,10 @@ const assessment = vi.hoisted(() => ({
 }));
 
 const cost = vi.hoisted(() => ({
+  read: vi.fn(() => Promise.resolve<{ state: string }>({ state: 'unavailable' })),
+}));
+
+const sources = vi.hoisted(() => ({
   read: vi.fn(() => Promise.resolve<{ state: string }>({ state: 'unavailable' })),
 }));
 
@@ -85,6 +90,7 @@ vi.mock('@/components/review/reviewCheckItems.ts', () => ({
   hasError: () => false,
 }));
 vi.mock('./article-cost.ts', () => ({ readArticleCost: cost.read }));
+vi.mock('./content-research.ts', () => ({ readContentSources: sources.read }));
 vi.mock('../actions.ts', () => ({
   amendAction: vi.fn(),
   approveAction: vi.fn(),
@@ -222,6 +228,22 @@ describe('tela de revisão, custo do artigo (#1125)', () => {
   it('com o custo indisponível, o bloco avisa e o painel da revisão continua na tela', async () => {
     const page = await render();
     expect(findAll(page, ReviewCost)[0]!.props.cost).toEqual({ state: 'unavailable' });
+    expect(findAll(page, ReviewPanel)).toHaveLength(1);
+  });
+});
+
+describe('tela de revisão, fontes do artigo (#1177)', () => {
+  it('lê as fontes do conteúdo e as passa ao bloco', async () => {
+    const value = { state: 'sources', sources: [{ title: 'Guia', url: 'https://exemplo.com' }] };
+    sources.read.mockResolvedValueOnce(value);
+    const page = await render();
+    expect(sources.read).toHaveBeenCalledWith('exemplo-a', 7);
+    expect(findAll(page, ReviewSources)[0]!.props).toEqual({ sources: value });
+  });
+
+  it('com as fontes indisponíveis, o bloco avisa e o painel da revisão continua na tela', async () => {
+    const page = await render();
+    expect(findAll(page, ReviewSources)[0]!.props.sources).toEqual({ state: 'unavailable' });
     expect(findAll(page, ReviewPanel)).toHaveLength(1);
   });
 });

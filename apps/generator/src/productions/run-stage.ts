@@ -260,11 +260,12 @@ export async function runStage(
     },
     storeImage: (image) => deps.storeImage(request.siteId, image),
     readPublished: () => deps.readPublished(request.siteId),
-    deliver: (content) =>
+    deliver: (content, assessment) =>
       deps.deliverContent({
         siteId: request.siteId,
         deliveryKey: deliveryKeyOf(productionId),
         content,
+        ...(assessment === undefined ? {} : { assessment }),
       }),
     deliverVersion: ({ content, assessment }) => {
       const { correction } = request;

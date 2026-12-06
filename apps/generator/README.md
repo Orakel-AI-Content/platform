@@ -517,13 +517,14 @@ da `research` e o da `write` (ausente ou inválido, `StageError`) e o snapshot p
 Grava `{ assessment }`. A nota só informa: com qualquer nota, inclusive 1, a etapa conclui e a
 produção segue para a entrega; a etapa nunca reescreve nem descarta o artigo.
 
-A etapa `deliver` (platform#1175) fecha a produção, sem chamada paga: lê os resultados da `write`
-e da `seo` (ausentes ou inválidos, `StageError`) e monta o artigo com o título, a descrição e os
+A etapa `deliver` (platform#1175) fecha a produção, sem chamada paga: lê os resultados da `write`,
+da `seo` e da `assess` (ausentes ou inválidos, `StageError`, sem entregar) e monta o artigo com o título, a descrição e os
 blocos da escrita, o título e a descrição de SEO, as categorias seguidas das tags e o autor do
 pedido (`authorId`; sem ele, sem autor), sem capa. O slug é o título em kebab-case, sem acentos,
 com até 80 caracteres (`titleSlug`). O Backoffice cria o conteúdo "em revisão" pela chave de
-entrega da produção; se recusar só com `content.slug_in_use` (outro conteúdo do site já usa o
-slug), a etapa entrega de novo com `-<id da produção>` no fim do slug. Qualquer outra recusa faz
+entrega da produção, com a avaliação da `assess` no mesmo pedido (platform#1184), que ele guarda
+na versão criada; se recusar só com `content.slug_in_use` (outro conteúdo do site já usa o
+slug), a etapa entrega de novo, com a mesma avaliação e `-<id da produção>` no fim do slug. Qualquer outra recusa faz
 a etapa falhar, com os códigos das issues no motivo (`DeliveryRefusedError`). Grava
 `{ contentId }`, que vira o `contentId` da produção concluída.
 
@@ -623,7 +624,8 @@ desatualizada e o artigo continua devolvido.
 - **Entrega em revisão** (`src/backoffice/contents.ts`): a etapa entrega o artigo pelo
   `deliver` do contexto — um `POST` em `/api/internal/v1/contents` do `BACKOFFICE_URL`, com o
   `GENERATOR_TOKEN`, o site do pedido e a chave de entrega `production:<id>`, a mesma em toda
-  tentativa. O Backoffice cria o conteúdo `em_revisao`, em nome do ator do gerador; o motor nunca
+  tentativa. Quando a etapa passa a avaliação (`deliver(content, assessment)`, só o pipeline
+  `article`), ela vai no corpo, no campo `assessment`; sem ela, o corpo não leva o campo. O Backoffice cria o conteúdo `em_revisao`, em nome do ator do gerador; o motor nunca
   aprova nem publica. A chave torna a entrega idempotente: se o motor cai entre o 201 e a
   gravação da etapa, a nova tentativa recebe 200 com o mesmo conteúdo, sem duplicar. Recusa da
   rota (401, 404, 422), resposta sem id, rede ou prazo (30 s) viram `StageError` com o site, o

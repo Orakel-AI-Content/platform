@@ -79,9 +79,13 @@ export type StageContext = {
    * o id do conteúdo no site. A etapa não escolhe o site nem a chave de entrega (a da produção,
    * a mesma em toda tentativa) e não vê a credencial; recusa ou Backoffice fora do ar viram
    * StageError. A etapa que entrega devolve `{ contentId }`: na última etapa, ele vira o
-   * `contentId` da produção concluída.
+   * `contentId` da produção concluída. A avaliação (platform#1184) é opcional: quando vem, vai
+   * no mesmo pedido, ao lado do conteúdo, e o Backoffice a guarda na versão criada.
    */
-  readonly deliver: (content: DeliveredContent) => Promise<{ id: number }>;
+  readonly deliver: (
+    content: DeliveredContent,
+    assessment?: ArticleAssessment,
+  ) => Promise<{ id: number }>;
   /**
    * Entrega a versão corrigida ao Backoffice (platform#1189), que grava a versão seguinte do
    * conteúdo devolvido "em revisão", com a avaliação (rota interna de versões), e devolve o id do

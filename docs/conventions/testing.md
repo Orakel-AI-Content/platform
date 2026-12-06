@@ -53,8 +53,8 @@ export default mergeConfig(baseConfig, withCoverageThreshold(90)); // só nos pa
   só o Postgres do compose)
 - E2E da área contra a pilha local: `pnpm local:up && pnpm local:seed && pnpm local:e2e:area <área>`
 - E2E de telas: no CI, em todo PR que afeta o Backoffice (job `e2e-telas` do `ci.yml`)
-- E2E da pilha completa: fora do PR (`e2e.yml`: push na main, noturno, label `e2e:completo` e
-  manual; ADR 0017)
+- E2E da pilha completa: fora do PR e sem rodar sozinho (`e2e.yml`: disparo manual e label
+  `e2e:completo`; ADR 0017)
 
 ## E2E do Backoffice: só fluxos críticos (ADR 0019)
 

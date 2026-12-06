@@ -1,3 +1,4 @@
+import type { ArticleAssessment } from '@orakel/generator-contract';
 import { describe, expect, it, vi } from 'vitest';
 import { StageError } from '../pipelines/pipeline.ts';
 import {
@@ -25,6 +26,23 @@ const delivery: Delivery = {
       },
     ],
   },
+};
+
+const assessment: ArticleAssessment = {
+  score: 4,
+  criteria: {
+    estrutura_blocos: 'Intertítulos claros.',
+    tamanho: 'Adequado.',
+    valor_original: 'Traz exemplos próprios.',
+    trechos_repetidos: 'Nenhum.',
+    links_internos: 'Todos do site.',
+  },
+  opinion: {
+    valor_original: { verdict: 'atende', justification: 'Ok.', excerpts: ['Artigo'] },
+    politicas_anuncios_afiliados: { verdict: 'atende', justification: 'Ok.', excerpts: ['Artigo'] },
+    linha_editorial: { verdict: 'atende', justification: 'Ok.', excerpts: ['Artigo'] },
+  },
+  manipulationSignals: [],
 };
 
 const json = (status: number, body: unknown) =>
@@ -63,6 +81,22 @@ describe('createContentDeliverer', () => {
       siteId: 'exemplo-a',
       deliveryKey: 'production:7',
       content: delivery.content,
+    });
+    expect(JSON.parse(init?.body as string)).not.toHaveProperty('assessment');
+  });
+
+  it('com a avaliação, manda-a no corpo ao lado do conteúdo', async () => {
+    const fetch = fakeFetch(() => json(201, { id: 42, version: 1 }));
+    const deliver = createContentDeliverer({ baseUrl: BASE_URL, token: TOKEN, fetch });
+
+    expect(await deliver({ ...delivery, assessment })).toEqual({ id: 42 });
+
+    const [, init] = fetch.mock.calls[0] ?? [];
+    expect(JSON.parse(init?.body as string)).toEqual({
+      siteId: 'exemplo-a',
+      deliveryKey: 'production:7',
+      content: delivery.content,
+      assessment,
     });
   });
 

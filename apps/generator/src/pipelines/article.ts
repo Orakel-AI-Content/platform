@@ -39,11 +39,13 @@
 //
 // `deliver`: sem chamada paga, monta o artigo com o título, a descrição e os blocos da `write`, o
 // SEO, as categorias e as tags da `seo` e o autor do pedido, e o entrega ao Backoffice, que o cria
-// "em revisão". O slug sai do título; se o Backoffice recusar só porque o slug já está em uso no
+// "em revisão", com a avaliação da `assess` no mesmo pedido (platform#1184), guardada na versão
+// criada. Sem o resultado da `assess` válido, a etapa falha antes de entregar. O slug sai do título; se o Backoffice recusar só porque o slug já está em uso no
 // site, a etapa entrega de novo com o id da produção no fim do slug. Qualquer outra recusa faz a
 // etapa falhar, com os códigos das issues no motivo. Grava o `contentId`, que vira o da produção.
 import {
   type ArticleAssessment,
+  ArticleAssessmentSchema,
   ImagePlanRecipeOutputSchema,
   ResearchRecipeOutputSchema,
   TaxonomySuggestionSchema,
@@ -290,6 +292,9 @@ export async function assessArticle(
   return callRecipe(articleAssessRecipe, prompt);
 }
 
+/** O resultado gravado pela etapa `assess`, como a `deliver` o lê. */
+export const AssessResultSchema = z.object({ assessment: ArticleAssessmentSchema });
+
 export const assessStage: Stage = {
   id: ASSESS_STAGE_ID,
   run: async (context) => {
@@ -359,9 +364,12 @@ export const deliverStage: Stage = {
     if (!written.success) throw new StageError('Resultado da escrita ausente ou inválido');
     const seo = SeoResultSchema.safeParse(previous[SEO_STAGE_ID]);
     if (!seo.success) throw new StageError('Resultado do SEO ausente ou inválido');
+    const assessed = AssessResultSchema.safeParse(previous[ASSESS_STAGE_ID]);
+    if (!assessed.success) throw new StageError('Resultado da avaliação ausente ou inválido');
+    const { assessment } = assessed.data;
     const article = articleContent(written.data, seo.data, new Date(), request.authorId);
     try {
-      const { id } = await deliver(article);
+      const { id } = await deliver(article, assessment);
       return { contentId: id };
     } catch (error) {
       // Só a colisão de slug tem saída aqui: outro conteúdo do site já usa o slug do título.
@@ -371,7 +379,10 @@ export const deliverStage: Stage = {
         error.codes[0] === SLUG_IN_USE_CODE;
       if (!slugTaken) throw error;
     }
-    const { id } = await deliver({ ...article, slug: `${article.slug}-${String(productionId)}` });
+    const { id } = await deliver(
+      { ...article, slug: `${article.slug}-${String(productionId)}` },
+      assessment,
+    );
     return { contentId: id };
   },
 };
