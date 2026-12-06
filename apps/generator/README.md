@@ -451,14 +451,15 @@ a etapa de produção (`run-stage`, abaixo).
 
 Um artigo é produzido por um pipeline: a lista ordenada de etapas em `src/pipelines/`, com o
 registro em `src/pipelines/registry.ts` (pipeline novo: módulo ao lado, acrescentado a
-`PIPELINES`). O pipeline de exemplo (`example`, o padrão do Backoffice por ora) tem cinco etapas
+`PIPELINES`). O pipeline de exemplo (`example`) tem cinco etapas
 de teste: `brief` lê a pauta, `published` lê o publicado do site e grava só as contagens, `intro`
 é paga (a receita de exemplo), `assemble` junta `brief` e `intro` e `deliver` entrega com eles um
 artigo de exemplo ao Backoffice, "em revisão", com o autor do pedido (`authorId`; sem ele, sem
 autor).
 
-O pipeline do artigo (`article`, `src/pipelines/article.ts`; workspace#171) é a produção real,
-ainda registrada sem ser o padrão: a entrega chega na Task seguinte. A etapa `research`: confere as seções que a receita de pesquisa exige (sem elas, `StageError`
+O pipeline do artigo (`article`, `src/pipelines/article.ts`; workspace#171) é a produção real e
+o padrão do Backoffice (`GENERATOR_ARTICLE_PIPELINE`): pesquisa, escrita, SEO e entrega. A etapa
+`research`: confere as seções que a receita de pesquisa exige (sem elas, `StageError`
 com o motivo, antes de qualquer chamada paga), chama a receita pelo `callRecipeWithWeb`, com a
 pauta no pedido livre e os anexos no material de consulta, e grava `{ outline, sources }`: o
 roteiro e, como fontes, exatamente as páginas que a leitura externa devolveu. Sem nenhuma página
@@ -482,6 +483,16 @@ inválida, e a etapa não conclui e tenta de novo. Grava `{ seo: { title, descri
 categoryIds, tagIds, suggestions }`, com os ids sem repetição e só as sugestões de fato novas
 (sem repetir, sem diferença de caixa, o nome de uma taxonomia do site do mesmo tipo). As
 sugestões nunca viram taxonomia aqui: quem revisa decide.
+
+A etapa `deliver` (platform#1175) fecha a produção, sem chamada paga: lê os resultados da `write`
+e da `seo` (ausentes ou inválidos, `StageError`) e monta o artigo com o título, a descrição e os
+blocos da escrita, o título e a descrição de SEO, as categorias seguidas das tags e o autor do
+pedido (`authorId`; sem ele, sem autor), sem capa. O slug é o título em kebab-case, sem acentos,
+com até 80 caracteres (`titleSlug`). O Backoffice cria o conteúdo "em revisão" pela chave de
+entrega da produção; se recusar só com `content.slug_in_use` (outro conteúdo do site já usa o
+slug), a etapa entrega de novo com `-<id da produção>` no fim do slug. Qualquer outra recusa faz
+a etapa falhar, com os códigos das issues no motivo (`DeliveryRefusedError`). Grava
+`{ contentId }`, que vira o `contentId` da produção concluída.
 
 O pipeline de correção (`correction`, `src/pipelines/correction.ts`; workspace#172, R4) corrige a
 versão devolvida na revisão. O pedido traz `correction` (`contentId`, `baseVersion`, `comment` e

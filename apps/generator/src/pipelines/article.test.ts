@@ -1,5 +1,5 @@
 import type { ReadSnapshot } from '@orakel/content-client/v1';
-import { BlockSchema, type Taxonomy } from '@orakel/content-model/v1';
+import { BlockSchema, ContentSchema, SlugSchema, type Taxonomy } from '@orakel/content-model/v1';
 import {
   ProduceArticleRequestSchema,
   SEO_RECIPE_ID,
@@ -9,6 +9,7 @@ import {
   type ResearchRecipeOutput,
 } from '@orakel/generator-contract';
 import { describe, expect, it, vi } from 'vitest';
+import { DeliveryRefusedError, type DeliveredContent } from '../backoffice/contents.ts';
 import { articleResearchRecipe } from '../recipes/article-research.ts';
 import type { ArticleWriteOutput, WrittenBlock } from '../recipes/article-write.ts';
 import {
@@ -22,8 +23,11 @@ import { CATEGORIES_HEADING, TAGS_HEADING } from '../recipes/article-seo.ts';
 import {
   ARTICLE_PIPELINE_ID,
   articlePipeline,
+  deliverStage,
   researchStage,
   seoStage,
+  SLUG_MAX_LENGTH,
+  titleSlug,
   writeStage,
 } from './article.ts';
 import { StageError, type StageContext, type WebRead } from './pipeline.ts';
@@ -76,8 +80,13 @@ function webRead(read: WebRead<ResearchRecipeOutput>) {
 }
 
 describe('pipeline do artigo', () => {
-  it('tem as etapas research, write e seo, por enquanto, e está no registro', () => {
-    expect(articlePipeline.stages.map((stage) => stage.id)).toEqual(['research', 'write', 'seo']);
+  it('tem as etapas research, write, seo e deliver e está no registro', () => {
+    expect(articlePipeline.stages.map((stage) => stage.id)).toEqual([
+      'research',
+      'write',
+      'seo',
+      'deliver',
+    ]);
     expect(getPipeline(ARTICLE_PIPELINE_ID)).toEqual({ ok: true, pipeline: articlePipeline });
   });
 
@@ -424,5 +433,145 @@ describe('etapa seo', () => {
       StageError,
     );
     expect(callRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe('slug do título', () => {
+  it('vira kebab-case, sem acentos nem pontuação', () => {
+    expect(titleSlug('  Poda de Roseiras: quando & como (no inverno)?  ')).toBe(
+      'poda-de-roseiras-quando-como-no-inverno',
+    );
+    expect(titleSlug('Ação, coração e pão de 2026')).toBe('acao-coracao-e-pao-de-2026');
+  });
+
+  it('corta no limite, sem terminar em hífen', () => {
+    const slug = titleSlug(`${'a'.repeat(SLUG_MAX_LENGTH - 1)} bcd`);
+    expect(slug).toBe('a'.repeat(SLUG_MAX_LENGTH - 1));
+    expect(titleSlug('palavra '.repeat(40)).length).toBeLessThanOrEqual(SLUG_MAX_LENGTH);
+  });
+
+  it.each(['¿¡!?', '日本語', '—', '   '])(
+    'título sem letra nem número aproveitável (%j) ainda dá um slug válido',
+    (title) => {
+      expect(SlugSchema.safeParse(titleSlug(title)).success).toBe(true);
+    },
+  );
+});
+
+describe('etapa deliver', () => {
+  const written = {
+    title: 'Poda de roseiras no inverno',
+    description: 'Como e quando podar.',
+    blocks: [
+      {
+        n: 1,
+        type: 'text',
+        content: [{ type: 'paragraph', children: [{ type: 'text', text: 'TEXTO-DO-ARTIGO' }] }],
+      },
+      {
+        n: 2,
+        type: 'faq',
+        items: [
+          { question: 'Quando podar?', answer: [{ type: 'text', text: 'No fim do inverno.' }] },
+        ],
+      },
+    ],
+  };
+  const seo = {
+    seo: { title: 'Poda de roseiras: guia de inverno', description: 'Quando e como podar.' },
+    categoryIds: [7, 4],
+    tagIds: [9],
+    suggestions: [{ kind: 'tag', name: 'Poda' }],
+  };
+  const previous = { research: { outline, sources: pages }, write: written, seo };
+  const slugInUse = () =>
+    new DeliveryRefusedError('Entrega recusada (422) [content.slug_in_use]', 422, [
+      'content.slug_in_use',
+    ]);
+
+  function deliverContext(deliver: StageContext['deliver'], overrides: Partial<StageContext> = {}) {
+    const unexpected = vi.fn(() => Promise.reject(new Error('leitura externa inesperada')));
+    return context(unexpected, {
+      request: { ...request, authorId: 12 },
+      previous,
+      deliver,
+      ...overrides,
+    });
+  }
+
+  it('entrega o artigo da escrita com o SEO, as taxonomias, o autor e o slug do título', async () => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 321 }));
+
+    expect(await deliverStage.run(deliverContext(deliver))).toEqual({ contentId: 321 });
+
+    expect(deliver).toHaveBeenCalledOnce();
+    const content = deliver.mock.calls[0]?.[0] as DeliveredContent;
+    expect(content).toMatchObject({
+      kind: 'article',
+      slug: 'poda-de-roseiras-no-inverno',
+      title: written.title,
+      description: written.description,
+      authorIds: [12],
+      taxonomyIds: [7, 4, 9],
+      seo: seo.seo,
+      blocks: written.blocks,
+    });
+    expect(content).not.toHaveProperty('suggestions');
+    expect(content).not.toHaveProperty('coverMediaId');
+    expect(ContentSchema.safeParse({ id: 1, ...content }).success).toBe(true);
+  });
+
+  it('sem autor no pedido, entrega sem autor', async () => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 1 }));
+    await deliverStage.run(deliverContext(deliver, { request }));
+    expect(deliver.mock.calls[0]?.[0]).toMatchObject({ authorIds: [] });
+  });
+
+  it('com o slug em uso, entrega de novo com o id da produção no fim do slug', async () => {
+    const deliver = vi
+      .fn<StageContext['deliver']>()
+      .mockRejectedValueOnce(slugInUse())
+      .mockResolvedValueOnce({ id: 55 });
+
+    expect(await deliverStage.run(deliverContext(deliver))).toEqual({ contentId: 55 });
+
+    expect(deliver).toHaveBeenCalledTimes(2);
+    const [first, second] = deliver.mock.calls.map(([content]) => content);
+    expect(second).toEqual({ ...first, slug: 'poda-de-roseiras-no-inverno-7' });
+    expect(SlugSchema.safeParse(second?.slug).success).toBe(true);
+  });
+
+  it('com o slug sufixado também em uso, a etapa falha', async () => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.reject(slugInUse()));
+    await expect(deliverStage.run(deliverContext(deliver))).rejects.toThrow(DeliveryRefusedError);
+    expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      'outro código',
+      new DeliveryRefusedError('recusada (422) [schema.too_small]', 422, ['schema.too_small']),
+    ],
+    [
+      'slug em uso junto de outro código',
+      new DeliveryRefusedError('recusada (422)', 422, ['content.slug_in_use', 'reference.missing']),
+    ],
+    ['Backoffice fora do ar', new StageError('Backoffice inacessível (rede)')],
+  ])('recusa por %s falha a etapa sem segunda entrega', async (_, error) => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.reject(error));
+    await expect(deliverStage.run(deliverContext(deliver))).rejects.toBe(error);
+    expect(deliver).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['escrita', { research: previous.research, seo }],
+    ['SEO', { research: previous.research, write: written }],
+    ['SEO sem categoria', { ...previous, seo: { ...seo, categoryIds: [] } }],
+  ])('sem o resultado de %s válido, falha sem entregar', async (_, results) => {
+    const deliver = vi.fn<StageContext['deliver']>(() => Promise.resolve({ id: 1 }));
+    await expect(deliverStage.run(deliverContext(deliver, { previous: results }))).rejects.toThrow(
+      StageError,
+    );
+    expect(deliver).not.toHaveBeenCalled();
   });
 });
