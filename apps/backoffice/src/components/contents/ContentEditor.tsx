@@ -29,6 +29,7 @@ import {
 import {
   entityField,
   mediaField,
+  type MediaFieldRequest,
   type MediaSource,
   type PickerOption,
 } from '@/components/forms/PickerFields';
@@ -40,6 +41,7 @@ import {
   type FieldRenderer,
 } from '@/components/forms/SchemaForm';
 import { zonedDateTimeField } from '@/components/forms/ZonedDatetimeField';
+import type { ImageRequestActions } from '@/components/media/imageRequestActions.ts';
 import { pushSuccess } from '@/components/shared/ActionFeedback.tsx';
 import { applyServerIssues } from '@/components/shared/applyServerIssues.ts';
 import { successButtonClass } from '@/components/shared/ConfirmDialog.tsx';
@@ -101,6 +103,12 @@ export type ContentEditorOptions = {
   blockTypes: readonly string[];
   /** Biblioteca do site pela grade (#182): actions ligadas ao site pela página. */
   media: MediaSource;
+  /**
+   * "Pedir outra imagem" na capa e nos blocos de imagem (platform#1204): as actions ligadas ao
+   * site e ao conteúdo. Só a edição de um conteúdo salvo a tem; sem ela, os campos não mostram
+   * a ação.
+   */
+  imageRequest?: ImageRequestActions;
   authors: readonly PickerOption[];
   taxonomies: readonly PickerOption[];
 };
@@ -308,12 +316,36 @@ export function ContentEditor({
   };
   const offered = options.blockTypes.filter(isBlockType);
 
+  // Outra imagem (#1204): o texto alternativo do campo de mídia é o vizinho dele (`coverAlt` da
+  // capa, `blocks.N.alt` do bloco). A troca entra no formulário como alteração, sem gravar; no
+  // bloco, a imagem deixa de ser decorativa, porque decorativa não tem texto alternativo.
+  const altOf = (name: string) =>
+    name === 'coverMediaId' ? 'coverAlt' : name.replace(/\.mediaId$/, '.alt');
+  const imageRequest: MediaFieldRequest | undefined = options.imageRequest && {
+    actions: options.imageRequest,
+    context: (name) => {
+      const title: unknown = form.getValues('title');
+      const alt: unknown = form.getValues(altOf(name));
+      return {
+        title: typeof title === 'string' ? title : '',
+        currentAlt: typeof alt === 'string' ? alt : '',
+      };
+    },
+    applyAlt: (name, alt) => {
+      const dirty = { shouldDirty: true };
+      form.setValue(altOf(name), alt, dirty);
+      if (name !== 'coverMediaId') {
+        form.setValue(name.replace(/\.mediaId$/, '.decorative'), false, dirty);
+      }
+    },
+  };
+
   const blockFields: Record<Block['type'], Record<string, FieldRenderer>> = {
     text: { 'blocks.*.content': richTextField('richText') },
     toc: {},
     quote: { 'blocks.*.content': richTextField('inlines') },
     image: {
-      'blocks.*.mediaId': mediaField(options.media),
+      'blocks.*.mediaId': mediaField(options.media, { request: imageRequest }),
       'blocks.*.caption': richTextField('inlines'),
     },
     faq: { 'blocks.*.items.*.answer': richTextField('inlines') },
@@ -321,7 +353,7 @@ export function ContentEditor({
   const metaFields: Record<string, FieldRenderer> = {
     authorIds: entityField(options.authors, 'Nenhum autor cadastrado neste site.'),
     taxonomyIds: entityField(options.taxonomies, 'Nenhuma taxonomia cadastrada neste site.'),
-    coverMediaId: mediaField(options.media, { optional: true }),
+    coverMediaId: mediaField(options.media, { optional: true, request: imageRequest }),
     publishedAt: zonedDateTimeField(timeZone),
     'seo.title': countedTextField,
     'seo.description': countedTextField,
