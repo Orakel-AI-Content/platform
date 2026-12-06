@@ -41,7 +41,7 @@ trap cleanup EXIT
 
 echo "deploy: baixando $image"
 docker pull --quiet "$image" >/dev/null ||
-  die "não consegui baixar $image (imagem publicada pelo images.yml? login do GHCR válido?)"
+  die "não consegui baixar $image (imagem publicada por uma entrega? login do GHCR válido?)"
 
 echo "deploy: extraindo infra/vps/ da imagem para $release"
 mkdir -p "$releases"

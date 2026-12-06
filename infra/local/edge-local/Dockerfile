@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # edge-local (ADR 0005 da unidade): substituto local do deploy na Cloudflare. Só no ambiente
-# local — o images.yml não publica esta imagem. Construa pela raiz: pnpm local:images
+# local — o deploy.yml não publica esta imagem. Construa pela raiz: pnpm local:images
 #
 #   :8080  sites (<site>.localhost, pelo Caddy)   :8081  administração (rede publish)
 #

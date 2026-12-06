@@ -61,19 +61,21 @@ Previstas (gere com `/scaffold` no caminho da unidade):
 
 ## Produção e deploy
 
-Todo merge na `main` que muda o Backoffice ou `infra/vps/**` vai sozinho para produção
+Nenhum merge vai sozinho para produção: a `main` acumula, e o dono dispara a entrega
+(`gh workflow run deploy.yml`), que roda o E2E completo, publica as imagens e implanta
 (`docs/guides/deploy.md`). O Claude Code faz o que não exige segredo, painel ou a VPS.
 
 Pode fazer sem pedir:
 
-- acompanhar runs do `Images` e do `Deploy` (`gh run list|view|watch`) e ler o log de uma falha;
+- acompanhar runs do `Deploy` (`gh run list|view|watch`) e ler o log de uma falha;
 - dizer por que uma versão foi barrada ou revertida e propor a correção;
 - criar uma variável de ambiente no código: `apps/backoffice/src/env.ts`, `infra/vps/compose.yaml`,
   `.env.example`, `infra/vps/deploy/rehearse.env` (se for `:?`) e a tabela 9.6 do `vps-setup.md`;
 - listar os nomes das variáveis do `infra/vps/production.env` e apontar as vazias, sem decifrar;
 - abrir PR, inclusive o que reverte um commit.
 
-Só quando o dono pedir, nesta conversa: `gh pr merge` na `main`, `gh run rerun` de um deploy e
+Só quando o dono pedir, nesta conversa: `gh pr merge` na `main`, `gh workflow run deploy.yml`
+(a entrega ou a reimplantação de um SHA), `gh run rerun` de um deploy e
 `gh workflow disable|enable deploy.yml`.
 
 Nunca faz, é sempre do dono:

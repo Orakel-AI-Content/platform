@@ -154,7 +154,7 @@ decisions:
     }
   ops.deploy:
     {
-      value: 'GHCR a cada merge (images.yml); playbook Ansible no primeiro deploy',
+      value: 'GHCR a cada entrega (deploy.yml, disparo manual; ADR 0039 da raiz); playbook Ansible no primeiro deploy',
       source: input,
       input_ref: 'Deploy',
     }

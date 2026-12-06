@@ -56,23 +56,33 @@ jobs:
     permissions:
       actions: read
     steps:
-      # O último run concluído na main, hoje sempre um disparo manual (`gh workflow run e2e.yml`);
-      # cancelado não conta. `push` e `schedule` são os runs de antes de o E2E deixar de rodar
-      # sozinho. Não é o run do commit do release: dispare o E2E antes de lançar.
-      - name: Último run da main
+      # O E2E completo mais recente concluído na main: um disparo manual do e2e.yml ou o job
+      # "Verificar e publicar" de uma entrega (deploy.yml), o que for mais novo. Cancelado não
+      # conta, nem a entrega que pulou esse job (reimplantação). `push` e `schedule` são os runs
+      # de antes de o E2E deixar de rodar sozinho. Não é o run do commit do release.
+      - name: Último E2E da main
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          run="$(gh run list --workflow e2e.yml --branch main --status completed --limit 50 \
-            --json conclusion,event,url \
-            --jq '[.[] | select((.event == "workflow_dispatch" or .event == "push" or .event == "schedule") and .conclusion != "cancelled")][0] // empty | "\(.conclusion) \(.url)"')"
+          e2e="$(gh run list --workflow e2e.yml --branch main --status completed --limit 50 \
+            --json conclusion,event,url,createdAt \
+            --jq '[.[] | select((.event == "workflow_dispatch" or .event == "push" or .event == "schedule") and .conclusion != "cancelled")][0] // empty | "\(.createdAt) \(.conclusion) \(.url)"')"
+          entrega=''
+          # shellcheck disable=SC2016 # $run é variável do jq, não do shell
+          for id in $(gh run list --workflow deploy.yml --branch main --status completed --limit 20 --json databaseId --jq '.[].databaseId'); do
+            entrega="$(gh run view "$id" --json createdAt,url,jobs \
+              --jq '. as $run | .jobs[] | select(.name == "Verificar e publicar" and (.conclusion == "success" or .conclusion == "failure")) | "\($run.createdAt) \(.conclusion) \($run.url)"')"
+            [ -z "$entrega" ] || break
+          done
+          # As datas são ISO 8601 em UTC: a ordem alfabética é a cronológica.
+          run="$(printf '%s\n%s\n' "$e2e" "$entrega" | sort -r | head -n 1)"
           if [ -z "$run" ]; then
-            echo "::error::Nenhum run concluído do E2E completo na main: dispare com gh workflow run e2e.yml."
+            echo "::error::Nenhum E2E completo concluído na main: dispare com gh workflow run e2e.yml."
             exit 1
           fi
-          conclusion="${run%% *}"
-          url="${run#* }"
+          conclusion="$(printf '%s' "$run" | cut -d' ' -f2)"
+          url="$(printf '%s' "$run" | cut -d' ' -f3)"
           if [ "$conclusion" != success ]; then
             echo "::error::O último E2E completo da main terminou em $conclusion: $url"
             exit 1
