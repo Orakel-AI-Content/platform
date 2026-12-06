@@ -19,6 +19,7 @@ export const SITE_TABLES = [
   'briefs',
   'content_link_results',
   'content_link_checks',
+  'correction_requests',
   'review_assessments',
   'review_opinions',
   'review_confirmations',
