@@ -1,7 +1,7 @@
-// Pipeline do artigo (workspace#171): a produção real de um artigo, etapa por etapa. Nasce com a
-// pesquisa (platform#1172), a escrita (platform#1173), o SEO (platform#1174) e o plano de imagens
-// (platform#1200); a entrega chega na Task seguinte, e só então ele vira o padrão do Backoffice (GENERATOR_ARTICLE_PIPELINE).
-// Enquanto isso, fica registrado e não é pedido por ninguém.
+// Pipeline do artigo (workspace#171): a produção real de um artigo, etapa por etapa — pesquisa
+// (platform#1172), escrita (platform#1173), SEO (platform#1174), plano de imagens (platform#1200)
+// e entrega (platform#1175). É o padrão do Backoffice (GENERATOR_ARTICLE_PIPELINE): a geração
+// diária e o disparo de uma pauta o pedem.
 //
 // `research`: a receita de pesquisa, pela leitura externa (`callRecipeWithWeb`), com a pauta no
 // bloco do pedido e os anexos no material de consulta, nunca no `system`. Grava o roteiro e as
@@ -29,12 +29,19 @@
 // tipos do site: imagem a mais é saída inválida. Posição que não é o número de um bloco escrito,
 // ou repetida, faz a etapa falhar e tentar de novo. Grava a capa e as imagens do corpo (descrição,
 // texto alternativo e posição); não gera imagem nenhuma.
+//
+// `deliver`: sem chamada paga, monta o artigo com o título, a descrição e os blocos da `write`, o
+// SEO, as categorias e as tags da `seo` e o autor do pedido, e o entrega ao Backoffice, que o cria
+// "em revisão". O slug sai do título; se o Backoffice recusar só porque o slug já está em uso no
+// site, a etapa entrega de novo com o id da produção no fim do slug. Qualquer outra recusa faz a
+// etapa falhar, com os códigos das issues no motivo. Grava o `contentId`, que vira o da produção.
 import {
   ImagePlanRecipeOutputSchema,
   ResearchRecipeOutputSchema,
   TaxonomySuggestionSchema,
 } from '@orakel/generator-contract';
 import { z } from 'zod';
+import { DeliveryRefusedError, type DeliveredContent } from '../backoffice/contents.ts';
 import {
   articleImagePlanRecipe,
   imagePlanRequest,
@@ -66,6 +73,7 @@ export const RESEARCH_STAGE_ID = 'research';
 export const WRITE_STAGE_ID = 'write';
 export const SEO_STAGE_ID = 'seo';
 export const IMAGE_PLAN_STAGE_ID = 'image-plan';
+export const DELIVER_STAGE_ID = 'deliver';
 
 /** O resultado gravado pela etapa `research`, como a `write` o lê. */
 export const ResearchResultSchema = z.object({
@@ -156,7 +164,7 @@ export const WriteResultSchema = z.object({
     .min(1),
 });
 
-/** O resultado gravado pela etapa `seo`, como a consulta das fontes e sugestões o lê. */
+/** O resultado gravado pela etapa `seo`, como a `deliver` e a consulta das fontes e sugestões o leem. */
 export const SeoResultSchema = z.object({
   seo: z.object({ title: z.string().min(1), description: z.string().min(1) }),
   categoryIds: z.array(z.number().int().positive()).min(1),
@@ -240,7 +248,80 @@ export const imagePlanStage: Stage = {
   },
 };
 
+/** Código com que o Backoffice recusa um slug já usado por outro conteúdo do site. */
+export const SLUG_IN_USE_CODE = 'content.slug_in_use';
+
+/** Tamanho máximo do slug derivado do título (o sufixo da colisão entra depois). */
+export const SLUG_MAX_LENGTH = 80;
+
+/** Slug de um título sem nenhuma letra ou número aproveitável. */
+export const FALLBACK_SLUG = 'artigo';
+
+/**
+ * Slug do artigo: o título em kebab-case, sem acentos, cortado no limite sem terminar em hífen.
+ * Sempre válido pelo `SlugSchema` do modelo de conteúdo.
+ */
+export function titleSlug(title: string): string {
+  const slug = title
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, SLUG_MAX_LENGTH)
+    .replace(/-+$/, '');
+  return slug === '' ? FALLBACK_SLUG : slug;
+}
+
+/**
+ * Artigo real, no formato do `content` da rota interna (`ContentSchema` sem o id): título,
+ * descrição e blocos da escrita, SEO da etapa `seo`, as categorias seguidas das tags, o autor do
+ * pedido (sem ele, sem autor) e o slug do título. Sem capa: imagens são da workspace#173.
+ */
+export function articleContent(
+  written: z.infer<typeof WriteResultSchema>,
+  seo: z.infer<typeof SeoResultSchema>,
+  publishedAt: Date,
+  authorId?: number,
+): DeliveredContent & { readonly slug: string } {
+  return {
+    kind: 'article',
+    slug: titleSlug(written.title),
+    title: written.title,
+    description: written.description,
+    authorIds: authorId === undefined ? [] : [authorId],
+    taxonomyIds: [...new Set([...seo.categoryIds, ...seo.tagIds])],
+    publishedAt: publishedAt.toISOString(),
+    seo: { title: seo.seo.title, description: seo.seo.description },
+    blocks: written.blocks.map((block, index) => ({ ...block, n: index + 1 })),
+  };
+}
+
+export const deliverStage: Stage = {
+  id: DELIVER_STAGE_ID,
+  run: async ({ productionId, request, previous, deliver }) => {
+    const written = WriteResultSchema.safeParse(previous[WRITE_STAGE_ID]);
+    if (!written.success) throw new StageError('Resultado da escrita ausente ou inválido');
+    const seo = SeoResultSchema.safeParse(previous[SEO_STAGE_ID]);
+    if (!seo.success) throw new StageError('Resultado do SEO ausente ou inválido');
+    const article = articleContent(written.data, seo.data, new Date(), request.authorId);
+    try {
+      const { id } = await deliver(article);
+      return { contentId: id };
+    } catch (error) {
+      // Só a colisão de slug tem saída aqui: outro conteúdo do site já usa o slug do título.
+      const slugTaken =
+        error instanceof DeliveryRefusedError &&
+        error.codes.length === 1 &&
+        error.codes[0] === SLUG_IN_USE_CODE;
+      if (!slugTaken) throw error;
+    }
+    const { id } = await deliver({ ...article, slug: `${article.slug}-${String(productionId)}` });
+    return { contentId: id };
+  },
+};
+
 export const articlePipeline: Pipeline = {
   id: ARTICLE_PIPELINE_ID,
-  stages: [researchStage, writeStage, seoStage, imagePlanStage],
+  stages: [researchStage, writeStage, seoStage, imagePlanStage, deliverStage],
 };

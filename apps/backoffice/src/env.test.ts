@@ -139,10 +139,10 @@ describe('parseEnv: geração (LLM_*)', () => {
     );
   });
 
-  it('o pipeline de artigo é example por padrão, e vazio conta como ausente', () => {
-    expect(parseEnv(valid).GENERATOR_ARTICLE_PIPELINE).toBe('example');
+  it('o pipeline de artigo é article por padrão, e vazio conta como ausente', () => {
+    expect(parseEnv(valid).GENERATOR_ARTICLE_PIPELINE).toBe('article');
     expect(parseEnv({ ...valid, GENERATOR_ARTICLE_PIPELINE: '' }).GENERATOR_ARTICLE_PIPELINE).toBe(
-      'example',
+      'article',
     );
     expect(
       parseEnv({ ...valid, GENERATOR_ARTICLE_PIPELINE: 'artigo-v1' }).GENERATOR_ARTICLE_PIPELINE,

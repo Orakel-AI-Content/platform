@@ -800,7 +800,7 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `EXPORT_PREVIEW_TOKEN`              | 9.5, `openssl rand -hex 32`  | 12 meses |
 | `GENERATOR_TOKEN`                   | 9.5, `openssl rand -hex 32`  | 12 meses |
 | `GENERATOR_SERVICE_TOKEN`           | 16.1, `openssl rand -hex 32` | 12 meses |
-| `GENERATOR_ARTICLE_PIPELINE`        | Opcional, padrão `example`   | —        |
+| `GENERATOR_ARTICLE_PIPELINE`        | Opcional, padrão `article`   | —        |
 | `GENERATION_ROUND_CRON`             | Opcional, padrão `0 9 * * *` | —        |
 | `S3_ENDPOINT`                       | Seção 6                      | —        |
 | `S3_ACCESS_KEY_ID`                  | Seção 6                      | 90 dias  |
