@@ -510,6 +510,18 @@ saída inválida, e a etapa não conclui e tenta de novo. Posição (`afterBlock
 de um bloco escrito, ou repetida, também faz a etapa falhar e tentar de novo. Grava
 `{ cover, bodyImages }`, que a geração das imagens (platform#1201) lê.
 
+A etapa `images` (platform#1201) gera e guarda as imagens do plano, sem receita: lê o resultado
+da `image-plan` (ausente ou inválido, `StageError`, antes de qualquer chamada) e, uma de cada vez,
+gera a capa (em `16:9`) e cada imagem do corpo (em `4:3`) pelo `generateImage` do contexto, com a
+descrição do plano seguida do estilo visual do perfil (`Estilo visual: …`), e a guarda como mídia
+do site pelo `storeImage`. Cada imagem é uma execução ligada à etapa, com o custo por imagem, e
+entra no custo por etapa do artigo. Imagem nunca para a produção: o `StageError` da geração ou da
+guarda de uma imagem fica anotado em `failures` (`cover` ou a posição, e a mensagem), e a etapa
+segue para a próxima e conclui mesmo sem nenhuma imagem; erro de outro tipo faz a etapa falhar e
+tentar de novo, gerando tudo outra vez. Grava `{ cover, bodyImages, failures }` (`ImagesResultSchema`):
+a capa com `mediaId` e `alt`, ou nula, e as imagens do corpo guardadas com `mediaId`, `alt` e
+`afterBlock`, nunca mais que as do plano.
+
 A etapa `assess` (workspace#172, platform#1182) avalia o artigo: com as seções exigidas (sem
 elas, `StageError` com o motivo, antes da leitura do publicado e da chamada paga), lê o resultado
 da `research` e o da `write` (ausente ou inválido, `StageError`) e o snapshot pelo

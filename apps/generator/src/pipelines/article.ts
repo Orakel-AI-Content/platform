@@ -1,7 +1,7 @@
 // Pipeline do artigo (workspace#171): a produção real de um artigo, etapa por etapa — pesquisa
 // (platform#1172), escrita (platform#1173), SEO (platform#1174), plano de imagens (platform#1200),
-// avaliação (platform#1182) e entrega (platform#1175). É o padrão do Backoffice
-// (GENERATOR_ARTICLE_PIPELINE): a geração diária e o disparo de uma pauta o pedem.
+// imagens (platform#1201), avaliação (platform#1182) e entrega (platform#1175). É o padrão do
+// Backoffice (GENERATOR_ARTICLE_PIPELINE): a geração diária e o disparo de uma pauta o pedem.
 //
 // `research`: a receita de pesquisa, pela leitura externa (`callRecipeWithWeb`), com a pauta no
 // bloco do pedido e os anexos no material de consulta, nunca no `system`. Grava o roteiro e as
@@ -30,6 +30,14 @@
 // ou repetida, faz a etapa falhar e tentar de novo. Grava a capa e as imagens do corpo (descrição,
 // texto alternativo e posição); não gera imagem nenhuma.
 //
+// `images` (platform#1201): sem receita, gera e guarda, uma de cada vez, a capa e cada imagem do
+// corpo do plano: o pedido é a descrição do plano seguida do estilo visual do perfil, a capa em
+// 16:9 e o corpo em 4:3, pelo `generateImage` do contexto (execução ligada à etapa, com o custo
+// por imagem), e a imagem vira mídia do site pelo `storeImage`. Imagem nunca para a produção: o
+// StageError de uma delas (geração ou guarda) fica anotado em `failures`, e a etapa segue para a
+// próxima e conclui mesmo sem nenhuma. Erro de outro tipo é bug e faz a etapa falhar. Grava a capa
+// (ou nulo) e as imagens do corpo com o id da mídia, o texto alternativo e a posição.
+//
 // `assess`: a receita de avaliação (workspace#172, platform#1182), pela chamada sem web, numa
 // chamada só. O código calcula os fatos exatos do artigo escrito (tamanho, blocos, links internos
 // e trechos repetidos contra o snapshot do `readPublished`) e os leva no bloco do pedido, com o
@@ -52,6 +60,7 @@ import {
 } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { DeliveryRefusedError, type DeliveredContent } from '../backoffice/contents.ts';
+import type { ImageAspectRatio } from '../llm/image.ts';
 import {
   articleAssessRecipe,
   articleFacts,
@@ -82,7 +91,7 @@ import {
   writtenBlockTypes,
 } from '../recipes/article-write.ts';
 import { buildRecipePrompt } from '../recipes/prompt.ts';
-import { missingSections } from '../recipes/recipe.ts';
+import { missingSections, sectionText } from '../recipes/recipe.ts';
 import { StageError, type Pipeline, type Stage, type StageContext } from './pipeline.ts';
 
 export const ARTICLE_PIPELINE_ID = 'article';
@@ -90,6 +99,7 @@ export const RESEARCH_STAGE_ID = 'research';
 export const WRITE_STAGE_ID = 'write';
 export const SEO_STAGE_ID = 'seo';
 export const IMAGE_PLAN_STAGE_ID = 'image-plan';
+export const IMAGES_STAGE_ID = 'images';
 export const ASSESS_STAGE_ID = 'assess';
 export const DELIVER_STAGE_ID = 'deliver';
 
@@ -266,6 +276,73 @@ export const imagePlanStage: Stage = {
   },
 };
 
+/** Proporção da capa: ocupa a largura do artigo e o cartão das listagens. */
+export const COVER_ASPECT_RATIO: ImageAspectRatio = '16:9';
+
+/** Proporção das imagens do corpo: mostra um passo ou um objeto na coluna do texto. */
+export const BODY_IMAGE_ASPECT_RATIO: ImageAspectRatio = '4:3';
+
+const storedImage = { mediaId: z.number().int().positive(), alt: z.string().min(1) };
+
+/** O resultado gravado pela etapa `images`, como a entrega (platform#1202) o lê. */
+export const ImagesResultSchema = z.object({
+  /** A capa guardada; nula quando a geração ou a guarda dela falhou. */
+  cover: z.object(storedImage).nullable(),
+  /** As imagens do corpo guardadas, na ordem do plano; as que falharam ficam de fora. */
+  bodyImages: z.array(z.object({ ...storedImage, afterBlock: z.number().int().positive() })),
+  /** As que falharam: `cover` ou a posição da imagem do corpo, e o motivo. */
+  failures: z.array(
+    z.object({
+      image: z.union([z.literal('cover'), z.number().int().positive()]),
+      message: z.string(),
+    }),
+  ),
+});
+
+/** O pedido ao modelo de imagem: a descrição do plano e, se o perfil o tem, o estilo visual. */
+export function imagePrompt(prompt: string, visualStyle: string): string {
+  return visualStyle === '' ? prompt : `${prompt}\n\nEstilo visual: ${visualStyle}`;
+}
+
+export const imagesStage: Stage = {
+  id: IMAGES_STAGE_ID,
+  run: async ({ request, previous, generateImage, storeImage }) => {
+    const plan = ImagePlanResultSchema.safeParse(previous[IMAGE_PLAN_STAGE_ID]);
+    if (!plan.success) throw new StageError('Resultado do plano de imagens ausente ou inválido');
+    const visualStyle = sectionText(request.profile, 'visual_style');
+    const failures: z.infer<typeof ImagesResultSchema>['failures'] = [];
+
+    // Gera e guarda uma imagem; o StageError vira falha anotada, e a etapa segue sem ela.
+    const produce = async (
+      image: 'cover' | number,
+      prompt: string,
+      aspectRatio: ImageAspectRatio,
+    ): Promise<number | undefined> => {
+      try {
+        const generated = await generateImage(imagePrompt(prompt, visualStyle), { aspectRatio });
+        return (await storeImage(generated)).mediaId;
+      } catch (error) {
+        if (!(error instanceof StageError)) throw error;
+        failures.push({ image, message: error.message });
+        return undefined;
+      }
+    };
+
+    const { cover, bodyImages } = plan.data;
+    const coverId = await produce('cover', cover.prompt, COVER_ASPECT_RATIO);
+    const stored: z.infer<typeof ImagesResultSchema>['bodyImages'] = [];
+    for (const { prompt, alt, afterBlock } of bodyImages) {
+      const mediaId = await produce(afterBlock, prompt, BODY_IMAGE_ASPECT_RATIO);
+      if (mediaId !== undefined) stored.push({ mediaId, alt, afterBlock });
+    }
+    return {
+      cover: coverId === undefined ? null : { mediaId: coverId, alt: cover.alt },
+      bodyImages: stored,
+      failures,
+    };
+  },
+};
+
 /**
  * A avaliação de um artigo, a mesma nos pipelines `article` e `correction` (platform#1189): confere
  * as seções do perfil, calcula os fatos contra o publicado e chama a receita de avaliação, uma vez.
@@ -389,5 +466,13 @@ export const deliverStage: Stage = {
 
 export const articlePipeline: Pipeline = {
   id: ARTICLE_PIPELINE_ID,
-  stages: [researchStage, writeStage, seoStage, imagePlanStage, assessStage, deliverStage],
+  stages: [
+    researchStage,
+    writeStage,
+    seoStage,
+    imagePlanStage,
+    imagesStage,
+    assessStage,
+    deliverStage,
+  ],
 };

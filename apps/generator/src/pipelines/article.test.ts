@@ -33,6 +33,8 @@ import {
   articlePipeline,
   assessStage,
   imagePlanStage,
+  imagesStage,
+  ImagesResultSchema,
   deliverStage,
   researchStage,
   seoStage,
@@ -92,12 +94,13 @@ function webRead(read: WebRead<ResearchRecipeOutput>) {
 }
 
 describe('pipeline do artigo', () => {
-  it('tem as etapas research, write, seo, image-plan, assess e deliver e está no registro', () => {
+  it('tem as etapas research, write, seo, image-plan, images, assess e deliver e está no registro', () => {
     expect(articlePipeline.stages.map((stage) => stage.id)).toEqual([
       'research',
       'write',
       'seo',
       'image-plan',
+      'images',
       'assess',
       'deliver',
     ]);
@@ -555,6 +558,131 @@ describe('etapa image-plan', () => {
     const run = imagePlanStage.run(planContext(callRecipe, { previous: {} }));
     await expect(run).rejects.toThrow(new StageError('Resultado da escrita ausente ou inválido'));
     expect(callRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe('etapa images', () => {
+  const profile = { ...request.profile, visual_style: 'ESTILO-VISUAL: fotos claras.' };
+  const cover = { prompt: 'CAPA: roseira podada.', alt: 'Roseira recém-podada' };
+  const first = { prompt: 'CORPO-1: tesoura.', alt: 'Corte em bisel', afterBlock: 1 };
+  const second = { prompt: 'CORPO-2: galhos.', alt: 'Galhos cortados', afterBlock: 3 };
+  const plan: ImagePlanRecipeOutput = { cover, bodyImages: [first, second] };
+  const png = { bytes: new Uint8Array([1, 2, 3]), mediaType: 'image/png' };
+
+  /**
+   * Geração e guarda simuladas: a imagem cujo pedido contém um texto de `failing` falha com o erro
+   * dado (na geração, ou na guarda com `onStore`); as demais viram mídias 101, 102... na ordem.
+   */
+  function imagesContext(
+    failing: Record<string, Error> = {},
+    {
+      onStore = false,
+      previous = { 'image-plan': plan },
+    }: { onStore?: boolean; previous?: StageContext['previous'] } = {},
+  ) {
+    let nextId = 100;
+    let current = '';
+    const fail = () => Object.entries(failing).find(([marker]) => current.includes(marker))?.[1];
+    const generateImage = vi.fn((prompt: string) => {
+      current = prompt;
+      const error = onStore ? undefined : fail();
+      return error === undefined ? Promise.resolve(png) : Promise.reject(error);
+    });
+    const storeImage = vi.fn(() => {
+      const error = onStore ? fail() : undefined;
+      nextId += 1;
+      return error === undefined ? Promise.resolve({ mediaId: nextId }) : Promise.reject(error);
+    });
+    const unexpected = vi.fn(() => Promise.reject(new Error('leitura externa inesperada')));
+    const ctx = context(unexpected, {
+      request: { ...request, profile },
+      previous,
+      generateImage,
+      storeImage,
+    });
+    return { ctx, generateImage, storeImage };
+  }
+
+  it('grava a capa e cada imagem do corpo do plano com o id da mídia e o texto alternativo', async () => {
+    const { ctx, storeImage } = imagesContext();
+    const result = await imagesStage.run(ctx);
+    expect(result).toEqual({
+      cover: { mediaId: 101, alt: cover.alt },
+      bodyImages: [
+        { mediaId: 102, alt: first.alt, afterBlock: 1 },
+        { mediaId: 103, alt: second.alt, afterBlock: 3 },
+      ],
+      failures: [],
+    });
+    expect(ImagesResultSchema.parse(result)).toEqual(result);
+    expect(storeImage).toHaveBeenCalledWith(png);
+    expect(ctx.callRecipe).not.toHaveBeenCalled();
+  });
+
+  it('pede a capa em 16:9 e o corpo em 4:3, com o estilo visual do perfil no pedido', async () => {
+    const { ctx, generateImage } = imagesContext();
+    await imagesStage.run(ctx);
+    expect(generateImage.mock.calls).toEqual([
+      [`${cover.prompt}\n\nEstilo visual: ${profile.visual_style}`, { aspectRatio: '16:9' }],
+      [`${first.prompt}\n\nEstilo visual: ${profile.visual_style}`, { aspectRatio: '4:3' }],
+      [`${second.prompt}\n\nEstilo visual: ${profile.visual_style}`, { aspectRatio: '4:3' }],
+    ]);
+  });
+
+  it('sem estilo visual no perfil, o pedido é só a descrição do plano', async () => {
+    const { ctx, generateImage } = imagesContext();
+    await imagesStage.run({ ...ctx, request });
+    expect(generateImage.mock.calls[0]?.[0]).toBe(cover.prompt);
+  });
+
+  it('com a geração da capa falhando, conclui sem capa e anota a falha', async () => {
+    const { ctx, storeImage } = imagesContext({ CAPA: new StageError('Imagem: prazo estourado') });
+    expect(await imagesStage.run(ctx)).toEqual({
+      cover: null,
+      bodyImages: [
+        { mediaId: 101, alt: first.alt, afterBlock: 1 },
+        { mediaId: 102, alt: second.alt, afterBlock: 3 },
+      ],
+      failures: [{ image: 'cover', message: 'Imagem: prazo estourado' }],
+    });
+    expect(storeImage).toHaveBeenCalledTimes(2);
+  });
+
+  it('com a guarda de uma imagem do corpo falhando, conclui com as demais', async () => {
+    const { ctx } = imagesContext(
+      { 'CORPO-1': new StageError('Envio recusado') },
+      { onStore: true },
+    );
+    expect(await imagesStage.run(ctx)).toEqual({
+      cover: { mediaId: 101, alt: cover.alt },
+      bodyImages: [{ mediaId: 103, alt: second.alt, afterBlock: 3 }],
+      failures: [{ image: 1, message: 'Envio recusado' }],
+    });
+  });
+
+  it('conclui sem nenhuma imagem quando todas falham, nunca com mais imagens que o plano', async () => {
+    const error = new StageError('Imagem: provedor recusou');
+    const { ctx } = imagesContext({ CAPA: error, CORPO: error });
+    const result = ImagesResultSchema.parse(await imagesStage.run(ctx));
+    expect(result.cover).toBeNull();
+    expect(result.bodyImages).toEqual([]);
+    expect(result.failures.map(({ image }) => image)).toEqual(['cover', 1, 3]);
+
+    const ok = ImagesResultSchema.parse(await imagesStage.run(imagesContext().ctx));
+    expect(ok.bodyImages.length).toBeLessThanOrEqual(plan.bodyImages.length);
+  });
+
+  it('erro que não é StageError faz a etapa falhar, sem anotar', async () => {
+    const { ctx } = imagesContext({ 'CORPO-2': new TypeError('bug') });
+    await expect(imagesStage.run(ctx)).rejects.toThrow(new TypeError('bug'));
+  });
+
+  it('sem o plano de imagens, falha antes de gerar', async () => {
+    const { ctx, generateImage } = imagesContext({}, { previous: {} });
+    await expect(imagesStage.run(ctx)).rejects.toThrow(
+      new StageError('Resultado do plano de imagens ausente ou inválido'),
+    );
+    expect(generateImage).not.toHaveBeenCalled();
   });
 });
 

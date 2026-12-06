@@ -23,8 +23,8 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 // Guarda da imagem gerada (platform#1199) no Postgres de verdade: a etapa que chama o
 // `storeImage` do contexto grava o arquivo no armazenamento (em memória), registra o envio nas
 // rotas internas do Backoffice (simuladas) com a mesma chave e espera a mídia ficar pronta, presa
-// ao site do pedido. Pipeline de teste no lugar do registro (nenhum pipeline real guarda imagem
-// ainda: platform#1201).
+// ao site do pedido. Pipeline de teste no lugar do registro (a etapa real é a `images` do pipeline
+// `article`, platform#1201, coberta em article-pipeline.contract.test.ts).
 
 const BACKOFFICE_URL = 'http://backoffice-web:3000';
 const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
