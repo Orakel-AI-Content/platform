@@ -56,8 +56,9 @@ jobs:
     permissions:
       actions: read
     steps:
-      # O último run concluído de push ou noturno; cancelado não conta. Não é o run do commit do
-      # release: um push que não toca os caminhos do e2e.yml não gera run.
+      # O último run concluído na main, hoje sempre um disparo manual (`gh workflow run e2e.yml`);
+      # cancelado não conta. `push` e `schedule` são os runs de antes de o E2E deixar de rodar
+      # sozinho. Não é o run do commit do release: dispare o E2E antes de lançar.
       - name: Último run da main
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,9 +66,9 @@ jobs:
         run: |
           run="$(gh run list --workflow e2e.yml --branch main --status completed --limit 50 \
             --json conclusion,event,url \
-            --jq '[.[] | select((.event == "push" or .event == "schedule") and .conclusion != "cancelled")][0] // empty | "\(.conclusion) \(.url)"')"
+            --jq '[.[] | select((.event == "workflow_dispatch" or .event == "push" or .event == "schedule") and .conclusion != "cancelled")][0] // empty | "\(.conclusion) \(.url)"')"
           if [ -z "$run" ]; then
-            echo "::error::Nenhum run concluído do E2E completo na main."
+            echo "::error::Nenhum run concluído do E2E completo na main: dispare com gh workflow run e2e.yml."
             exit 1
           fi
           conclusion="${run%% *}"

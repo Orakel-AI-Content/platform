@@ -1312,15 +1312,16 @@ porque o botão do Backoffice ainda não funciona em produção (14.5).
 
 ### 14.1 E2E completo verde na `main`
 
-O `release.yml` só sai se o último E2E completo da `main` estiver verde (job `e2e-main`). Na sua
-máquina, confira antes de disparar:
+O `release.yml` só sai se o último E2E completo da `main` estiver verde (job `e2e-main`). O E2E
+completo não roda sozinho: na sua máquina, dispare, espere terminar e confira antes de lançar:
 
 ```bash
+gh workflow run e2e.yml --repo Orakel-AI-Content/platform --ref main
 gh run list --repo Orakel-AI-Content/platform --workflow e2e.yml --branch main \
   --status completed --limit 5
 ```
 
-A primeira linha de `push` ou `schedule` tem de estar com `success`. Se estiver com `failure`,
+A primeira linha de `workflow_dispatch` tem de estar com `success`. Se estiver com `failure`,
 não dispare: o release vai falhar no job `e2e-main` sem gastar o número.
 
 ### 14.2 Disparo

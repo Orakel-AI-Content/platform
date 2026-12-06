@@ -27,9 +27,11 @@ GHCR e não aparece no Backoffice.
 **Antes de começar**
 
 1. O `build-runner` roda em produção ([`vps-setup.md`, 15.9](vps-setup.md#159-primeira-subida)).
-2. O último E2E completo da `main` está verde. Na sua máquina:
+2. O último E2E completo da `main` está verde. Ele não roda sozinho: dispare, espere terminar
+   e confira. Na sua máquina:
 
    ```sh
+   gh workflow run e2e.yml --repo Orakel-AI-Content/platform --ref main
    gh run list --repo Orakel-AI-Content/platform --workflow e2e.yml --branch main --status completed --limit 5
    ```
 
