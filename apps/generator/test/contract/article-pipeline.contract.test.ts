@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { BlockSchema } from '@orakel/content-model/v1';
+import { BlockSchema, ContentSchema } from '@orakel/content-model/v1';
 import {
   ASSESS_RECIPE_ID,
   ProduceArticleRequestSchema,
@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPublishedReader } from '../../src/backoffice/published.ts';
 import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
-import { executions, productionSteps } from '../../src/db/schema.ts';
+import { executions, productions, productionSteps } from '../../src/db/schema.ts';
 import { DEFAULT_PRODUCTION_COST_CEILING_USD } from '../../src/env.ts';
 import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue } from '../../src/jobs/runner.ts';
@@ -25,20 +25,23 @@ import { FIXTURE_PAGE } from '../../src/llm/search.ts';
 import {
   ARTICLE_PIPELINE_ID,
   ASSESS_STAGE_ID,
+  DELIVER_STAGE_ID,
   RESEARCH_STAGE_ID,
   SEO_STAGE_ID,
   WRITE_STAGE_ID,
 } from '../../src/pipelines/article.ts';
 import { noStopNotice } from '../../src/productions/notify-stop.ts';
-import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
+import { deliveryKeyOf, runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
+import { fakeContents, type ContentsCall } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 // Pipeline do artigo (platform#1172, platform#1173, platform#1174) no Postgres de verdade, pelo
 // registro real: em modo `fixture`, a etapa `research` conclui sem rede com o roteiro e as fontes
 // no resultado gravado, a `write`, com o corpo em blocos válidos pelo modelo de conteúdo, e a
 // `seo`, com título e descrição nos limites e ids de taxonomias do site lido; a execução de cada
-// receita fica ligada à sua etapa.
+// receita fica ligada à sua etapa. A `deliver` (platform#1175) fecha a produção com o artigo
+// entregue à rota interna do Backoffice (simulada), "em revisão", e o `contentId` na produção.
 
 const logger = pino({ level: 'silent' });
 
@@ -206,7 +209,7 @@ describe('pipeline do artigo em modo fixture', () => {
     fetch.mockRestore();
   });
 
-  it('a etapa assess, depois da seo, grava a avaliação e conclui a produção, sem rede', async () => {
+  it('a etapa assess, depois da seo, grava a avaliação e segue para a entrega, sem rede', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
     const readPublished = await exampleSnapshot();
     const request = ProduceArticleRequestSchema.parse({
@@ -234,7 +237,7 @@ describe('pipeline do artigo em modo fixture', () => {
       .where(eq(productionSteps.productionId, productionId));
     const assess = steps.find((row) => row.step === ASSESS_STAGE_ID);
     const rows = await db.select().from(executions);
-    expect(outcome).toBe('completed_production');
+    expect(outcome).toBe('completed_stage');
     expect(assess?.result).toEqual({ assessment: FIXTURE_RECIPE_OUTPUTS[ASSESS_RECIPE_ID] });
     expect(rows.find((row) => row.recipeId === ASSESS_RECIPE_ID)).toMatchObject({
       stepId: assess?.id,
@@ -242,5 +245,164 @@ describe('pipeline do artigo em modo fixture', () => {
     });
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
+  });
+});
+
+describe('entrega do artigo do pipeline article', () => {
+  const BACKOFFICE_URL = 'http://backoffice-web:3000';
+  const GENERATOR_TOKEN = 'token-do-motor-para-o-backoffice-0001';
+  const writtenTitle = (FIXTURE_RECIPE_OUTPUTS[WRITE_RECIPE_ID] as { title: string }).title;
+
+  /** Produção `article` no site de exemplo, rodada até a etapa `assess`, pronta para a entrega. */
+  async function untilDeliver(readPublished: RunStageDeps['readPublished']): Promise<number> {
+    const request = ProduceArticleRequestSchema.parse({
+      siteId: 'exemplo-a',
+      pipelineId: ARTICLE_PIPELINE_ID,
+      brief: 'Como podar roseiras no inverno.',
+      blockTypes: ['text', 'faq'],
+      authorId: 12,
+      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+    });
+    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const productionId = Number(started.productionId);
+    for (const stage of [RESEARCH_STAGE_ID, WRITE_STAGE_ID, SEO_STAGE_ID, ASSESS_STAGE_ID]) {
+      await runStage(deps({ readPublished }), { productionId, stage });
+    }
+    return productionId;
+  }
+
+  async function production(id: number) {
+    const [row] = await db.select().from(productions).where(eq(productions.id, id));
+    if (row === undefined) throw new Error(`produção ${String(id)} ausente`);
+    return row;
+  }
+
+  /** Recusa, como o Backoffice, o slug que outra entrega do site já usa. */
+  function uniqueSlugs() {
+    const taken = new Map<string, string>();
+    return (call: ContentsCall): Response | undefined => {
+      const slug = String(call.body.content.slug);
+      const owner = taken.get(slug);
+      if (owner !== undefined && owner !== call.body.deliveryKey) {
+        return Response.json(
+          {
+            title: 'Conteúdo inválido',
+            issues: [{ code: 'content.slug_in_use', message: 'Slug em uso', path: ['slug'] }],
+          },
+          { status: 422 },
+        );
+      }
+      taken.set(slug, call.body.deliveryKey);
+      return undefined;
+    };
+  }
+
+  it('a produção conclui com o artigo entregue e o contentId, sem chamada paga na entrega', async () => {
+    const contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
+    const id = await untilDeliver(await exampleSnapshot());
+    const paid = (await db.select().from(executions)).length;
+
+    const outcome = await runStage(deps({ deliverContent: contents.deliverContent }), {
+      productionId: id,
+      stage: DELIVER_STAGE_ID,
+    });
+
+    expect(outcome).toBe('completed_production');
+    expect(await production(id)).toMatchObject({ state: 'completed', contentId: 101 });
+    expect(await db.select().from(executions)).toHaveLength(paid);
+    expect(contents.calls).toHaveLength(1);
+    const { body } = contents.calls[0] as ContentsCall;
+    expect(body.siteId).toBe('exemplo-a');
+    expect(body.deliveryKey).toBe(deliveryKeyOf(id));
+    const content = ContentSchema.parse({ id: 101, ...body.content });
+    expect(content.kind).toBe('article');
+    expect(content.title).toBe(writtenTitle);
+    expect(content.authorIds).toEqual([12]);
+    // exemplo-a: categoria 1 (Guias) e tag 2 (Iniciantes), escolhidas pela etapa `seo`.
+    expect(content.taxonomyIds).toEqual([1, 2]);
+    expect(content.seo?.title).toBeTruthy();
+    expect(content.seo?.description).toBeTruthy();
+    expect(content.blocks.map((block) => block.n)).toEqual(content.blocks.map((_, i) => i + 1));
+    expect(content.coverMediaId).toBeUndefined();
+  });
+
+  it('repetir a entrega da mesma produção manda a mesma chave e não cria outro conteúdo', async () => {
+    const contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
+    const id = await untilDeliver(await exampleSnapshot());
+    // O Backoffice cria o conteúdo (201) e o motor cai antes de gravar a etapa.
+    const crashing: RunStageDeps['deliverContent'] = async (delivery) => {
+      await contents.deliverContent(delivery);
+      throw new Error('motor caiu depois do 201');
+    };
+
+    await expect(
+      runStage(deps({ deliverContent: crashing }), { productionId: id, stage: DELIVER_STAGE_ID }),
+    ).rejects.toThrow('motor caiu');
+    expect(await production(id)).toMatchObject({ state: 'running', contentId: null });
+
+    expect(
+      await runStage(deps({ deliverContent: contents.deliverContent }), {
+        productionId: id,
+        stage: DELIVER_STAGE_ID,
+      }),
+    ).toBe('completed_production');
+    expect(contents.calls.map((call) => call.body.deliveryKey)).toEqual([
+      deliveryKeyOf(id),
+      deliveryKeyOf(id),
+    ]);
+    expect(contents.created.size).toBe(1);
+    expect(await production(id)).toMatchObject({ state: 'completed', contentId: 101 });
+  });
+
+  it('dois artigos com o mesmo título no mesmo site saem com slugs diferentes', async () => {
+    const contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN, uniqueSlugs());
+    const readPublished = await exampleSnapshot();
+    const first = await untilDeliver(readPublished);
+    const second = await untilDeliver(readPublished);
+
+    for (const id of [first, second]) {
+      await runStage(deps({ deliverContent: contents.deliverContent }), {
+        productionId: id,
+        stage: DELIVER_STAGE_ID,
+      });
+    }
+
+    expect((await production(first)).contentId).toBe(101);
+    expect((await production(second)).contentId).toBe(102);
+    const [slug, refused, suffixed] = contents.calls.map((call) => String(call.body.content.slug));
+    expect(contents.calls).toHaveLength(3);
+    expect(refused).toBe(slug);
+    expect(suffixed).toBe(`${String(slug)}-${String(second)}`);
+    expect(contents.calls[2]?.body.deliveryKey).toBe(deliveryKeyOf(second));
+  });
+
+  it('conteúdo recusado pelo Backoffice falha a etapa, com os códigos das issues no motivo', async () => {
+    const refusing = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN, () =>
+      Response.json(
+        {
+          title: 'Conteúdo inválido',
+          issues: [
+            { code: 'reference.author_missing', message: writtenTitle, path: ['authorIds', 0] },
+            { code: 'content.slug_in_use', message: 'Slug em uso', path: ['slug'] },
+          ],
+        },
+        { status: 422 },
+      ),
+    );
+    const id = await untilDeliver(await exampleSnapshot());
+
+    const failed = runStage(deps({ deliverContent: refusing.deliverContent }), {
+      productionId: id,
+      stage: DELIVER_STAGE_ID,
+    });
+
+    await expect(failed).rejects.toThrow(
+      /\(422\): Conteúdo inválido \[reference\.author_missing, content\.slug_in_use\]/,
+    );
+    const message = await failed.catch((error: unknown) => (error as Error).message);
+    expect(message).not.toContain(GENERATOR_TOKEN);
+    expect(refusing.calls).toHaveLength(1);
+    expect(await production(id)).toMatchObject({ state: 'running', contentId: null });
   });
 });

@@ -85,10 +85,10 @@ const EnvObjectSchema = z.object({
   GENERATOR_SERVICE_URL: optional(z.url()),
   GENERATOR_SERVICE_TOKEN: optional(token),
   /**
-   * Pipeline de artigo do motor, pedido no disparo de uma pauta (workspace#170). `example` até
-   * o pipeline real (workspace#171); mudar de pipeline é trocar o valor.
+   * Pipeline de artigo do motor, pedido no disparo de uma pauta (workspace#170). O padrão é
+   * o pipeline real, `article` (workspace#171); mudar de pipeline é trocar o valor.
    */
-  GENERATOR_ARTICLE_PIPELINE: blankAsUndefined(PipelineIdSchema.default('example')),
+  GENERATOR_ARTICLE_PIPELINE: blankAsUndefined(PipelineIdSchema.default('article')),
   /**
    * Horário da rodada diária da geração (workspace#170, R2): expressão cron de 5 campos, em UTC
    * como todo o cron do Graphile Worker. O padrão é 6h de São Paulo (sem horário de verão).

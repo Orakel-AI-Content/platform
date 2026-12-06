@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { StageError } from '../pipelines/pipeline.ts';
-import { CONTENTS_PATH, createContentDeliverer, type Delivery } from './contents.ts';
+import {
+  CONTENTS_PATH,
+  createContentDeliverer,
+  DeliveryRefusedError,
+  type Delivery,
+} from './contents.ts';
 
 const BASE_URL = 'http://backoffice-web:3000';
 const TOKEN = 'token-do-motor-para-o-backoffice-0001';
@@ -98,6 +103,26 @@ describe('createContentDeliverer', () => {
       expect(message).not.toContain(ARTICLE_TEXT);
     },
   );
+
+  it('a recusa carrega o status e os códigos das issues, sem repetição', async () => {
+    const deliver = createContentDeliverer({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      fetch: fakeFetch(() =>
+        json(422, {
+          title: 'Conteúdo inválido',
+          issues: [
+            { code: 'content.slug_in_use', message: 'x', path: ['slug'] },
+            { code: 'content.slug_in_use', message: 'y', path: ['slug'] },
+          ],
+        }),
+      ),
+    });
+    const error = await deliver(delivery).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(DeliveryRefusedError);
+    expect(error).toBeInstanceOf(StageError);
+    expect(error).toMatchObject({ status: 422, codes: ['content.slug_in_use'] });
+  });
 
   it('resposta de sucesso sem o id vira StageError', async () => {
     const deliver = createContentDeliverer({
