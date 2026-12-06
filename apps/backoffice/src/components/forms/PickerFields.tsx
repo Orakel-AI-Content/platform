@@ -3,6 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SelectInstance } from 'react-select';
 
+import { ImageRequest } from '@/components/media/ImageRequest';
+import type {
+  ImageRequestActions,
+  ImageRequestInput,
+} from '@/components/media/imageRequestActions.ts';
 import { MediaThumbnail, type MediaItem } from '@/components/media/MediaLibrary';
 import { MediaPicker, type MediaPickerPage } from '@/components/media/MediaPicker';
 import ConfirmDialog, {
@@ -30,16 +35,29 @@ export type MediaSource = {
 };
 
 /**
+ * "Pedir outra imagem" no campo (platform#1204): as actions ligadas ao site e ao conteúdo e o
+ * que o campo `name` precisa do formulário em volta. Só o editor de conteúdo passa; sem ela (o
+ * avatar do autor, a criação do conteúdo), o campo não tem a ação.
+ */
+export type MediaFieldRequest = {
+  actions: ImageRequestActions;
+  /** Título e texto alternativo atuais do campo `name`, lidos do formulário no envio. */
+  context: (name: string) => Omit<ImageRequestInput, 'comment'>;
+  /** A imagem nova do campo `name` ficou pronta: o texto alternativo dele passa a ser `alt`. */
+  applyAlt: (name: string, alt: string) => void;
+};
+
+/**
  * Uma mídia do site (`mediaId`, `coverMediaId`, `avatarMediaId`): a miniatura do valor atual
  * (lida por ID ao abrir), "Escolher imagem"/"Trocar" pela grade e, quando opcional,
  * "Remover". Obrigatória e vazia, o schema recusa e o erro aparece no campo e no resumo.
  */
 export function mediaField(
   source: MediaSource,
-  { optional = false }: { optional?: boolean } = {},
+  { optional = false, request }: { optional?: boolean; request?: MediaFieldRequest } = {},
 ): FieldRenderer {
   function MediaFieldRenderer(props: FieldProps) {
-    return <MediaField {...props} source={source} optional={optional} />;
+    return <MediaField {...props} source={source} optional={optional} request={request} />;
   }
   return MediaFieldRenderer;
 }
@@ -47,6 +65,7 @@ export function mediaField(
 // O renderizador é chamado como função; o estado (miniaturas conhecidas) fica num componente.
 function MediaField({
   id,
+  name,
   label,
   value,
   onChange,
@@ -55,7 +74,8 @@ function MediaField({
   ref,
   source,
   optional,
-}: FieldProps & { source: MediaSource; optional: boolean }) {
+  request,
+}: FieldProps & { source: MediaSource; optional: boolean; request?: MediaFieldRequest }) {
   // `NaN` é o vazio de "Remover": o react-hook-form volta ao valor inicial com `undefined`, e o
   // `clean` do gerador envia `NaN` como ausente.
   const current = typeof value === 'number' && Number.isFinite(value) ? value : undefined;
@@ -115,6 +135,17 @@ function MediaField({
           ref(element);
         }}
       />
+      {request && current !== undefined && (
+        <ImageRequest
+          label={label}
+          actions={request.actions}
+          context={() => request.context(name)}
+          onReady={(mediaId, alt) => {
+            onChange(mediaId);
+            request.applyAlt(name, alt);
+          }}
+        />
+      )}
       {optional && current !== undefined && (
         <Button
           type="button"

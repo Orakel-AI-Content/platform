@@ -8,7 +8,7 @@ import Button from '@/components/ui/Button';
 import { FormContainer, FormItem } from '@/components/ui/Form';
 import Input from '@/components/ui/Input';
 
-import type { ImageRequestActions, ImageRequestInput } from './imageRequest.ts';
+import type { ImageRequestActions, ImageRequestInput } from './imageRequestActions.ts';
 
 // "Pedir outra imagem" de um campo de mídia do editor de conteúdo (platform#1204, workspace#173
 // R5). O botão abre o ConfirmDialog do Ecme com o comentário obrigatório, no molde do
@@ -161,7 +161,11 @@ export function ImageRequest({
       >
         {busy ? 'Pedindo imagem…' : 'Pedir outra imagem'}
       </Button>
-      <p role="status" className={state.kind === 'failed' ? 'text-error text-sm' : 'text-sm'}>
+      {/* `order-last`: no grupo do campo (flex), o aviso fica depois de todos os botões. */}
+      <p
+        role="status"
+        className={state.kind === 'failed' ? 'text-error order-last text-sm' : 'order-last text-sm'}
+      >
         {statusText(state)}
       </p>
       <ConfirmDialog

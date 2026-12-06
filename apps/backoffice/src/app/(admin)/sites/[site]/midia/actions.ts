@@ -2,7 +2,7 @@
 
 import { currentActor } from '@/auth/request-actor.ts';
 import { PROFILE_SECTION_LABEL } from '@/components/generation/generationResult.ts';
-import type { ImageRequestResult } from '@/components/media/imageRequest.ts';
+import type { ImageRequestResult } from '@/components/media/imageRequestActions.ts';
 import type { MediaItem } from '@/components/media/MediaLibrary';
 import { getDb } from '@/db/client.ts';
 import { getMediaByIds, listMediaPage } from '@/domain/content/media.ts';

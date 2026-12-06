@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { APP_ELEMENT_ID } from '@/components/ui/utils/modalApp';
 
 import { ImageRequest } from './ImageRequest.tsx';
-import type { ImageRequestActions } from './imageRequest.ts';
+import type { ImageRequestActions } from './imageRequestActions.ts';
 import type { UploadStatus } from './UploadQueue.tsx';
 
 // "Pedir outra imagem" (#1204): o comentário é obrigatório; o pedido leva título e texto
