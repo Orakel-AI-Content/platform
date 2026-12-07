@@ -55,7 +55,9 @@ function start(env: Record<string, string>) {
   return { child, exited, ready, output: () => output };
 }
 
-describe('node src/bin/serve.ts', () => {
+// Cada teste sobe o entrypoint como processo filho (alguns, dois): o boot do .ts passa de 5 s
+// no runner do CI disputado por outras tarefas do Turbo, então o limite é do describe inteiro.
+describe('node src/bin/serve.ts', { timeout: 20_000 }, () => {
   it('sobe na porta configurada, responde a saúde e encerra com SIGTERM', async () => {
     const port = await freePort();
     const motor = start({
@@ -212,7 +214,7 @@ describe('node src/bin/serve.ts', () => {
       await motor.exited;
       await new Promise((resolve) => ingest.close(resolve));
     }
-  }, 20_000);
+  });
 
   it('com LLM_RECIPE_MODELS inválida, não sobe e cita o nome, nunca o valor', async () => {
     const motor = start({
