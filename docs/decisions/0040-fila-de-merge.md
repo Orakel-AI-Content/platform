@@ -1,6 +1,7 @@
 # 0040 – Fila de merge na main, sem CI no push
 
-- Status: aceito
+- Status: substituído pelo 0041 (a fila de merge e o gatilho `merge_group` saíram; o ruleset e
+  o check `CI ok` ficaram)
 - Data: 2026-12-06
 
 ## Contexto
