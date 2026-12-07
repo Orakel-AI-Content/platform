@@ -154,16 +154,24 @@ Quem faz: o dono. Não usa SSH.
    grep '^<NOME_DA_VARIAVEL>=' infra/vps/production.env | cut -c1-60
    ```
 
-4. Faça o commit e o push:
+4. Faça o commit numa branch, abra o PR e faça o merge. A `main` não aceita push direto, nem do
+   administrador:
 
    ```sh
    git diff --stat infra/vps/production.env
+   git switch -c chore/troca-<nome-da-variavel>
    git commit -m 'chore(infra): troca o <NOME_DA_VARIAVEL>' infra/vps/production.env
-   git push origin main
+   git push -u origin chore/troca-<nome-da-variavel>
+   gh pr create --fill
+   gh pr merge --squash
    ```
 
-O push vira um deploy comum. Um valor que deixa o Backoffice doente é desfeito pela volta
-automática: corrija com outro commit do arquivo.
+   O `gh pr merge` só passa com o `CI ok` verde; num PR só desse arquivo, ele leva
+   cerca de um minuto.
+
+O valor entra em produção na próxima entrega. Um valor que deixa o Backoffice doente é desfeito
+pela volta automática: corrija com outro PR do arquivo. Nos demais passos deste guia e do
+`vps-setup.md`, "push do arquivo cifrado" é este caminho: branch, PR e merge.
 
 ### Criar uma variável nova
 

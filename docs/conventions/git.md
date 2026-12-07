@@ -5,7 +5,8 @@ Consulte ao criar branch, commit, PR ou release.
 ## Branches e PRs
 
 - `main` é a única branch longa, protegida por ruleset: só entra por PR, com o check `CI ok`
-  verde, por squash. Push direto só do administrador (o arquivo cifrado de produção).
+  verde, por squash. Ninguém tem bypass: nem o administrador faz push direto nem mescla com o
+  CI vermelho. O arquivo cifrado de produção também entra por PR.
 - Branch de trabalho: `<número-da-issue>-<slug-curto>` (ex.: `42-schema-bloco-faq`).
 - PR pequeno e mergeável; **squash merge**. O título do PR vira o commit na `main`.
 - O `CI ok` do `ci.yml` precisa estar verde no PR; o merge (`gh pr merge --squash`) é imediato

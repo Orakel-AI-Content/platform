@@ -772,13 +772,16 @@ Só as chaves públicas (`age1...`) entram aqui, nunca a linha `AGE-SECRET-KEY-.
    cut -d= -f1 infra/vps/production.env | grep -v -e '^#' -e '^sops_'
    ```
 
-5. Faça o commit direto na `main`:
+5. Faça o commit numa branch, abra o PR e faça o merge (a `main` não aceita push direto):
 
    ```sh
    git switch main && git pull --ff-only origin main
+   git switch -c chore/valores-de-producao
    git add .sops.yaml infra/vps/production.env
    git commit -m 'chore(infra): cria os valores de produção cifrados'
-   git push origin main
+   git push -u origin chore/valores-de-producao
+   gh pr create --fill
+   gh pr merge --squash
    ```
 
 **Sempre abra o arquivo pelo `sops`.** Dentro do editor os valores aparecem em claro, e o
@@ -1538,7 +1541,7 @@ O número impresso é o `DOCKER_SOCKET_GID` de 15.8. Ele não é segredo.
 ### 15.8 Valores no arquivo cifrado
 
 Na sua máquina, acrescente as linhas pelo passo a passo do `deploy.md`, "Mudar um valor que já
-existe" (abrir pelo `sops`, conferir a cifragem, commit e push na `main`):
+existe" (abrir pelo `sops`, conferir a cifragem, commit numa branch, PR e merge):
 
 | Variável                                    | De onde                          |
 | ------------------------------------------- | -------------------------------- |
@@ -1559,7 +1562,7 @@ que nenhuma linha ficou em claro (a saída tem de ser vazia):
 grep -v -e '^#' -e '^sops_' -e 'ENC\[' infra/vps/production.env | cut -d= -f1
 ```
 
-**Conferência:** o run do `Deploy` desse push termina verde. O `build-runner` ainda não sobe: o
+**Conferência:** a entrega disparada depois do merge (`gh workflow run deploy.yml`) termina verde. O `build-runner` ainda não sobe: o
 deploy só atualiza os serviços já instalados. Ele refaz o `/opt/orakel/.env` com os valores
 novos.
 
@@ -1751,11 +1754,14 @@ grep -e '^GENERATOR_SERVICE_TOKEN=' -e '^GENERATOR_LLM_API_KEY=' infra/vps/produ
 grep -v -e '^#' -e '^sops_' -e 'ENC\[' infra/vps/production.env | cut -d= -f1
 ```
 
-Faça o commit e o push, citando só os nomes:
+Faça o commit numa branch, citando só os nomes, e leve à `main` por PR:
 
 ```sh
+git switch -c chore/variaveis-do-motor
 git commit -m 'chore(infra): acrescenta as variáveis do motor de geração' infra/vps/production.env
-git push origin main
+git push -u origin chore/variaveis-do-motor
+gh pr create --fill
+gh pr merge --squash
 ```
 
 **Conferência:**
@@ -1772,7 +1778,7 @@ Depois, avise no PR do motor que os valores estão gravados. O merge só acontec
 
 **Falhou?** Se o PR entrar antes dos valores, nada quebra: o deploy é barrado com
 `defina GENERATOR_SERVICE_TOKEN` no log e a versão anterior segue no ar. Grave os valores e
-faça o push: o deploy desse push leva o código novo.
+leve-os à `main` por PR: a entrega seguinte leva o código novo.
 
 ### 16.3 Merge e deploy
 
