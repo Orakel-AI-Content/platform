@@ -25,8 +25,11 @@ RUN turbo prune @orakel/build-site @orakel/blog @orakel/blog-worker --docker
 FROM base AS build
 COPY --from=prune /app/out/json/ .
 # --ignore-scripts: sem .git, o "prepare" (lefthook) não se aplica; os binários nativos
-# (esbuild, workerd, pagefind) vêm dos pacotes opcionais da plataforma.
-RUN pnpm install --frozen-lockfile --ignore-scripts
+# (esbuild, workerd, pagefind) vêm dos pacotes opcionais da plataforma. Cache mounts do pnpm
+# comuns a todas as imagens: ver apps/backoffice/Dockerfile.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm/store
 COPY --from=prune /app/out/full/ .
 # Testes do build-site, tokens compilados (dist/) e o servidor da visualização. CHECKS=false
 # pula o lint, os tipos e os testes (o E2E do CI, que já os tem no job quality).

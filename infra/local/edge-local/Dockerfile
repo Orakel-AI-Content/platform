@@ -19,7 +19,10 @@ RUN turbo prune @orakel/edge-local @orakel/blog-worker --docker
 
 FROM base AS build
 COPY --from=prune /app/out/json/ .
-RUN pnpm install --frozen-lockfile --ignore-scripts
+# Cache mounts do pnpm comuns a todas as imagens: ver apps/backoffice/Dockerfile.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm/store
 COPY --from=prune /app/out/full/ .
 # CHECKS=false pula o lint, os tipos e os testes (o E2E do CI, que já os tem no job quality).
 ARG CHECKS=true

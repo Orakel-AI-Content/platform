@@ -21,9 +21,12 @@ RUN turbo prune @orakel/generator --docker
 
 # Dependências de produção, no layout do workspace.
 # --ignore-scripts: sem .git no container, o "prepare" (lefthook) não se aplica.
+# Cache mounts do pnpm comuns a todas as imagens: ver apps/backoffice/Dockerfile.
 FROM base AS deps
 COPY --from=prune /repo/out/json/ .
-RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /pnpm/store
 
 FROM node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS runtime
 ENV NODE_ENV=production

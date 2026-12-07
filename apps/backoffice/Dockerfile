@@ -23,14 +23,22 @@ RUN turbo prune @orakel/backoffice --docker
 
 # Dependências de produção, no layout do workspace.
 # --ignore-scripts: sem .git no container, o "prepare" (lefthook) não se aplica.
+# Store e metadados do pnpm em cache mounts do BuildKit, com o mesmo id em todas as imagens:
+# lockfile novo baixa só o que mudou, e a verificação de supply-chain fica em cache. O
+# node_modules fica na camada; o store, fora da imagem. Nunca monte /root/.cache inteiro: o
+# pnpm do corepack fica em /root/.cache/node. O --no-cache do build também descarta os mounts.
 FROM base AS deps
 COPY --from=prune /repo/out/json/ .
-RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /pnpm/store
 
-# Build do Next (standalone), com todas as dependências.
+# Build do Next (standalone), com todas as dependências. Mesmos cache mounts do estágio deps.
 FROM base AS build
 COPY --from=prune /repo/out/json/ .
-RUN pnpm install --frozen-lockfile --ignore-scripts
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm/store
 COPY --from=prune /repo/out/full/ .
 # O dist/ do @orakel/tokens não é commitado: gerado antes do Next (páginas) e levado para a
 # imagem final (o domínio, no worker e no build-runner, roda direto do .ts).
