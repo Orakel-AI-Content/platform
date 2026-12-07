@@ -17,8 +17,10 @@ O pedido foi um desenho clássico: CI no PR, merge direto.
 - **O `ci.yml` roda só em `pull_request`.** Nada roda na `main`, nem por push nem por fila.
 - **Ruleset na `main`** ("main: PR e CI ok"): só entra por PR, com o check `CI ok` verde, por
   squash. Sem aprovação obrigatória e sem exigir branch atualizada. Apagar a branch e forçar
-  push são recusados. Administrador da organização tem bypass, para o push do arquivo cifrado
-  de produção e para emergência.
+  push são recusados.
+- **Ninguém tem bypass**, nem o administrador da organização: a opção "Merge without waiting for
+  requirements to be met" não aparece, e o arquivo cifrado de produção entra por PR, como
+  qualquer mudança.
 - **`CI ok` continua a única verificação exigida**: o job final que falha se algum outro falhou
   ou foi cancelado.
 - **Auto-merge desligado no repositório**, como era antes da fila.
@@ -43,5 +45,10 @@ O pedido foi um desenho clássico: CI no PR, merge direto.
   pontos aparece no CI do PR seguinte que tocar a área.
 - **Custo**: um run de CI por push no PR, e mais nada por merge.
 - **Job novo no `ci.yml` precisa entrar no `needs` do `ci-ok`**, senão a falha dele não barra.
+- **Não há atalho de emergência pela `main`**: com o CI quebrado por causa externa, a saída é
+  editar o ruleset, o que só o administrador faz. O rollback não passa pela `main`: é a
+  reimplantação por SHA (ADR 0039).
+- **Mudar um valor de produção custa um PR**: o CI de um PR só do arquivo cifrado leva cerca
+  de um minuto.
 - **Não depende do plano do GitHub**: ruleset com check exigido existe em repositório público
   e nos planos pagos para privado.
