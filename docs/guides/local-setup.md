@@ -318,6 +318,11 @@ Detalhes no ADR 0010; o proxy do socket, nos ADRs 0011 e 0021.
 - **`Falta .env.local`**: `cp .env.example .env.local`.
 - **`ERR_PNPM_NO_MATURE_MATCHING_VERSION`**: a versão pedida saiu há menos de 24 h;
   use a anterior no `catalog` ou espere.
+- **`fetch failed` no `pnpm install` do `local:images`**: queda de rede durante a instalação;
+  rode de novo. O store e os metadados do pnpm ficam em cache mounts do BuildKit
+  (`pnpm-store` e `pnpm-cache`, comuns a todas as imagens), e a nova rodada baixa só o que
+  faltou. Não use `--no-cache`: ele descarta também esses caches. Para liberar o espaço
+  (cerca de 1,5 GB): `docker buildx prune --filter type=exec.cachemount`.
 - **Porta ocupada**: pare o serviço local que usa 5432, 8333 ou, com a audiência, 8123.
 - **`exit code: 137` ou `Killed` no `local:up` ou no `local:images`**: memória do Docker abaixo do mínimo
   (veja "Pré-requisitos"); aumente e rode de novo.
