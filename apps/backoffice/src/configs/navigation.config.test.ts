@@ -69,12 +69,12 @@ describe('filterNavigation', () => {
     }
   });
 
-  it('"Releases" aparece só para admin e operacao (release.promote)', () => {
+  it('"Releases" só para admin e operacao; "Provedor de IA", só para admin', () => {
     const globais = (role: Actor['roles'][number]) =>
       filterNavigation(navigationConfig, actor(role))
         .filter((nav) => nav.type === NAV_ITEM_TYPE_ITEM)
         .map((nav) => nav.title);
-    expect(globais('admin')).toEqual(['Sites', 'Releases']);
+    expect(globais('admin')).toEqual(['Sites', 'Releases', 'Provedor de IA']);
     expect(globais('operacao')).toEqual(['Sites', 'Releases']);
     expect(globais('editor')).toEqual(['Sites']);
     expect(globais('revisor')).toEqual(['Sites']);
@@ -157,6 +157,7 @@ describe('activeNavigationKey', () => {
     ['/sites', 'sites'],
     ['/sites/novo', 'sites'],
     ['/releases', 'releases'],
+    ['/provedor-de-ia', 'providerSettings'],
   ])('%s → %s', (pathname, key) => {
     expect(activeNavigationKey(pathname)).toBe(key);
   });
