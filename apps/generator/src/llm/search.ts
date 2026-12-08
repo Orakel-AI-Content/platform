@@ -24,10 +24,6 @@
 // resultado de busca ou leitura bem-sucedida —, nunca as que o modelo cita no texto. Leitura que
 // falhou não entra (o AI SDK a põe em `tool-error`, fora de `toolResults`). No OpenRouter, as
 // anotações que o provedor devolve, nunca os endereços escritos no texto.
-//
-// PROVISÓRIO (platform#1259; sai na workspace#202, pela platform#1264): o "sem busca"
-// (`undefined`) do `searchFor`, para provedor de texto sem busca no motor. Nenhum provedor o
-// recebe mais; o tipo e o caminho de quem chama saem na platform#1264.
 import { anthropic } from '@ai-sdk/anthropic';
 import { openai } from '@ai-sdk/openai';
 import { openrouter } from '@openrouter/ai-sdk-provider';
@@ -291,13 +287,8 @@ export function fixtureSearch(): WebSearch {
   };
 }
 
-/**
- * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde.
- *
- * PROVISÓRIO (platform#1259; sai na workspace#202, pela platform#1264): o tipo ainda admite o
- * "sem busca" (`undefined`), que nenhum provedor recebe mais.
- */
-export function searchFor(provider: ResolvedModel['provider']): WebSearch | undefined {
+/** A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. */
+export function searchFor(provider: ResolvedModel['provider']): WebSearch {
   switch (provider) {
     case 'anthropic':
       return anthropicSearch();

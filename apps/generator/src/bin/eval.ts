@@ -230,10 +230,7 @@ export async function runCases(
   { timeoutMs, log = () => undefined }: RunCasesOptions = {},
 ): Promise<EvalResult> {
   const models = singleModel(model);
-  // PROVISÓRIO (platform#1259; sai na platform#1264): sem busca do provedor, a receita que lê a
-  // web rodaria sem ferramentas, como a etapa da produção. Todo provedor tem busca hoje.
-  const search = recipe.readsWeb === true ? searchFor(model.provider) : undefined;
-  const web = search === undefined ? {} : { search };
+  const web = recipe.readsWeb === true ? { search: searchFor(model.provider) } : {};
   const results: EvalCaseResult[] = [];
   for (const evalCase of cases) {
     const options = {
@@ -358,14 +355,6 @@ export async function evaluate({
   if (!resolved.ok) {
     error(resolved.message);
     return EXIT_INVALID;
-  }
-
-  // PROVISÓRIO (platform#1259; sai na platform#1264): receita que lê a web com provedor sem busca
-  // no motor rodaria sem web, com este aviso. Todo provedor tem busca hoje.
-  if (recipe.readsWeb === true && searchFor(resolved.model.provider) === undefined) {
-    log(
-      `O provedor ${resolved.model.provider} ainda não tem busca na web no motor: a receita ${recipe.id} roda sem web, sem páginas consultadas`,
-    );
   }
 
   const read = await readCases(path.join(dir, recipe.id, CASES_FILE));

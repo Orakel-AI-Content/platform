@@ -51,10 +51,9 @@ gerais no `CLAUDE.md` da raiz.
 - Id de modelo: separe só no primeiro `:` (`openrouter:<fornecedor>/<modelo>:<variante>` tem `/`
   e um segundo `:`); nunca `split(':', 2)`. Provedor de texto novo entra como ramo do
   `resolveModel`, no `IMPLEMENTED` e no `MODEL_CATALOG` de `llm/catalog.ts`, no formato de
-  `LLM_MODEL` do `env.ts` e no `searchFor` de `llm/search.ts`, com a busca dele. Os três
-  provedores têm busca; o "sem busca" (`undefined`, pesquisa sem fontes com `searched: false`) é
-  resto provisório da platform#1259 e sai na platform#1264: não devolva "sem busca" para
-  provedor novo nem reaproveite esse caminho.
+  `LLM_MODEL` do `env.ts` e no `searchFor` de `llm/search.ts`, com a busca dele. Todo
+  provedor de texto tem busca: o `searchFor` não tem retorno "sem busca", e a pesquisa sem fonte
+  é sempre recusada.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.

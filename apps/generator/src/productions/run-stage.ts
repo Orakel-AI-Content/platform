@@ -8,8 +8,7 @@
 // 3. Roda a etapa com o pedido da produção e os resultados das anteriores. A chamada paga passa
 //    pelo generateLogged, com a execução ligada à etapa (`executions.step_id`): sem a linha
 //    aberta, não há chamada. A leitura da web leva só as ferramentas de buscar e ler da busca do
-//    provedor do modelo (llm/search.ts) e devolve, com a saída, as páginas consultadas; com
-//    provedor sem busca no motor, provisoriamente, vai sem ferramentas (platform#1259). A leitura
+//    provedor do modelo (llm/search.ts) e devolve, com a saída, as páginas consultadas. A leitura
 //    do publicado vai presa ao site do pedido; a chamada de imagem passa pelo generateImageLogged,
 //    também ligada à etapa, com o custo por imagem no mesmo teto; a guarda da imagem como mídia,
 //    ao site do pedido (platform#1199); a entrega do artigo, ao site e à chave de entrega da
@@ -248,25 +247,8 @@ export async function runStage(
       throw new StageError(`Receita ${recipe.id}: ${MODEL_UNAVAILABLE_MESSAGE}`);
     }
     // Sem chave não há chamada: a busca do provedor também não entra.
-    let search: WebSearch | undefined;
-    if (web && !(model instanceof ProviderKeyMissingError)) {
-      search = searchFor(model.provider);
-      // PROVISÓRIO (platform#1259; sai na workspace#202): provedor sem busca no motor. A chamada
-      // segue sem ferramentas, sem cair na busca `fixture`; o log diz o motivo, sem nada do pedido.
-      if (search === undefined) {
-        logger.warn(
-          {
-            productionId,
-            stage: stageId,
-            recipe: recipe.id,
-            provider: model.provider,
-            model: model.id,
-            reason: 'provider_without_search',
-          },
-          'leitura externa sem web: o provedor do modelo ainda não tem busca no motor',
-        );
-      }
-    }
+    const search: WebSearch | undefined =
+      web && !(model instanceof ProviderKeyMissingError) ? searchFor(model.provider) : undefined;
     const result = await generateLogged(
       { log: deps.log, now, timeoutMs, logger },
       model,
@@ -280,11 +262,7 @@ export async function runStage(
       },
     );
     if (!result.ok) throw new StageError(`Receita ${recipe.id}: ${result.message}`);
-    return {
-      output: result.generated.output,
-      pages: result.generated.pages,
-      searched: search !== undefined,
-    };
+    return { output: result.generated.output, pages: result.generated.pages };
   };
 
   const context: StageContext = {
