@@ -109,8 +109,19 @@ const EnvObjectSchema = z.object({
   LLM_MODEL: blankAsUndefined(llmModel.default(DEFAULT_LLM_MODEL)),
   /** Modelo por receita (workspace#184); a receita que ele não cita usa o LLM_MODEL. */
   LLM_RECIPE_MODELS: blankAsUndefined(llmRecipeModels.default({})),
-  /** Chave do provedor; obrigatória fora de `fixture`. */
+  /**
+   * Chave da Anthropic; obrigatória quando LLM_MODEL ou LLM_RECIPE_MODELS saem de `fixture`. O
+   * compose de produção a monta a partir de GENERATOR_LLM_API_KEY.
+   */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
+  /**
+   * Chaves dos outros provedores de texto (workspace#201), uma por provedor e sempre opcionais: o
+   * boot não as exige, e o provedor em vigor sem chave falha a geração, não a subida
+   * (llm/model.ts). O compose de produção as monta a partir de GENERATOR_OPENAI_API_KEY e
+   * GENERATOR_OPENROUTER_API_KEY. Nunca vão para log, erro, resposta nem banco.
+   */
+  OPENAI_API_KEY: blankAsUndefined(z.string().min(1).optional()),
+  OPENROUTER_API_KEY: blankAsUndefined(z.string().min(1).optional()),
   /**
    * Modelo da geração de imagem (platform#1195), à parte do LLM_MODEL: outro tipo de modelo,
    * cobrado por imagem. `fixture` devolve um PNG fixo sem chamar o provedor.

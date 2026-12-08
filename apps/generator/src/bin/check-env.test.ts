@@ -32,6 +32,19 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     expect(checkEnv('generator', generator)).toEqual({ kind: 'ok' });
   });
 
+  it('passa sem as chaves da OpenAI e do OpenRouter, ausentes ou vazias, e com elas', () => {
+    expect(
+      checkEnv('generator', { ...generator, OPENAI_API_KEY: '', OPENROUTER_API_KEY: '' }),
+    ).toEqual({ kind: 'ok' });
+    expect(
+      checkEnv('generator', {
+        ...generator,
+        OPENAI_API_KEY: 'sk-chave-da-openai-de-teste',
+        OPENROUTER_API_KEY: 'sk-or-chave-do-openrouter-de-teste',
+      }),
+    ).toEqual({ kind: 'ok' });
+  });
+
   it('fixture dispensa a chave do provedor', () => {
     expect(
       checkEnv('generator', { ...generator, LLM_MODEL: 'fixture', LLM_API_KEY: undefined }),
