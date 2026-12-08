@@ -544,6 +544,195 @@ describe('generateLogged com leitura externa pelo OpenRouter', () => {
   });
 });
 
+describe('generateLogged com o custo informado pelo OpenRouter', () => {
+  const MODEL_ID = 'openrouter:anthropic/claude-haiku-5.5';
+  const TOKENS = { inputTokens: USAGE.input_tokens, outputTokens: USAGE.output_tokens };
+  /** Diferente de qualquer preço de tabela para o uso de teste. */
+  const REPORTED = 0.123456;
+
+  type Reply = {
+    /** `usage.cost` da resposta; ausente quando o provedor não informa. */
+    cost?: number;
+    searches?: number;
+    /** Chamada de ferramenta no lugar da saída: a resposta de um passo intermediário. */
+    toolCall?: true;
+  };
+
+  /** Resposta do `/chat/completions` com o custo no `usage`, como o OpenRouter o informa. */
+  function chatResponse({ cost, searches, toolCall }: Reply): Response {
+    return Response.json({
+      id: 'gen-1',
+      object: 'chat.completion',
+      created: 1,
+      model: 'anthropic/claude-haiku-5.5',
+      choices: [
+        toolCall === true
+          ? {
+              index: 0,
+              finish_reason: 'tool_calls',
+              message: {
+                role: 'assistant',
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'call_1',
+                    type: 'function',
+                    function: { name: 'web_search', arguments: '{"query":"roseiras"}' },
+                  },
+                ],
+              },
+            }
+          : {
+              index: 0,
+              finish_reason: 'stop',
+              message: { role: 'assistant', content: JSON.stringify(OUTPUT) },
+            },
+      ],
+      usage: {
+        prompt_tokens: USAGE.input_tokens,
+        completion_tokens: USAGE.output_tokens,
+        total_tokens: USAGE.input_tokens + USAGE.output_tokens,
+        ...(cost === undefined ? {} : { cost }),
+        ...(searches === undefined
+          ? {}
+          : { server_tool_use_details: { web_search_requests: searches } }),
+      },
+    });
+  }
+
+  /** O modelo do OpenRouter de verdade (`resolveModel`); cada chamada consome uma resposta. */
+  function openrouterWithFakeFetch(replies: readonly Reply[], id: string = MODEL_ID) {
+    const requests: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', (_url: string | URL | Request, init?: RequestInit) => {
+      const reply = replies[requests.length];
+      const body = typeof init?.body === 'string' ? init.body : '';
+      requests.push(JSON.parse(body) as Record<string, unknown>);
+      return Promise.resolve(
+        reply === undefined ? new Response(null, { status: 500 }) : chatResponse(reply),
+      );
+    });
+    return { model: resolveModel(id, { openrouter: 'chave' }), requests };
+  }
+
+  /** Ferramentas executadas aqui, uma por passo: a chamada do OpenRouter com mais de um passo. */
+  const localSearch = (): WebSearch => ({ ...fixtureSearch(), provider: 'openrouter' });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('grava o custo informado, mesmo com outro preço na tabela', async () => {
+    const { model, requests } = openrouterWithFakeFetch([{ cost: REPORTED }]);
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call());
+
+    expect(result).toMatchObject({ ok: true, generated: { reportedCostUsd: REPORTED } });
+    expect(requests[0]?.['usage']).toEqual({ include: true });
+    expect(costUsd(MODEL_ID, TOKENS)).not.toBe(REPORTED);
+    expect(log.rows[0]?.close).toMatchObject({
+      outcome: 'succeeded',
+      usage: TOKENS,
+      costUsd: REPORTED,
+    });
+  });
+
+  it('sem custo na resposta, grava o de tabela', async () => {
+    const { model } = openrouterWithFakeFetch([{}]);
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call());
+
+    expect(result).toMatchObject({ ok: true, generated: { reportedCostUsd: null } });
+    const table = costUsd(MODEL_ID, TOKENS);
+    expect(table).not.toBeNull();
+    expect(log.rows[0]?.close?.costUsd).toBe(table);
+  });
+
+  it('sem custo na resposta e com o modelo fora da tabela, grava nulo', async () => {
+    const { model } = openrouterWithFakeFetch([{}], 'openrouter:fornecedor/fora-da-tabela');
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call());
+
+    expect(result.ok).toBe(true);
+    expect(log.rows[0]?.close).toMatchObject({ outcome: 'succeeded', costUsd: null });
+  });
+
+  it('com o modelo fora da tabela, o custo informado é gravado', async () => {
+    const { model } = openrouterWithFakeFetch(
+      [{ cost: REPORTED }],
+      'openrouter:fornecedor/fora-da-tabela',
+    );
+    const { log, deps } = logged();
+
+    await generateLogged(deps, model, OPENING, call());
+
+    expect(log.rows[0]?.close?.costUsd).toBe(REPORTED);
+  });
+
+  it('com buscas, grava só o informado, sem somar o preço de tabela da busca', async () => {
+    const { model } = openrouterWithFakeFetch([{ cost: REPORTED, searches: 2 }]);
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(openrouterSearch()));
+
+    expect(result).toMatchObject({ ok: true, generated: { searches: 2 } });
+    expect(log.rows[0]?.close?.costUsd).toBe(REPORTED);
+  });
+
+  it('custo informado igual a zero grava zero, não o preço de tabela', async () => {
+    const { model } = openrouterWithFakeFetch([{ cost: 0 }]);
+    const { log, deps } = logged();
+
+    await generateLogged(deps, model, OPENING, call());
+
+    expect(costUsd(MODEL_ID, TOKENS)).toBeGreaterThan(0);
+    expect(log.rows[0]?.close?.costUsd).toBe(0);
+  });
+
+  it('em vários passos com custo em todos, grava a soma', async () => {
+    const { model, requests } = openrouterWithFakeFetch([
+      { cost: 0.01, toolCall: true },
+      { cost: 0.0025 },
+    ]);
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(localSearch()));
+
+    expect(result.ok).toBe(true);
+    expect(requests).toHaveLength(2);
+    expect(log.rows[0]?.close?.costUsd).toBeCloseTo(0.0125, 12);
+  });
+
+  it('em vários passos com um sem custo, grava o de tabela da chamada inteira', async () => {
+    const { model, requests } = openrouterWithFakeFetch([{ cost: 0.01, toolCall: true }, {}]);
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(localSearch()));
+
+    expect(result).toMatchObject({ ok: true, generated: { reportedCostUsd: null } });
+    expect(requests).toHaveLength(2);
+    const total = { inputTokens: 2 * TOKENS.inputTokens, outputTokens: 2 * TOKENS.outputTokens };
+    expect(log.rows[0]?.close).toMatchObject({ usage: total, costUsd: costUsd(MODEL_ID, total) });
+  });
+
+  it('a recusa do provedor fecha sem custo', async () => {
+    const { model } = openrouterWithFakeFetch([]);
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call());
+
+    expect(result).toMatchObject({ ok: false, code: 'provider_unavailable' });
+    expect(log.rows[0]?.close).toMatchObject({
+      outcome: 'failed',
+      reason: 'provider_error',
+      usage: null,
+      costUsd: null,
+    });
+  });
+});
+
 describe('generateLogged com o provedor em vigor sem chave', () => {
   it.each(['anthropic', 'openai', 'openrouter'] as const)(
     '%s: registra a execução como falha, sem custo, e não chama provedor nenhum',

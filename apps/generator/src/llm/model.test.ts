@@ -4,6 +4,7 @@ import type { SettingsToSave } from '../settings.ts';
 import { memorySettingsStore } from '../testing/memory-settings.ts';
 import {
   modelOrMissingKey,
+  openrouterReportedCostUsd,
   ProviderKeyMissingError,
   resolveModel,
   resolveModels,
@@ -106,15 +107,22 @@ describe('resolveModel com o OpenRouter', () => {
   });
 
   it('chama o provedor com a chave recebida e o modelo sem corte', async () => {
-    const requests: { url: string; authorization: string | null; model: unknown }[] = [];
+    const requests: {
+      url: string;
+      authorization: string | null;
+      model: unknown;
+      usage: unknown;
+    }[] = [];
     const api: typeof fetch = (input, init) => {
       const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
         model?: unknown;
+        usage?: unknown;
       };
       requests.push({
         url: input instanceof Request ? input.url : String(input),
         authorization: new Headers(init?.headers).get('authorization'),
         model: body.model,
+        usage: body.usage,
       });
       return Promise.resolve(
         Response.json({
@@ -125,7 +133,7 @@ describe('resolveModel com o OpenRouter', () => {
           choices: [
             { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Olá.' } },
           ],
-          usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
+          usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18, cost: 0.0042 },
         }),
       );
     };
@@ -141,11 +149,52 @@ describe('resolveModel com o OpenRouter', () => {
         url: 'https://openrouter.ai/api/v1/chat/completions',
         authorization: `Bearer ${KEY}`,
         model: 'fornecedor/modelo-x.1:variante',
+        // O custo da chamada é pedido em todo pedido (platform#1271).
+        usage: { include: true },
       },
     ]);
     expect(result.text).toBe('Olá.');
     expect(result.response.modelId).toBe('fornecedor/modelo-x.1');
     expect(result.usage).toMatchObject({ inputTokens: 11, outputTokens: 7 });
+    expect(resolveModel('openrouter:fornecedor/modelo-x', { openrouter: KEY })).toHaveProperty(
+      'reportedCostUsd',
+      openrouterReportedCostUsd,
+    );
+    expect(openrouterReportedCostUsd(result.steps)).toBe(0.0042);
+  });
+});
+
+describe('openrouterReportedCostUsd', () => {
+  const step = (cost?: unknown) => ({
+    providerMetadata: { openrouter: { usage: cost === undefined ? {} : { cost } } },
+  });
+
+  it('soma o custo de todos os passos', () => {
+    expect(openrouterReportedCostUsd([step(0.01), step(0.0025)])).toBeCloseTo(0.0125, 12);
+  });
+
+  it('zero é valor informado, não ausência', () => {
+    expect(openrouterReportedCostUsd([step(0)])).toBe(0);
+  });
+
+  it.each([
+    ['sem passo nenhum', []],
+    ['um passo sem o valor', [step(0.01), step()]],
+    ['passo sem dados do provedor', [step(0.01), {}]],
+    ['dados de outro provedor', [{ providerMetadata: { anthropic: { usage: { cost: 1 } } } }]],
+    ['valor que não é número', [step('0.01')]],
+    ['valor negativo', [step(-0.01)]],
+    ['valor não finito', [step(Number.POSITIVE_INFINITY)]],
+  ])('%s: nulo, para a tabela valer na chamada inteira', (_caso, steps) => {
+    expect(openrouterReportedCostUsd(steps)).toBeNull();
+  });
+
+  it.each([
+    ['fixture', {}],
+    ['anthropic:claude-haiku-5-5', { anthropic: 'chave' }],
+    ['openai:gpt-6.2-sol', { openai: 'chave' }],
+  ])('%s não tem leitor de custo informado: segue pela tabela', (id, keys) => {
+    expect(resolveModel(id, keys).reportedCostUsd).toBeUndefined();
   });
 });
 
