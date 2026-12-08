@@ -51,10 +51,10 @@ gerais no `CLAUDE.md` da raiz.
 - Id de modelo: separe só no primeiro `:` (`openrouter:<fornecedor>/<modelo>:<variante>` tem `/`
   e um segundo `:`); nunca `split(':', 2)`. Provedor de texto novo entra como ramo do
   `resolveModel`, no `IMPLEMENTED` e no `MODEL_CATALOG` de `llm/catalog.ts`, no formato de
-  `LLM_MODEL` do `env.ts` e no `searchFor` de `llm/search.ts`, que devolve "sem busca" para o
-  provedor que não tem uma: a leitura externa segue sem ferramentas e a pesquisa do artigo sai sem
-  fontes (`searched: false`). É provisório (platform#1259) e sai na workspace#202; não reaproveite
-  esse caminho para outra coisa.
+  `LLM_MODEL` do `env.ts` e no `searchFor` de `llm/search.ts`, com a busca dele. Os três
+  provedores têm busca; o "sem busca" (`undefined`, pesquisa sem fontes com `searched: false`) é
+  resto provisório da platform#1259 e sai na platform#1264: não devolva "sem busca" para
+  provedor novo nem reaproveite esse caminho.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.
@@ -100,7 +100,10 @@ gerais no `CLAUDE.md` da raiz.
   outro provedor de busca ou outra versão das ferramentas muda a ADR.
   O que a busca exige da chamada (o teto da OpenAI, `max_tool_calls`) também fica na busca
   (`WebSearch.providerOptions`); as fontes vêm sempre do que a ferramenta devolveu, nunca das
-  citações do texto.
+  citações do texto. No OpenRouter, a busca roda no servidor e o que ela devolve são as anotações
+  `url_citation` (`sources` do passo) e a contagem no corpo da resposta
+  (`WebSearch.readsResponseBody`); o `maxUses` vai fora do tipo do pacote, e subir a versão dele
+  pede conferir o teste do corpo do pedido (`max_uses: 5`).
 - Conteúdo de fora (página lida na web, anexo) só entra no pedido ao LLM como material de
   consulta, pelo parâmetro `references` do `buildRecipePrompt`: nunca no `system`, nunca como
   instrução extra, nunca concatenado à mão. Não mude o bloco nem a regra dele sem rodar
