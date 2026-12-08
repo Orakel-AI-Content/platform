@@ -19,6 +19,7 @@ import { migrateQueue } from '../../src/jobs/runner.ts';
 import { MODEL_CATALOG } from '../../src/llm/catalog.ts';
 import { FIXTURE_RECIPE_OUTPUTS } from '../../src/llm/fixture.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
+import { singleImageModel } from '../../src/llm/image.ts';
 import { resolveModel, singleModel, type ResolvedModel } from '../../src/llm/model.ts';
 import {
   ARTICLE_PIPELINE_ID,
@@ -86,39 +87,10 @@ type Provider = {
   readonly respond: (name: string) => Response;
 };
 
-const OPENAI_KEY = 'sk-chave-da-openai-que-nunca-pode-vazar';
 const OPENROUTER_KEY = 'sk-or-chave-do-openrouter-que-nunca-pode-vazar';
 
+// A OpenAI tem busca no motor desde a platform#1263 (research-openai.contract.test.ts).
 const PROVIDERS: Provider[] = [
-  {
-    label: 'OpenAI',
-    key: OPENAI_KEY,
-    model: () => resolveModel(MODEL_CATALOG.openai[0], { openai: OPENAI_KEY }),
-    nameOf: (body) =>
-      (body['text'] as { format?: { name?: string } } | undefined)?.format?.name ?? '',
-    respond: (name) =>
-      Response.json({
-        id: 'resp_teste',
-        object: 'response',
-        created_at: 1_796_000_000,
-        status: 'completed',
-        model: MODEL_CATALOG.openai[0].slice('openai:'.length),
-        output: [
-          {
-            type: 'message',
-            id: 'msg_teste',
-            role: 'assistant',
-            status: 'completed',
-            content: [{ type: 'output_text', text: answerOf(name), annotations: [] }],
-          },
-        ],
-        usage: {
-          input_tokens: USAGE.inputTokens,
-          output_tokens: USAGE.outputTokens,
-          total_tokens: USAGE.inputTokens + USAGE.outputTokens,
-        },
-      }),
-  },
   {
     label: 'OpenRouter',
     key: OPENROUTER_KEY,
@@ -196,7 +168,7 @@ describe.each(PROVIDERS)('pesquisa provisória sem web com $label', (provider) =
     const deps: RunStageDeps = {
       db,
       models: singleModel(provider.model()),
-      imageModel: fixtureImageModel(),
+      imageModels: singleImageModel(fixtureImageModel()),
       log: createExecutionLog(db),
       logger,
       maxAttempts: 3,
@@ -268,7 +240,10 @@ describe.each(PROVIDERS)('pesquisa provisória sem web com $label', (provider) =
       inputTokens: USAGE.inputTokens,
       outputTokens: USAGE.outputTokens,
     });
-    expect(rows[0]?.costUsd).toEqual(costUsd(provider.model().id, USAGE));
+    // A coluna guarda seis casas decimais: o custo de tokens deste modelo tem mais.
+    const tokens = costUsd(provider.model().id, USAGE);
+    expect(tokens).not.toBeNull();
+    expect(rows[0]?.costUsd).toBeCloseTo(tokens!, 5);
   });
 
   it('a produção segue pelas etapas seguintes e entrega o artigo ao Backoffice', async () => {

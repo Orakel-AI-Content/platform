@@ -117,6 +117,24 @@ describe('costWithSearchesUsd', () => {
     expect(WEB_SEARCH_PRICE_USD.anthropic).toBe(0.01);
   });
 
+  it('soma ao custo dos tokens US$ 10 por 1.000 buscas da OpenAI', () => {
+    const usage = { inputTokens: 2_000_000, outputTokens: 500_000 };
+    expect(costWithSearchesUsd('plano', usage, { provider: 'openai', count: 3 }, TABLE)).toBe(
+      13.53,
+    );
+    expect(WEB_SEARCH_PRICE_USD.openai).toBe(0.01);
+  });
+
+  it('com a OpenAI e o modelo sem preço, fica desconhecido (null)', () => {
+    expect(
+      costWithSearchesUsd(
+        'openai:outro',
+        { inputTokens: 1, outputTokens: 1 },
+        { provider: 'openai', count: 2 },
+      ),
+    ).toBeNull();
+  });
+
   it('sem busca, é o custo dos tokens', () => {
     const usage = { inputTokens: 1_000, outputTokens: 1_000 };
     expect(costWithSearchesUsd('plano', usage, { provider: 'anthropic', count: 0 }, TABLE)).toBe(

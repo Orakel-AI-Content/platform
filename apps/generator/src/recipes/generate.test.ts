@@ -1,12 +1,18 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { EXAMPLE_RECIPE_ID, ExampleRecipeOutputSchema } from '@orakel/generator-contract';
 import { tool, type ToolSet } from 'ai';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_LLM_MODEL } from '../env.ts';
 import { FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE } from '../llm/fixture.ts';
 import { ProviderKeyMissingError, resolveModel, type ResolvedModel } from '../llm/model.ts';
-import { anthropicSearch, FIXTURE_PAGE, fixtureSearch, type WebSearch } from '../llm/search.ts';
+import {
+  anthropicSearch,
+  FIXTURE_PAGE,
+  fixtureSearch,
+  openaiSearch,
+  type WebSearch,
+} from '../llm/search.ts';
 import { costUsd, WEB_SEARCH_PRICE_USD } from '../pricing.ts';
 import { memoryExecutionLog } from '../testing/memory-executions.ts';
 import { generateLogged, type GenerateCall } from './generate.ts';
@@ -295,6 +301,123 @@ describe('generateLogged com leitura externa', () => {
     expect(log.rows[0]?.close).toMatchObject({ usage: FIXTURE_USAGE, costUsd: 0 });
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
+  });
+});
+
+describe('generateLogged com leitura externa pela OpenAI', () => {
+  const MODEL_ID = 'openai:gpt-6.2-sol';
+
+  /** Resposta da API Responses: as chamadas do `web_search` dadas, e depois a saída em JSON. */
+  function responsesResponse(calls: readonly unknown[], output: unknown = OUTPUT): Response {
+    return Response.json({
+      id: 'resp_1',
+      object: 'response',
+      created_at: 1_796_000_000,
+      status: 'completed',
+      model: 'gpt-6.2-sol',
+      output: [
+        ...calls,
+        {
+          type: 'message',
+          id: 'msg_1',
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'output_text', text: JSON.stringify(output), annotations: [] }],
+        },
+      ],
+      usage: { ...USAGE, total_tokens: USAGE.input_tokens + USAGE.output_tokens },
+    });
+  }
+
+  const searchCall = (id: string, urls: readonly string[]) => ({
+    type: 'web_search_call',
+    id,
+    status: 'completed',
+    action: {
+      type: 'search',
+      queries: ['roseiras'],
+      sources: urls.map((url) => ({ type: 'url', url })),
+    },
+  });
+  const openPageCall = (id: string, url: string) => ({
+    type: 'web_search_call',
+    id,
+    status: 'completed',
+    action: { type: 'open_page', url },
+  });
+
+  /** O modelo da OpenAI de verdade (`resolveModel`), com o `fetch` global simulado. */
+  function openaiWithFakeFetch(response: () => Response) {
+    const requests: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', (_url: string | URL | Request, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : '';
+      requests.push(JSON.parse(body) as Record<string, unknown>);
+      return Promise.resolve(response());
+    });
+    return { model: resolveModel(MODEL_ID, { openai: 'chave' }), requests };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('manda só a busca da OpenAI, com o teto de 15 chamadas e o pedido das fontes', async () => {
+    const { model, requests } = openaiWithFakeFetch(() => responsesResponse([]));
+    const { deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(openaiSearch()));
+
+    expect(result.ok).toBe(true);
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(toolsOf(request).map(({ type }) => type)).toEqual(['web_search']);
+    expect(request['max_tool_calls']).toBe(15);
+    expect(request['include']).toContain('web_search_call.action.sources');
+    // As opções do modelo (model.ts) seguem valendo ao lado das da busca.
+    expect(request['text']).toMatchObject({ format: { type: 'json_schema', strict: false } });
+  });
+
+  it('sem leitura externa, o pedido não leva ferramenta nem teto', async () => {
+    const { model, requests } = openaiWithFakeFetch(() => responsesResponse([]));
+    const { deps } = logged();
+
+    await generateLogged(deps, model, OPENING, call());
+
+    expect(toolsOf(requests[0]!)).toEqual([]);
+    expect(requests[0]).not.toHaveProperty('max_tool_calls');
+  });
+
+  it('soma ao custo dos tokens o das buscas e devolve as fontes consultadas, não as citadas', async () => {
+    const cited = { text: 'Segundo https://inventado.example/fonte, pode-se podar em julho.' };
+    const { model } = openaiWithFakeFetch(() =>
+      responsesResponse(
+        [
+          searchCall('ws_1', ['https://a.example/poda', 'https://b.example/inverno']),
+          openPageCall('ws_2', 'https://a.example/poda'),
+          searchCall('ws_3', ['https://b.example/inverno']),
+        ],
+        cited,
+      ),
+    );
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(openaiSearch()));
+
+    expect(result).toMatchObject({
+      ok: true,
+      generated: {
+        output: cited,
+        searches: 2,
+        pages: [
+          { url: 'https://a.example/poda', title: 'https://a.example/poda' },
+          { url: 'https://b.example/inverno', title: 'https://b.example/inverno' },
+        ],
+      },
+    });
+    const usage = { inputTokens: USAGE.input_tokens, outputTokens: USAGE.output_tokens };
+    const tokens = costUsd(MODEL_ID, usage);
+    expect(tokens).not.toBeNull();
+    expect(log.rows[0]?.close?.costUsd).toBeCloseTo(tokens! + 2 * WEB_SEARCH_PRICE_USD.openai, 12);
   });
 });
 

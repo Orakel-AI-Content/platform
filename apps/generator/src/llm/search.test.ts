@@ -6,6 +6,8 @@ import {
   assertReadOnlyTools,
   FIXTURE_PAGE,
   fixtureSearch,
+  MAX_OPENAI_TOOL_CALLS,
+  openaiSearch,
   READ_TOOL_NAMES,
   searchFor,
   ToolNotAllowedError,
@@ -22,6 +24,12 @@ describe('assertReadOnlyTools', () => {
     expect(Object.keys(s.tools).sort()).toEqual([...READ_TOOL_NAMES].sort());
     expect(() => {
       assertReadOnlyTools(s.tools);
+    }).not.toThrow();
+  });
+
+  it('aceita a busca da OpenAI, uma ferramenta só', () => {
+    expect(() => {
+      assertReadOnlyTools(openaiSearch().tools);
     }).not.toThrow();
   });
 
@@ -143,6 +151,73 @@ describe('anthropicSearch: páginas consultadas', () => {
   });
 });
 
+describe('openaiSearch', () => {
+  /** Resultado do `web_search` da OpenAI como o AI SDK o põe em `toolResults`. */
+  const searched = (...sources: unknown[]) => ({
+    toolName: 'web_search',
+    output: { action: { type: 'search', query: 'roseiras' }, sources },
+  });
+  const opened = (url: string) => ({
+    toolName: 'web_search',
+    output: { action: { type: 'openPage', url } },
+  });
+
+  it('usa só a ferramenta de busca da OpenAI, com o teto único de chamadas no pedido', () => {
+    const { tools, providerOptions } = openaiSearch();
+    expect(Object.keys(tools)).toEqual(['web_search']);
+    expect(tools['web_search']).toMatchObject({ type: 'provider', id: 'openai.web_search' });
+    expect(MAX_OPENAI_TOOL_CALLS).toBe(15);
+    expect(providerOptions).toEqual({ openai: { maxToolCalls: 15 } });
+  });
+
+  it('conta as ações de busca de todos os passos; abrir ou procurar na página não é cobrado', () => {
+    const findInPage = {
+      toolName: 'web_search',
+      output: { action: { type: 'findInPage', url: 'https://a.example', pattern: 'x' } },
+    };
+    const steps = [
+      { toolResults: [searched(), opened('https://a.example'), findInPage] },
+      {},
+      { toolResults: [searched(), { toolName: 'outra', output: { action: { type: 'search' } } }] },
+    ];
+    expect(openaiSearch().billableSearches(steps)).toBe(2);
+  });
+
+  it('tira as fontes de `sources`, uma vez por endereço, com o endereço como título', () => {
+    const pages = openaiSearch().pages([
+      {
+        toolResults: [
+          searched(
+            { type: 'url', url: 'https://a.example/1' },
+            { type: 'api', name: 'oai-weather' },
+            { type: 'url', url: 'https://b.example/2' },
+          ),
+        ],
+      },
+      { toolResults: [searched({ type: 'url', url: 'https://a.example/1' })] },
+    ]);
+    expect(pages).toEqual([
+      { url: 'https://a.example/1', title: 'https://a.example/1' },
+      { url: 'https://b.example/2', title: 'https://b.example/2' },
+    ]);
+  });
+
+  it('ignora ação sem `sources`, fonte fora do formato e resultado de outra ferramenta', () => {
+    const pages = openaiSearch().pages([
+      {},
+      {
+        toolResults: [
+          opened('https://c.example'),
+          searched({ type: 'url' }, { type: 'url', url: '  ' }, null, 'x'),
+          { toolName: 'web_search', output: { action: { type: 'search' }, sources: 'x' } },
+          { toolName: 'outra', output: { sources: [{ type: 'url', url: 'https://d.example' }] } },
+        ],
+      },
+    ]);
+    expect(pages).toEqual([]);
+  });
+});
+
 describe('fixtureSearch', () => {
   it('busca e lê a página fixa sem rede, e não cobra busca', async () => {
     const { tools, billableSearches } = fixtureSearch();
@@ -166,13 +241,11 @@ describe('fixtureSearch', () => {
 describe('searchFor', () => {
   it('escolhe a busca pelo provedor do modelo', () => {
     expect(searchFor('anthropic')?.provider).toBe('anthropic');
+    expect(searchFor('openai')?.provider).toBe('openai');
     expect(searchFor('fixture')?.provider).toBe('fixture');
   });
 
-  it.each(['openai', 'openrouter'] as const)(
-    'provedor sem busca no motor (%s): devolve "sem busca", sem lançar e sem cair na busca fixture',
-    (provider) => {
-      expect(searchFor(provider)).toBeUndefined();
-    },
-  );
+  it('provedor sem busca no motor (openrouter): devolve "sem busca", sem lançar e sem cair na busca fixture', () => {
+    expect(searchFor('openrouter')).toBeUndefined();
+  });
 });
