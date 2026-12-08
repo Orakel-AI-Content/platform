@@ -644,17 +644,6 @@ pauta no pedido livre e os anexos no material de consulta, e grava `{ outline, s
 roteiro e, como fontes, exatamente as páginas que a leitura externa devolveu. Sem nenhuma página
 consultada, a etapa falha e tenta de novo.
 
-Pesquisa provisória sem web (platform#1259; sai na platform#1264): nenhum provedor cai mais
-neste caminho, porque os três têm busca no motor. Enquanto o código não sai, vale o que segue.
-Quando o provedor do modelo da receita de pesquisa não tem busca no motor, a etapa `research` roda sem
-ferramentas e grava `{ outline, sources: [], searched: false }`; o log da etapa (`warn`,
-`reason: provider_without_search`) traz o provedor, o modelo e a receita, nada do pedido. Só com
-`searched: false` o `ResearchResultSchema` aceita a lista de fontes vazia: sem o campo, ou com
-busca, a fonte continua obrigatória. As etapas seguintes aceitam a lista vazia, a consulta das
-fontes do conteúdo responde `sources: []`, e, como todo link do corpo tem de estar entre as
-fontes, o artigo sai sem links. Com a Anthropic, a OpenAI, o OpenRouter e `fixture`, nada disso
-vale: a pesquisa busca na web e grava as fontes.
-
 A etapa `write` (platform#1173) vem depois: com as seções exigidas, escreve só os tipos de
 `blockTypes` do pedido que o motor sabe escrever (`text`, `toc`, `quote` e `faq`; `image` fica de
 fora). Sem a lista, ou sem nenhum desses tipos nela, falha com o motivo antes da chamada paga. Lê
