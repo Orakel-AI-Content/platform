@@ -15,6 +15,8 @@ import {
   RunRecipeResponseSchema,
   RunSchema,
   RunSourceSchema,
+  SaveSettingsRequestSchema,
+  SettingsResponseSchema,
   SiteCostSchema,
   SiteGenerationsSchema,
   TestCallRequestSchema,
@@ -31,6 +33,8 @@ import {
   type Run,
   type RunRecipeRequest,
   type RunRecipeResponse,
+  type SaveSettingsRequest,
+  type SettingsResponse,
   type SiteCost,
   type SiteGenerations,
   type TestCallResponse,
@@ -90,6 +94,9 @@ export const CONTENT_RESEARCH_SEGMENT = 'research';
 /** Rota de "produzir artigo" e prefixo do andamento no motor (#1072 serve as mesmas). */
 export const PRODUCTIONS_PATH = '/v1/productions';
 
+/** Rota da configuração do provedor de IA no motor: `GET` lê, `PUT` salva. */
+export const SETTINGS_PATH = '/v1/settings';
+
 export type GeneratorClientOptions = {
   baseUrl: string;
   token: string;
@@ -131,6 +138,8 @@ type SendOptions<T> = {
   path: string;
   /** Ausente num GET: vai sem corpo e sem `content-type`. */
   body?: unknown;
+  /** Método do pedido com corpo; o padrão é POST. Sem corpo é sempre GET. */
+  method?: 'POST' | 'PUT';
   defaultTimeoutMs: number;
   success: z.ZodType<T>;
   /** Traduz um erro que não é de credencial; o padrão é `commonError`. */
@@ -138,13 +147,13 @@ type SendOptions<T> = {
 };
 
 /**
- * POST (com corpo) ou GET (sem) ao motor, com a credencial no cabeçalho e prazo próprio. Traduz rede e prazo em
+ * POST ou PUT (com corpo) ou GET (sem) ao motor, com a credencial no cabeçalho e prazo próprio. Traduz rede e prazo em
  * `unreachable`, 401 ou `code` `unauthorized` em `unauthorized` e corpo fora do contrato em
  * `contract`. O erro do contrato vai para `onError`, que decide pelo `code`.
  */
 async function send<T>(
   options: GeneratorClientOptions,
-  { path, body, defaultTimeoutMs, success, onError = commonError }: SendOptions<T>,
+  { path, body, method = 'POST', defaultTimeoutMs, success, onError = commonError }: SendOptions<T>,
 ): Promise<GeneratorResult<T>> {
   const { baseUrl, token, timeoutMs = defaultTimeoutMs, fetch: doFetch = fetch } = options;
   const url = new URL(path, baseUrl);
@@ -159,7 +168,7 @@ async function send<T>(
       body === undefined
         ? { method: 'GET', headers: { authorization }, signal }
         : {
-            method: 'POST',
+            method,
             headers: { authorization, 'content-type': 'application/json' },
             body: JSON.stringify(body),
             signal,
@@ -402,5 +411,36 @@ export async function getProductionProgress(
     path: `${PRODUCTIONS_PATH}/${segment(ProductionIdSchema.parse(productionId))}`,
     defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
     success: ProductionProgressSchema,
+  });
+}
+
+// Configuração do provedor de IA (workspace#200): fica no motor, e o Backoffice só a lê e a
+// salva. A resposta das duas chamadas é a mesma (a configuração em vigor, os provedores e os
+// modelos de cada um) e nunca leva chave de provedor. Escolha recusada pelo motor (provedor
+// indisponível, modelo fora do catálogo, receita fora do registro) volta como `generator`
+// (bad_request).
+
+/** A configuração em vigor, a disponibilidade dos provedores e os modelos de cada um. */
+export async function getSettings(
+  options: GeneratorClientOptions,
+): Promise<GeneratorResult<SettingsResponse>> {
+  return send(options, {
+    path: SETTINGS_PATH,
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: SettingsResponseSchema,
+  });
+}
+
+/** Salva a escolha (substitui a anterior), com o e-mail de quem salvou, e devolve a configuração nova. */
+export async function saveSettings(
+  options: GeneratorClientOptions,
+  request: SaveSettingsRequest,
+): Promise<GeneratorResult<SettingsResponse>> {
+  return send(options, {
+    path: SETTINGS_PATH,
+    method: 'PUT',
+    body: SaveSettingsRequestSchema.parse(request),
+    defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
+    success: SettingsResponseSchema,
   });
 }
