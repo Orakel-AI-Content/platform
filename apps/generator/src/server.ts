@@ -3,7 +3,8 @@
 //
 //   GET /health          público, devolve HealthSchema (o Backoffice e o compose conferem)
 //   o resto              exige Authorization: Bearer <GENERATOR_SERVICE_TOKEN>; sem ele, 401
-//   POST /v1/test-call   chamada de teste ao LLM (routes/test-call.ts)
+//   POST /v1/test-call   chamada de teste ao LLM (routes/test-call.ts), com o modelo padrão ou
+//                        com a escolha de provedor e modelo que veio no pedido
 //   POST /v1/run-recipe  executar receita, geração e ajuste (routes/run-recipe.ts), com a
 //                        execução registrada (executions.ts)
 //   GET /v1/runs/:id, /v1/sites/:siteId/contents/:contentId/runs, /v1/sites/:siteId/cost,
@@ -28,6 +29,8 @@
 // para a rota de outra imagem; sem eles, ela responde internal.
 // A configuração do provedor (routes/settings.ts) recebe do boot o que vale na instalação e a
 // disponibilidade de cada provedor, já como booleano: a chave do provedor não chega ao servidor.
+// A chamada de teste com escolha usa essa mesma disponibilidade e um resolvedor de modelo que o
+// boot entrega já com a chave dentro; sem ele, o pedido com escolha responde internal.
 // Toda resposta segue o @orakel/generator-contract, inclusive as de erro.
 // Erro inesperado (o 500 internal) vai ao Sentry pelo `report` (platform#1091), com o método e a
 // rota sem query; as respostas de erro previstas (400, 401, 404, 422, 503) não vão.
@@ -39,6 +42,7 @@ import {
   type ErrorCode,
   type ErrorResponse,
   type MissingSectionsError,
+  type TestCallFailure,
 } from '@orakel/generator-contract';
 import { reportToSentry, type ReportFailure } from '@orakel/monitoring/sentry';
 import type { Logger } from 'pino';
@@ -48,7 +52,7 @@ import type { UploadImage } from './backoffice/media-uploads.ts';
 import type { ReadPublished } from './backoffice/published.ts';
 import { createExecutionLog, type ExecutionLog } from './executions.ts';
 import type { ResolvedImageModel } from './llm/image.ts';
-import type { ModelSet } from './llm/model.ts';
+import type { ModelSet, ResolvedModel } from './llm/model.ts';
 import { REGENERATE_IMAGE_PATH, regenerateImage } from './routes/regenerate-image.ts';
 import {
   RUN_MAX_BODY_BYTES,
@@ -70,7 +74,13 @@ import {
   type InstallationSettings,
   type SettingsContext,
 } from './routes/settings.ts';
-import { TEST_CALL_PATH, testCall } from './routes/test-call.ts';
+import {
+  isChoiceFailure,
+  TEST_CALL_PATH,
+  testCall,
+  type TestCallChoiceContext,
+  type TestCallChoiceFailure,
+} from './routes/test-call.ts';
 import type { ProviderAvailability } from './llm/catalog.ts';
 import { createSettingsStore, type SettingsStore } from './settings.ts';
 
@@ -139,6 +149,23 @@ function sendRunRecipeError(res: ServerResponse, failure: RunRecipeFailure): voi
   sendJson(res, MISSING_SECTIONS_STATUS, body);
 }
 
+/**
+ * Falha da escolha testada: 503 como o provider_unavailable, com o corpo do TestCallFailureSchema.
+ * O Backoffice decide pelo corpo, não pelo status.
+ */
+export const TEST_CALL_FAILURE_STATUS = 503;
+
+function sendTestCallFailure(res: ServerResponse, failure: TestCallChoiceFailure): void {
+  const { message } = failure;
+  const body: TestCallFailure = {
+    error:
+      failure.code === 'provider_rejected'
+        ? { code: failure.code, message, providerStatus: failure.providerStatus }
+        : { code: failure.code, message },
+  };
+  sendJson(res, TEST_CALL_FAILURE_STATUS, body);
+}
+
 /** Teto do corpo da chamada de teste: o prompt do contrato tem até 4000 caracteres. */
 export const MAX_BODY_BYTES = 64 * 1024;
 
@@ -186,6 +213,7 @@ type Context = {
   imageModel: ResolvedImageModel | undefined;
   uploadImage: UploadImage | undefined;
   settings: SettingsContext | undefined;
+  testChoice: TestCallChoiceContext | undefined;
   logger: Logger | undefined;
 };
 
@@ -199,6 +227,7 @@ async function route(
     imageModel,
     uploadImage,
     settings,
+    testChoice,
     logger,
   }: Context,
   req: IncomingMessage,
@@ -221,9 +250,14 @@ async function route(
   if (pathname === TEST_CALL_PATH && req.method === 'POST') {
     const body = await readBody(req, res, MAX_BODY_BYTES);
     if (body === NO_BODY) return;
-    const result = await testCall(models.default, body, { logger });
-    if (result.ok) sendJson(res, 200, result.value);
-    else sendError(res, result.code, result.message);
+    const result = await testCall(models.default, body, { logger, choice: testChoice });
+    if (result.ok) {
+      sendJson(res, 200, result.value);
+    } else if (isChoiceFailure(result)) {
+      sendTestCallFailure(res, result);
+    } else {
+      sendError(res, result.code, result.message);
+    }
     return;
   }
   if (pathname === RUN_RECIPE_PATH && req.method === 'POST') {
@@ -328,6 +362,11 @@ export type ServerOptions = {
     installation: InstallationSettings;
     availability: ProviderAvailability;
     store?: SettingsStore;
+    /**
+     * Resolve o modelo de uma escolha a testar (`/v1/test-call` com `provider` e `model`), com a
+     * chave do provedor guardada dentro. Sem ele, o pedido com escolha responde internal.
+     */
+    resolveModel?: (modelId: string) => ResolvedModel;
   };
 };
 
@@ -353,6 +392,10 @@ export function createGeneratorServer(
           availability: settings.availability,
           store: settings.store ?? createSettingsStore(db),
         };
+  const testChoice: TestCallChoiceContext | undefined =
+    settings?.resolveModel === undefined
+      ? undefined
+      : { availability: settings.availability, resolveModel: settings.resolveModel };
   return createServer((req, res) => {
     route(
       {
@@ -364,6 +407,7 @@ export function createGeneratorServer(
         imageModel,
         uploadImage,
         settings: settingsContext,
+        testChoice,
         logger,
       },
       req,

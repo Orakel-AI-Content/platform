@@ -55,6 +55,25 @@ export function isCatalogModel(
   return catalog[provider].includes(model);
 }
 
+/** Por que uma escolha de provedor e modelo não vale; `null` quando vale. */
+export type ChoiceRefusal = 'provider_unavailable' | 'model_not_in_catalog';
+
+/**
+ * Confere uma escolha de provedor e modelo, para salvar (routes/settings.ts) e para testar
+ * (routes/test-call.ts): o provedor tem de estar disponível e o modelo, no catálogo dele. A
+ * disponibilidade vem primeiro: o provedor sem chave responde "indisponível" com qualquer modelo.
+ */
+export function refuseChoice(
+  availability: ProviderAvailability,
+  provider: SettingsProvider,
+  model: string,
+  catalog: ModelCatalog = MODEL_CATALOG,
+): ChoiceRefusal | null {
+  if (!availability[provider]) return 'provider_unavailable';
+  if (!isCatalogModel(provider, model, catalog)) return 'model_not_in_catalog';
+  return null;
+}
+
 /**
  * Os provedores na ordem do contrato, cada um com a disponibilidade e os modelos; o preço é lido
  * da tabela de preços na hora, para haver uma fonte só.

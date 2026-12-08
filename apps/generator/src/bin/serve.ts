@@ -41,7 +41,7 @@ import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
 import { resolveImageModel } from '../llm/image.ts';
 import { providerAvailability } from '../llm/catalog.ts';
-import { resolveModels } from '../llm/model.ts';
+import { resolveModel, resolveModels } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
 import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
 import { recoverInterruptedProductions } from '../productions/recover.ts';
@@ -130,6 +130,8 @@ export async function serve(
     settings: {
       installation: { defaultModel: parsed.LLM_MODEL, recipeModels: parsed.LLM_RECIPE_MODELS },
       availability: providerAvailability({ anthropic: parsed.LLM_API_KEY }),
+      // O teste de uma escolha recebe o modelo já resolvido, com a chave dentro.
+      resolveModel: (modelId) => resolveModel(modelId, parsed.LLM_API_KEY),
     },
   });
   // Sinal antes de a fila subir: não há o que parar.

@@ -133,6 +133,69 @@ describe('testCall', () => {
   });
 });
 
+describe('testCall com a escolha de provedor e modelo', () => {
+  const choice = { provider: 'anthropic', model: 'anthropic:claude-sonnet-5-5' } as const;
+  const options = (doFetch: typeof fetch) => ({
+    baseUrl: 'http://generator:8080',
+    token: TOKEN,
+    fetch: doFetch,
+  });
+
+  it('repassa o provedor e o modelo no corpo e devolve a resposta validada', async () => {
+    const { doFetch } = client(json(200, ok));
+    expect(await testCall(options(doFetch), 'Diga olá.', choice)).toEqual({ ok: true, value: ok });
+
+    const [url, init] = doFetch.mock.calls[0] ?? [];
+    expect(url).toEqual(new URL(`http://generator:8080${TEST_CALL_PATH}`));
+    expect(JSON.parse(init?.body as string)).toEqual({ prompt: 'Diga olá.', ...choice });
+  });
+
+  it.each([
+    [{ code: 'provider_not_available', message: 'Provedor indisponível: anthropic' }, null],
+    [{ code: 'provider_rejected', message: 'recusou (401)', providerStatus: 401 }, 401],
+    [{ code: 'provider_rejected', message: 'recusou (sem status)', providerStatus: null }, null],
+    [{ code: 'provider_timeout', message: 'O provedor não respondeu em 3 s' }, null],
+  ])('a falha %j volta tipada, com a razão e o status do provedor', async (error, status) => {
+    const { doFetch } = client(json(503, { error }));
+    expect(await testCall(options(doFetch), 'Diga olá.', choice)).toEqual({
+      ok: false,
+      error: {
+        kind: 'provider',
+        message: `o teste da escolha falhou com ${error.code} (HTTP 503): ${error.message}`,
+        reason: error.code,
+        providerStatus: status,
+      },
+    });
+  });
+
+  it('modelo fora do catálogo segue como erro do motor (bad_request)', async () => {
+    const body = {
+      error: { code: 'bad_request', message: 'Modelo fora do catálogo de anthropic' },
+    };
+    const { doFetch } = client(json(400, body));
+    expect(await testCall(options(doFetch), 'Diga olá.', choice)).toMatchObject({
+      ok: false,
+      error: { kind: 'generator' },
+    });
+  });
+
+  it('recusa sem o status do provedor está fora do contrato', async () => {
+    const body = { error: { code: 'provider_rejected', message: 'recusou' } };
+    const { doFetch } = client(json(503, body));
+    expect(await testCall(options(doFetch), 'Diga olá.', choice)).toMatchObject({
+      ok: false,
+      error: { kind: 'contract' },
+    });
+  });
+
+  it('escolha fora do contrato é erro de programação, não chega ao motor', async () => {
+    const { doFetch } = client(json(200, ok));
+    const invalid = { provider: 'anthropic', model: '' } as const;
+    await expect(testCall(options(doFetch), 'Diga olá.', invalid)).rejects.toThrow();
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
 describe('runRecipe', () => {
   const generate: RunRecipeRequest = {
     mode: 'generate',
