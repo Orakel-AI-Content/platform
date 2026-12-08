@@ -27,7 +27,12 @@ import {
 } from '../../src/jobs/runner.ts';
 import { generatorTasks } from '../../src/jobs/task-list.ts';
 import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
-import { settingsModels, singleModel, type ResolvedModel } from '../../src/llm/model.ts';
+import {
+  resolveModel,
+  settingsModels,
+  singleModel,
+  type ResolvedModel,
+} from '../../src/llm/model.ts';
 import { createSettingsStore } from '../../src/settings.ts';
 import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
 import { createStopNotifier, type StoppedProduction } from '../../src/productions/notify-stop.ts';
@@ -536,6 +541,62 @@ describe('configuração do provedor de IA em vigor (platform#1252)', () => {
       'completed_stage',
     );
     expect(await paid()).toHaveLength(1);
+  });
+
+  it('provedor em vigor sem chave: a etapa falha com o erro que o nomeia e a execução fica registrada como falha, sem custo', async () => {
+    const OTHER_KEYS = {
+      openai: 'sk-chave-da-openai-que-nunca-pode-vazar',
+      openrouter: 'sk-or-chave-do-openrouter-que-nunca-pode-vazar',
+    };
+    const ANTHROPIC_KEY = 'sk-ant-chave-da-anthropic-que-nunca-pode-vazar';
+    const installation = named(INSTALLATION);
+    const created: (ResolvedModel & { calls: () => number })[] = [];
+    const keys: { anthropic?: string; openai: string; openrouter: string } = { ...OTHER_KEYS };
+    const store = createSettingsStore(db);
+    const models = settingsModels(store, singleModel(installation), (id) => {
+      // A regra de verdade decide se há chave; o modelo de teste responde no lugar do provedor.
+      resolveModel(id, keys);
+      const model = named(id);
+      created.push(model);
+      return model;
+    });
+    await store.save({
+      provider: 'anthropic',
+      defaultModel: SONNET,
+      recipeModels: {},
+      savedBy: 'admin@exemplo.com',
+      savedAt: new Date(),
+    });
+    const id = await start();
+    await runStage(deps({ models }), { productionId: id, stage: 'brief' });
+
+    await expect(runStage(deps({ models }), { productionId: id, stage: 'intro' })).rejects.toThrow(
+      /anthropic/,
+    );
+    expect(installation.calls()).toBe(0);
+    expect(created).toEqual([]);
+    const failed = await paid();
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({
+      model: SONNET,
+      outcome: 'failed',
+      failureReason: 'provider_key_missing',
+      costUsd: null,
+      inputTokens: null,
+      outputTokens: null,
+    });
+    expect((await steps(id))[1]).toMatchObject({ step: 'intro', result: null, finishedAt: null });
+    const written = JSON.stringify([failed, await steps(id)]);
+    for (const key of Object.values(OTHER_KEYS)) expect(written).not.toContain(key);
+
+    // A chave volta ao ambiente e a fila repete a tentativa.
+    keys.anthropic = ANTHROPIC_KEY;
+    expect(await runStage(deps({ models }), { productionId: id, stage: 'intro' })).toBe(
+      'completed_stage',
+    );
+    const after = await paid();
+    expect(after.map((row) => row.outcome)).toEqual(['failed', 'succeeded']);
+    expect(JSON.stringify(after)).not.toContain(ANTHROPIC_KEY);
   });
 });
 

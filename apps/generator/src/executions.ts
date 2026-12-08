@@ -20,6 +20,8 @@ export const FAILURE_REASONS = [
   'provider_error',
   'invalid_output',
   'internal',
+  /** O provedor do modelo em vigor não tem chave no motor; nada foi chamado (platform#1256). */
+  'provider_key_missing',
   /** O processo caiu com a chamada em curso; fechada na partida seguinte (platform#1068). */
   'interrupted',
 ] as const;

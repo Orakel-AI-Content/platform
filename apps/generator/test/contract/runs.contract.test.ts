@@ -41,7 +41,7 @@ beforeAll(async () => {
       GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
       PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
     },
-    singleModel(resolveModel('anthropic:claude-haiku-5-5', API_KEY)),
+    singleModel(resolveModel('anthropic:claude-haiku-5-5', { anthropic: API_KEY })),
     db,
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

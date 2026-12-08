@@ -24,7 +24,13 @@ import {
   fixtureText,
 } from './llm/fixture.ts';
 import { fixtureImageModel } from './llm/image-fixture.ts';
-import { resolveModel, settingsModels, singleModel, type ModelSet } from './llm/model.ts';
+import {
+  resolveModel,
+  settingsModels,
+  singleModel,
+  type ModelSet,
+  type ResolvedModel,
+} from './llm/model.ts';
 import pg from 'pg';
 import { exampleRecipe } from './recipes/example.ts';
 import { PRODUCE_MAX_BODY_BYTES } from './routes/productions.ts';
@@ -1160,10 +1166,11 @@ describe('a configuração salva vale na geração seguinte (platform#1252)', ()
   async function withServer(
     test: (calls: Calls) => Promise<void>,
     read?: () => Promise<never>,
+    resolve: (id: string) => ResolvedModel = fake,
   ): Promise<void> {
     const log = memoryExecutionLog();
     const store = memorySettingsStore();
-    const models = settingsModels(read === undefined ? store : { read }, installation, fake);
+    const models = settingsModels(read === undefined ? store : { read }, installation, resolve);
     const srv = createGeneratorServer(ENV, models, db, undefined, {
       executions: log,
       settings: {
@@ -1203,6 +1210,28 @@ describe('a configuração salva vale na geração seguinte (platform#1252)', ()
       await new Promise((resolve) => srv.close(resolve));
     }
   }
+
+  it('provedor em vigor sem chave: 503 provider_unavailable que nomeia o provedor, com a execução registrada', async () => {
+    await withServer(
+      async ({ save, run, lastModel, rows }) => {
+        expect((await save({ defaultModel: SONNET, recipeModels: {} })).status).toBe(200);
+
+        const res = await run(EXAMPLE_RECIPE_ID);
+
+        expect(res.status).toBe(503);
+        const text = await res.text();
+        const body = ErrorResponseSchema.parse(JSON.parse(text));
+        expect(body.error.code).toBe('provider_unavailable');
+        expect(body.error.message).toContain('anthropic');
+        expect(text).not.toContain(API_KEY);
+        expect(rows()).toBe(1);
+        expect(lastModel()).toBe(SONNET);
+      },
+      undefined,
+      // A chave saiu do ambiente depois de alguém salvar; a de outro provedor não serve.
+      (id) => resolveModel(id, { openai: API_KEY }),
+    );
+  });
 
   it('sem configuração salva, as execuções registram os modelos da instalação', async () => {
     await withServer(async ({ run, lastModel }) => {

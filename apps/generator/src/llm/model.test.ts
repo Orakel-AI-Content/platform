@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SavedSettings } from '../settings.ts';
 import { memorySettingsStore } from '../testing/memory-settings.ts';
 import {
+  modelOrMissingKey,
+  ProviderKeyMissingError,
   resolveModel,
   resolveModels,
   settingsModels,
   singleModel,
+  type ModelSet,
   type ResolvedModel,
 } from './model.ts';
 
@@ -17,18 +20,53 @@ describe('resolveModel', () => {
   });
 
   it('anthropic:<modelo> usa a chave recebida', () => {
-    const resolved = resolveModel('anthropic:claude-haiku-5-5', 'chave-do-provedor');
+    const resolved = resolveModel('anthropic:claude-haiku-5-5', { anthropic: 'chave-do-provedor' });
     expect(resolved).toMatchObject({ id: 'anthropic:claude-haiku-5-5', provider: 'anthropic' });
     expect(resolved.languageModel).toMatchObject({ modelId: 'claude-haiku-5-5' });
   });
 
   it('anthropic sem chave falha sem cair no ANTHROPIC_API_KEY do processo', () => {
     expect(() => resolveModel('anthropic:claude-haiku-5-5')).toThrow(/LLM_API_KEY/);
-    expect(() => resolveModel('anthropic:claude-haiku-5-5', '')).toThrow(/LLM_API_KEY/);
+    expect(() => resolveModel('anthropic:claude-haiku-5-5', { anthropic: '' })).toThrow(
+      /LLM_API_KEY/,
+    );
   });
 
-  it.each(['openai:gpt-x', 'anthropic:', 'anthropic'])('recusa %s', (id) => {
-    expect(() => resolveModel(id, 'chave')).toThrow(/não suportado/);
+  it('escolhe a chave pelo provedor do modelo: a de outro provedor não serve', () => {
+    const others = { openai: 'chave-da-openai', openrouter: 'chave-do-openrouter' };
+    expect(() => resolveModel('anthropic:claude-haiku-5-5', others)).toThrow(
+      ProviderKeyMissingError,
+    );
+  });
+
+  it.each([
+    ['anthropic:claude-haiku-5-5', 'anthropic', 'LLM_API_KEY'],
+    ['openai:gpt-x', 'openai', 'OPENAI_API_KEY'],
+    ['openrouter:fornecedor/modelo-x', 'openrouter', 'OPENROUTER_API_KEY'],
+  ] as const)('%s sem chave: o erro leva o provedor e o modelo', (id, provider, variable) => {
+    let thrown: unknown;
+    try {
+      resolveModel(id, {});
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ProviderKeyMissingError);
+    expect(thrown).toMatchObject({ provider, modelId: id });
+    expect((thrown as Error).message).toContain(provider);
+    expect((thrown as Error).message).toContain(variable);
+  });
+
+  it.each(['openai:gpt-x', 'openrouter:fornecedor/modelo-x'])(
+    '%s com chave ainda não é suportado, e a mensagem não leva a chave',
+    (id) => {
+      const keys = { openai: 'chave-da-openai', openrouter: 'chave-do-openrouter' };
+      expect(() => resolveModel(id, keys)).toThrow(/não suportado/);
+      expect(() => resolveModel(id, keys)).not.toThrow(/chave-d/);
+    },
+  );
+
+  it.each(['gemini:modelo-x', 'anthropic:', 'anthropic'])('recusa %s', (id) => {
+    expect(() => resolveModel(id, { anthropic: 'chave' })).toThrow(/não suportado/);
   });
 });
 
@@ -36,19 +74,19 @@ describe('resolveModels', () => {
   const HAIKU = 'anthropic:claude-haiku-5-5';
 
   it('a receita do mapa usa o modelo dela; a que ele não cita, o padrão', async () => {
-    const models = resolveModels('fixture', { example: HAIKU }, 'chave-do-provedor');
+    const models = resolveModels('fixture', { example: HAIKU }, { anthropic: 'chave-do-provedor' });
     expect(models.default.id).toBe('fixture');
     expect((await models.forRecipe('example')).id).toBe(HAIKU);
     expect((await models.forRecipe('outra')).id).toBe('fixture');
   });
 
   it('sem mapa, toda receita usa o padrão', async () => {
-    const models = resolveModels(HAIKU, {}, 'chave-do-provedor');
+    const models = resolveModels(HAIKU, {}, { anthropic: 'chave-do-provedor' });
     expect(await models.forRecipe('example')).toBe(models.default);
   });
 
   it('resolve uma vez o modelo repetido', async () => {
-    const models = resolveModels(HAIKU, { example: HAIKU }, 'chave-do-provedor');
+    const models = resolveModels(HAIKU, { example: HAIKU }, { anthropic: 'chave-do-provedor' });
     expect(await models.forRecipe('example')).toBe(models.default);
   });
 
@@ -90,7 +128,7 @@ describe('settingsModels', () => {
 
   it('sem configuração salva, vale a instalação e nada é resolvido', async () => {
     resolve.mockClear();
-    const base = resolveModels(HAIKU, { example: SONNET }, KEY);
+    const base = resolveModels(HAIKU, { example: SONNET }, { anthropic: KEY });
     const models = settingsModels(memorySettingsStore(), base, resolve);
 
     expect((await models.forRecipe('example')).id).toBe(SONNET);
@@ -108,7 +146,7 @@ describe('settingsModels', () => {
   });
 
   it('a configuração salva substitui o mapa da instalação por inteiro', async () => {
-    const base = resolveModels('fixture', { example: HAIKU }, KEY);
+    const base = resolveModels('fixture', { example: HAIKU }, { anthropic: KEY });
     const models = settingsModels(memorySettingsStore(saved()), base, resolve);
 
     expect((await models.forRecipe('example')).id).toBe(SONNET);
@@ -150,9 +188,37 @@ describe('settingsModels', () => {
 
   it('rejeita o modelo salvo que não resolve', async () => {
     const models = settingsModels(memorySettingsStore(saved()), installation(), (id) =>
-      resolveModel(id, undefined),
+      resolveModel(id, {}),
     );
 
     await expect(models.forRecipe('example')).rejects.toThrow(/LLM_API_KEY/);
+  });
+});
+
+describe('modelOrMissingKey', () => {
+  it('devolve o modelo em vigor', async () => {
+    const model = resolveModel('fixture');
+    expect(await modelOrMissingKey(singleModel(model), 'example')).toBe(model);
+  });
+
+  it('provedor sem chave: devolve o erro, com o provedor e o modelo', async () => {
+    const models: ModelSet = {
+      default: resolveModel('fixture'),
+      forRecipe: () => Promise.reject(new ProviderKeyMissingError('openai', 'openai:gpt-x')),
+    };
+
+    const result = await modelOrMissingKey(models, 'example');
+
+    expect(result).toBeInstanceOf(ProviderKeyMissingError);
+    expect(result).toMatchObject({ provider: 'openai', modelId: 'openai:gpt-x' });
+  });
+
+  it('outra falha rejeita', async () => {
+    const models: ModelSet = {
+      default: resolveModel('fixture'),
+      forRecipe: () => Promise.reject(new Error('banco fora')),
+    };
+
+    await expect(modelOrMissingKey(models, 'example')).rejects.toThrow('banco fora');
   });
 });

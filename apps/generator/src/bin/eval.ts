@@ -164,7 +164,7 @@ export function resolveEvalModel(
   if (env.LLM_API_KEY === undefined) {
     return { ok: false, message: `Defina LLM_API_KEY: a avaliação roda com o modelo real (${id})` };
   }
-  return { ok: true, model: resolveModel(id, env.LLM_API_KEY) };
+  return { ok: true, model: resolveModel(id, { anthropic: env.LLM_API_KEY }) };
 }
 
 function toStep(comment: string | undefined, result: RunRecipeResult): EvalStep {

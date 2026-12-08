@@ -19,6 +19,7 @@ import { IMAGE_EXECUTION_REF } from '../llm/generate-image.ts';
 import { fixtureImageModel, fixturePng } from '../llm/image-fixture.ts';
 import { ImageProviderError, type ResolvedImageModel } from '../llm/image.ts';
 import {
+  ProviderKeyMissingError,
   resolveModel,
   settingsModels,
   singleModel,
@@ -341,6 +342,33 @@ describe('regenerateImage', () => {
     expect(log.rows[1]?.close).toMatchObject({ outcome: 'failed', reason: 'provider_error' });
     expect(store.objects.size).toBe(0);
     expect(calls).toHaveLength(0);
+  });
+
+  it('provedor em vigor sem chave: erro que o nomeia, execução da receita falha e nenhuma imagem', async () => {
+    const generate = vi.fn<ResolvedImageModel['generate']>();
+    const models: ModelSet = {
+      default: resolveModel('fixture'),
+      forRecipe: () =>
+        Promise.reject(new ProviderKeyMissingError('openrouter', 'openrouter:fornecedor/modelo-x')),
+    };
+
+    const result = await run(REQUEST, {
+      models,
+      imageModel: { ...fixtureImageModel(), generate },
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'provider_unavailable' });
+    expect(result.ok ? '' : result.message).toContain('openrouter');
+    expect(generate).not.toHaveBeenCalled();
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]?.open.model).toBe('openrouter:fornecedor/modelo-x');
+    expect(log.rows[0]?.close).toMatchObject({
+      outcome: 'failed',
+      reason: 'provider_key_missing',
+      usage: null,
+      costUsd: null,
+    });
+    expect(store.objects.size).toBe(0);
   });
 
   it('configuração do provedor ilegível: internal, sem chamar o LLM, a imagem nem abrir execução', async () => {

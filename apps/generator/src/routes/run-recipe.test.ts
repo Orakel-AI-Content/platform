@@ -165,14 +165,14 @@ describe('runRecipe', () => {
       expect(log.rows).toHaveLength(0);
     });
 
-    it('modelo salvo que não resolve: o mesmo erro, sem a chave na resposta nem no log', async () => {
+    it('modelo salvo que o motor não sabe chamar: o mesmo erro, sem a chave na resposta nem no log', async () => {
       const doGenerate = vi.fn<DoGenerate>();
       const { logger, output } = captureLogger();
-      // Modelo da Anthropic salvo e o motor sem LLM_API_KEY: não há como resolver.
+      // OpenAI salva e com chave, mas ainda sem implementação no motor: não há como resolver.
       const models = settingsModels(
-        memorySettingsStore(SAVED),
+        memorySettingsStore({ ...SAVED, provider: 'openai', defaultModel: 'openai:gpt-x' }),
         singleModel(anthropicLike(doGenerate)),
-        (id) => resolveModel(id, undefined),
+        (id) => resolveModel(id, { openai: API_KEY }),
       );
 
       const result = await run(models, GENERATE, { logger });
@@ -183,6 +183,93 @@ describe('runRecipe', () => {
       expect(JSON.stringify(result)).not.toContain(API_KEY);
       expect(output()).not.toContain(API_KEY);
       expect(output()).toContain('modelo em vigor indisponível');
+    });
+  });
+
+  describe('provedor em vigor sem chave (platform#1256)', () => {
+    const KEYS = {
+      anthropic: 'sk-ant-chave-da-anthropic-que-nunca-pode-vazar',
+      openai: 'sk-chave-da-openai-que-nunca-pode-vazar',
+      openrouter: 'sk-or-chave-do-openrouter-que-nunca-pode-vazar',
+    };
+    const CASES = [
+      ['anthropic', 'anthropic:claude-sonnet-5-5'],
+      ['openai', 'openai:gpt-x'],
+      ['openrouter', 'openrouter:fornecedor/modelo-x'],
+    ] as const;
+
+    describe.each(CASES)('%s', (provider, modelId) => {
+      it.each([
+        ['generate', GENERATE],
+        ['adjust', ADJUST],
+      ])(
+        '%s: erro que nomeia o provedor, execução falha sem custo e nenhuma chamada',
+        async (_, body) => {
+          const doGenerate = vi.fn<DoGenerate>();
+          const { logger, output } = captureLogger();
+          // Os outros provedores têm chave; só o que está em vigor ficou sem.
+          const keys = { ...KEYS, [provider]: undefined };
+          const models = settingsModels(
+            memorySettingsStore({
+              provider,
+              defaultModel: modelId,
+              recipeModels: {},
+              savedBy: 'admin@orakel.test',
+              savedAt: new Date('2026-12-08T12:00:00Z'),
+            }),
+            singleModel(anthropicLike(doGenerate)),
+            (id) => resolveModel(id, keys),
+          );
+
+          const result = await run(models, body, { logger });
+
+          expect(result).toMatchObject({ ok: false, code: 'provider_unavailable' });
+          expect(result.ok ? '' : result.message).toContain(provider);
+          expect(doGenerate).not.toHaveBeenCalled();
+          expect(fetchSpy).not.toHaveBeenCalled();
+          expect(log.rows).toHaveLength(1);
+          expect(log.rows[0]?.open.model).toBe(modelId);
+          expect(log.rows[0]?.close).toMatchObject({
+            outcome: 'failed',
+            reason: 'provider_key_missing',
+            model: modelId,
+            usage: null,
+            costUsd: null,
+          });
+          // Nenhum valor de chave na resposta, no log nem no que iria para o banco.
+          const written = [JSON.stringify(result), output(), JSON.stringify(log.rows)].join('\n');
+          for (const key of Object.values(KEYS)) expect(written).not.toContain(key);
+        },
+      );
+    });
+
+    it('a geração seguinte funciona quando a chave volta, sem reiniciar o motor', async () => {
+      const doGenerate = vi.fn<DoGenerate>(() =>
+        Promise.resolve(answer(JSON.stringify({ text: 'Um site de receitas veganas.' }))),
+      );
+      const keys: { anthropic?: string } = {};
+      const models = settingsModels(
+        memorySettingsStore({
+          provider: 'anthropic',
+          defaultModel: 'anthropic:claude-sonnet-5-5',
+          recipeModels: {},
+          savedBy: 'admin@orakel.test',
+          savedAt: new Date('2026-12-08T12:00:00Z'),
+        }),
+        singleModel(anthropicLike(doGenerate)),
+        (id) => {
+          resolveModel(id, keys);
+          return anthropicLike(doGenerate);
+        },
+      );
+
+      expect(await run(models, GENERATE)).toMatchObject({
+        ok: false,
+        code: 'provider_unavailable',
+      });
+      keys.anthropic = KEYS.anthropic;
+      expect(await run(models, GENERATE)).toMatchObject({ ok: true });
+      expect(log.rows.map((row) => row.close?.outcome)).toEqual(['failed', 'succeeded']);
     });
   });
 
