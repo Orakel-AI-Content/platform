@@ -228,7 +228,7 @@ describe('openrouterSearch', () => {
   });
 
   it('usa só a ferramenta de busca do OpenRouter, com o motor exa e os tetos no pedido', () => {
-    const { tools, providerOptions } = openrouterSearch();
+    const { tools, providerOptions, readsResponseBody } = openrouterSearch();
     expect(Object.keys(tools)).toEqual(['web_search']);
     expect(tools['web_search']).toMatchObject({
       type: 'provider',
@@ -236,6 +236,8 @@ describe('openrouterSearch', () => {
       args: { engine: 'exa', maxResults: 5, maxUses: 5 },
     });
     expect(providerOptions).toBeUndefined();
+    // A contagem das buscas vem do corpo bruto, que a chamada precisa pedir ao AI SDK.
+    expect(readsResponseBody).toBe(true);
     expect(() => {
       assertReadOnlyTools(tools);
     }).not.toThrow();

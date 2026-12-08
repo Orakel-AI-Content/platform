@@ -11,6 +11,7 @@ import {
   FIXTURE_PAGE,
   fixtureSearch,
   openaiSearch,
+  openrouterSearch,
   type WebSearch,
 } from '../llm/search.ts';
 import { costUsd, WEB_SEARCH_PRICE_USD } from '../pricing.ts';
@@ -418,6 +419,128 @@ describe('generateLogged com leitura externa pela OpenAI', () => {
     const tokens = costUsd(MODEL_ID, usage);
     expect(tokens).not.toBeNull();
     expect(log.rows[0]?.close?.costUsd).toBeCloseTo(tokens! + 2 * WEB_SEARCH_PRICE_USD.openai, 12);
+  });
+});
+
+describe('generateLogged com leitura externa pelo OpenRouter', () => {
+  const MODEL_ID = 'openrouter:anthropic/claude-haiku-5.5';
+
+  /** Resposta do `/chat/completions`: a saída em JSON, as anotações e as buscas no `usage`. */
+  function chatResponse(
+    searches: number | undefined,
+    citations: readonly { url: string; title?: string }[] = [],
+    output: unknown = OUTPUT,
+  ): Response {
+    return Response.json({
+      id: 'gen-1',
+      object: 'chat.completion',
+      created: 1,
+      model: 'anthropic/claude-haiku-5.5',
+      choices: [
+        {
+          index: 0,
+          finish_reason: 'stop',
+          message: {
+            role: 'assistant',
+            content: JSON.stringify(output),
+            annotations: citations.map((url_citation) => ({ type: 'url_citation', url_citation })),
+          },
+        },
+      ],
+      usage: {
+        prompt_tokens: USAGE.input_tokens,
+        completion_tokens: USAGE.output_tokens,
+        total_tokens: USAGE.input_tokens + USAGE.output_tokens,
+        ...(searches === undefined
+          ? {}
+          : { server_tool_use_details: { web_search_requests: searches } }),
+      },
+    });
+  }
+
+  /** O modelo do OpenRouter de verdade (`resolveModel`), com o `fetch` global simulado. */
+  function openrouterWithFakeFetch(response: () => Response) {
+    const requests: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', (_url: string | URL | Request, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? init.body : '';
+      requests.push(JSON.parse(body) as Record<string, unknown>);
+      return Promise.resolve(response());
+    });
+    return { model: resolveModel(MODEL_ID, { openrouter: 'chave' }), requests };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('manda só a busca do OpenRouter, com o motor exa, 5 resultados e o teto de 5 buscas', async () => {
+    const { model, requests } = openrouterWithFakeFetch(() => chatResponse(0));
+    const { deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(openrouterSearch()));
+
+    expect(result.ok).toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.['tools']).toEqual([
+      { type: 'openrouter:web_search', engine: 'exa', max_results: 5, max_uses: 5 },
+    ]);
+  });
+
+  it('sem leitura externa, o pedido não leva ferramenta', async () => {
+    const { model, requests } = openrouterWithFakeFetch(() => chatResponse(undefined));
+    const { deps } = logged();
+
+    await generateLogged(deps, model, OPENING, call());
+
+    expect(requests[0]?.['tools'] ?? []).toEqual([]);
+  });
+
+  it('soma ao custo dos tokens o das buscas informadas e devolve as fontes das anotações, não as do texto', async () => {
+    const cited = { text: 'Segundo https://inventado.example/fonte, pode-se podar em julho.' };
+    const { model } = openrouterWithFakeFetch(() =>
+      chatResponse(
+        2,
+        [
+          { url: 'https://a.example/poda', title: 'Poda' },
+          { url: 'https://b.example/inverno' },
+          { url: 'https://a.example/poda', title: 'Poda, de novo' },
+        ],
+        cited,
+      ),
+    );
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(openrouterSearch()));
+
+    expect(result).toMatchObject({
+      ok: true,
+      generated: {
+        output: cited,
+        searches: 2,
+        pages: [
+          { url: 'https://a.example/poda', title: 'Poda' },
+          { url: 'https://b.example/inverno', title: 'https://b.example/inverno' },
+        ],
+      },
+    });
+    const usage = { inputTokens: USAGE.input_tokens, outputTokens: USAGE.output_tokens };
+    const tokens = costUsd(MODEL_ID, usage);
+    expect(tokens).not.toBeNull();
+    expect(log.rows[0]?.close?.costUsd).toBeCloseTo(
+      tokens! + 2 * WEB_SEARCH_PRICE_USD.openrouter,
+      12,
+    );
+  });
+
+  it('sem a contagem na resposta, nenhuma busca é somada ao custo', async () => {
+    const { model } = openrouterWithFakeFetch(() => chatResponse(undefined));
+    const { log, deps } = logged();
+
+    const result = await generateLogged(deps, model, OPENING, call(openrouterSearch()));
+
+    expect(result).toMatchObject({ ok: true, generated: { searches: 0, pages: [] } });
+    const usage = { inputTokens: USAGE.input_tokens, outputTokens: USAGE.output_tokens };
+    expect(log.rows[0]?.close?.costUsd).toBe(costUsd(MODEL_ID, usage));
   });
 });
 

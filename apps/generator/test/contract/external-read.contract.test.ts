@@ -107,9 +107,8 @@ async function runWebStage(model: ResolvedModel) {
   return { outcome, step, rows };
 }
 
-// PROVISÓRIO (platform#1259; sai na workspace#202).
-describe('leitura externa com provedor sem busca no motor (platform#1259)', () => {
-  it('OpenRouter: a etapa conclui sem ferramenta, sem página da busca fixture e com o custo só dos tokens', async () => {
+describe('leitura externa pelo OpenRouter (platform#1262)', () => {
+  it('a etapa leva só a busca do OpenRouter, grava as fontes das anotações e soma as buscas ao custo', async () => {
     let tools: unknown;
     const languageModel = new MockLanguageModelV4({
       provider: 'openrouter.chat',
@@ -117,18 +116,31 @@ describe('leitura externa com provedor sem busca no motor (platform#1259)', () =
       doGenerate: (options) => {
         tools = options.tools;
         return Promise.resolve({
-          content: [{ type: 'text', text: JSON.stringify(OUTPUT) }],
+          content: [
+            { type: 'text', text: JSON.stringify(OUTPUT) },
+            // As anotações `url_citation`, como o pacote do OpenRouter as devolve.
+            ...['https://a.example/poda', 'https://a.example/poda'].map((url) => ({
+              type: 'source' as const,
+              sourceType: 'url' as const,
+              id: url,
+              url,
+              title: 'Poda de inverno',
+            })),
+          ],
           finishReason: { unified: 'stop', raw: undefined },
           usage: {
             inputTokens: { total: 50, noCache: 50, cacheRead: undefined, cacheWrite: undefined },
             outputTokens: { total: 7, text: 7, reasoning: undefined },
           },
-          response: { modelId: 'fornecedor/modelo-x' },
+          response: {
+            modelId: 'anthropic/claude-haiku-5.5',
+            body: { usage: { server_tool_use_details: { web_search_requests: 3 } } },
+          },
           warnings: [],
         });
       },
     });
-    const id = 'openrouter:fornecedor/modelo-x';
+    const id = 'openrouter:anthropic/claude-haiku-5.5';
 
     const { outcome, step, rows } = await runWebStage({
       id,
@@ -138,8 +150,18 @@ describe('leitura externa com provedor sem busca no motor (platform#1259)', () =
 
     expect(outcome).toBe('completed_production');
     expect(languageModel.doGenerateCalls).toHaveLength(1);
-    expect(tools ?? []).toEqual([]);
-    expect(step?.result).toEqual({ ...(OUTPUT as object), pages: [] });
+    expect(tools).toMatchObject([
+      {
+        type: 'provider',
+        name: 'web_search',
+        id: 'openrouter.web_search',
+        args: { engine: 'exa', maxResults: 5, maxUses: 5 },
+      },
+    ]);
+    expect(step?.result).toEqual({
+      ...(OUTPUT as object),
+      pages: [{ url: 'https://a.example/poda', title: 'Poda de inverno' }],
+    });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       stepId: step?.id,
@@ -148,8 +170,41 @@ describe('leitura externa com provedor sem busca no motor (platform#1259)', () =
       inputTokens: 50,
       outputTokens: 7,
     });
-    // Nenhuma busca cobrada: o custo é o dos tokens (desconhecido enquanto o modelo não tem preço).
-    expect(rows[0]?.costUsd).toEqual(costUsd(id, { inputTokens: 50, outputTokens: 7 }));
+    // Três buscas pelo preço do OpenRouter, somadas ao custo dos tokens.
+    const tokens = costUsd(id, { inputTokens: 50, outputTokens: 7 });
+    expect(tokens).not.toBeNull();
+    expect(rows[0]?.costUsd).toBeCloseTo(tokens! + 3 * WEB_SEARCH_PRICE_USD.openrouter, 5);
+  });
+
+  it('com o preço do modelo desconhecido, o custo da execução fica nulo', async () => {
+    const languageModel = new MockLanguageModelV4({
+      provider: 'openrouter.chat',
+      modelId: 'fornecedor/modelo-x',
+      doGenerate: () =>
+        Promise.resolve({
+          content: [{ type: 'text', text: JSON.stringify(OUTPUT) }],
+          finishReason: { unified: 'stop', raw: undefined },
+          usage: {
+            inputTokens: { total: 50, noCache: 50, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 7, text: 7, reasoning: undefined },
+          },
+          response: {
+            modelId: 'fornecedor/modelo-x',
+            body: { usage: { server_tool_use_details: { web_search_requests: 1 } } },
+          },
+          warnings: [],
+        }),
+    });
+
+    const { outcome, rows } = await runWebStage({
+      id: 'openrouter:fornecedor/modelo-x',
+      provider: 'openrouter',
+      languageModel,
+    });
+
+    expect(outcome).toBe('completed_production');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ outcome: 'succeeded', costUsd: null });
   });
 });
 

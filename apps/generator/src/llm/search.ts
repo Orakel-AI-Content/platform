@@ -89,6 +89,11 @@ export type WebSearch = {
   readonly tools: ToolSet;
   /** Opções de provedor da chamada que a busca exige (o teto da OpenAI); somam-se às do modelo. */
   readonly providerOptions?: ProviderOptions;
+  /**
+   * A busca lê o corpo bruto da resposta do provedor (`SearchStep.response.body`). O AI SDK só o
+   * guarda nos passos quando a chamada pede (`include.responseBody`).
+   */
+  readonly readsResponseBody?: true;
   /** Buscas cobradas na chamada, somadas sobre os passos. */
   readonly billableSearches: (steps: readonly SearchStep[]) => number;
   /** Páginas consultadas na chamada, tiradas dos resultados das ferramentas, sem repetição. */
@@ -250,6 +255,8 @@ export function openrouterSearch(): WebSearch {
   return {
     provider: 'openrouter',
     tools: { web_search: openrouter.tools.webSearch(args) },
+    // A contagem das buscas só vem no `usage` do corpo bruto.
+    readsResponseBody: true,
     billableSearches: (steps) => steps.reduce((sum, step) => sum + openrouterSearches(step), 0),
     pages: (steps) => uniquePages(steps.flatMap(openrouterFound)),
   };
