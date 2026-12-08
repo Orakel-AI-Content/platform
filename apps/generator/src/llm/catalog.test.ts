@@ -1,0 +1,75 @@
+import { SETTINGS_PROVIDERS } from '@orakel/generator-contract';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_LLM_MODEL } from '../env.ts';
+import { PRICING } from '../pricing.ts';
+import {
+  isCatalogModel,
+  MODEL_CATALOG,
+  providerAvailability,
+  providerStatuses,
+} from './catalog.ts';
+
+const NONE = { anthropic: false, openai: false, openrouter: false };
+
+describe('catálogo de modelos', () => {
+  it('todo modelo tem o prefixo do provedor dele e não se repete', () => {
+    for (const provider of SETTINGS_PROVIDERS) {
+      const models: readonly string[] = MODEL_CATALOG[provider];
+      expect(new Set(models).size).toBe(models.length);
+      for (const model of models) expect(model.startsWith(`${provider}:`)).toBe(true);
+    }
+  });
+
+  it('o modelo padrão da instalação está no catálogo da Anthropic, com preço', () => {
+    expect(isCatalogModel('anthropic', DEFAULT_LLM_MODEL)).toBe(true);
+    expect(PRICING[DEFAULT_LLM_MODEL]).toBeDefined();
+  });
+
+  it('o modo simulado e modelo de outro provedor ficam fora', () => {
+    expect(isCatalogModel('anthropic', 'fixture')).toBe(false);
+    expect(isCatalogModel('openai', DEFAULT_LLM_MODEL)).toBe(false);
+  });
+});
+
+describe('providerAvailability', () => {
+  it('a Anthropic fica disponível só com chave', () => {
+    expect(providerAvailability({ anthropic: 'sk-ant-chave' }).anthropic).toBe(true);
+    expect(providerAvailability({ anthropic: undefined }).anthropic).toBe(false);
+    expect(providerAvailability({ anthropic: '' }).anthropic).toBe(false);
+    expect(providerAvailability({})).toEqual(NONE);
+  });
+
+  it('provedor sem implementação no motor fica indisponível mesmo com chave', () => {
+    expect(providerAvailability({ openai: 'sk-chave', openrouter: 'sk-or-chave' })).toEqual(NONE);
+  });
+});
+
+describe('providerStatuses', () => {
+  it('devolve os três provedores na ordem do contrato, com a disponibilidade', () => {
+    const statuses = providerStatuses({ ...NONE, anthropic: true });
+    expect(statuses.map((status) => status.id)).toEqual([...SETTINGS_PROVIDERS]);
+    expect(statuses.map((status) => status.available)).toEqual([true, false, false]);
+  });
+
+  it('traz o preço cadastrado, ou nulo quando o modelo não tem preço', () => {
+    const [anthropic] = providerStatuses(NONE);
+    expect(anthropic?.models.find((model) => model.id === DEFAULT_LLM_MODEL)?.price).toEqual({
+      inputUsdPerMillion: PRICING[DEFAULT_LLM_MODEL].input,
+      outputUsdPerMillion: PRICING[DEFAULT_LLM_MODEL].output,
+    });
+    const unpriced = anthropic?.models.filter((model) => model.price === null) ?? [];
+    expect(unpriced.length).toBeGreaterThan(0);
+  });
+
+  it('usa a tabela e o catálogo recebidos', () => {
+    const statuses = providerStatuses(
+      NONE,
+      { 'openai:modelo-a': { input: 1, output: 2 } },
+      { anthropic: [], openai: ['openai:modelo-a', 'openai:modelo-b'], openrouter: [] },
+    );
+    expect(statuses[1]?.models).toEqual([
+      { id: 'openai:modelo-a', price: { inputUsdPerMillion: 1, outputUsdPerMillion: 2 } },
+      { id: 'openai:modelo-b', price: null },
+    ]);
+  });
+});
