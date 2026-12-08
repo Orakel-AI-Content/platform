@@ -98,6 +98,9 @@ gerais no `CLAUDE.md` da raiz.
   `src/llm/search.ts`, por provedor: a busca, com ou sem a leitura de página, e nada mais (ADR
   0035 da raiz). Nunca acrescente ferramenta a uma chamada nem passe ferramenta por parâmetro;
   outro provedor de busca ou outra versão das ferramentas muda a ADR.
+  O que a busca exige da chamada (o teto da OpenAI, `max_tool_calls`) também fica na busca
+  (`WebSearch.providerOptions`); as fontes vêm sempre do que a ferramenta devolveu, nunca das
+  citações do texto.
 - Conteúdo de fora (página lida na web, anexo) só entra no pedido ao LLM como material de
   consulta, pelo parâmetro `references` do `buildRecipePrompt`: nunca no `system`, nunca como
   instrução extra, nunca concatenado à mão. Não mude o bloco nem a regra dele sem rodar

@@ -140,8 +140,13 @@ segundo `:` (`openrouter:<fornecedor>/<modelo>:<variante>`). O `resolveModel` se
 primeiro `:`: o resto vai inteiro ao provedor (`@openrouter/ai-sdk-provider`), e a execução
 guarda `openrouter:` mais o modelo que respondeu. A chamada é a mesma das outras
 (`src/recipes/generate.ts`): saída estruturada, uma tentativa só e os mesmos erros do contrato.
-A OpenAI e o OpenRouter ainda não têm busca na web no motor. Provisoriamente (platform#1259; sai
-na workspace#202), o `searchFor` de `src/llm/search.ts` devolve "sem busca" para eles, e a etapa
+A OpenAI pesquisa na web pela busca dela (platform#1263): a ferramenta `web_search` do provedor,
+uma só, que busca e, nos modelos de raciocínio, também abre a página, com o teto único de 15
+chamadas por pedido (`max_tool_calls`) e as fontes tiradas da lista de endereços que a ferramenta
+consultou (`sources`, sem título: o título da fonte é o endereço), nunca das citações do texto
+(ADR 0035 da raiz). O OpenRouter ainda não tem busca na web no motor. Provisoriamente
+(platform#1259; sai na workspace#202), o `searchFor` de `src/llm/search.ts` devolve "sem busca"
+para ele, e a etapa
 de uma produção e a avaliação de uma receita que lê a web (`readsWeb`) seguem pela chamada sem
 ferramentas: o modelo responde só com o que sabe e com o que o pedido traz, sem página
 consultada e sem busca cobrada. Nunca caem na busca `fixture`.
@@ -175,7 +180,8 @@ atende o modelo: vale o da empresa listada primeiro na página do modelo, e o co
 entrada diz qual foi.
 
 A busca na web tem preço por busca, por provedor (`WEB_SEARCH_PRICE_USD`: US$ 10 por 1.000 na
-Anthropic, zero no `fixture`). `costWithSearchesUsd(modelo, uso, buscas)` soma esse valor ao
+Anthropic e na OpenAI, zero no `fixture`). Na OpenAI, a busca cobrada é a ação `search` da
+ferramenta; abrir ou procurar na página não entra na conta. `costWithSearchesUsd(modelo, uso, buscas)` soma esse valor ao
 custo dos tokens, e o resultado continua desconhecido se o custo dos tokens for. A leitura de
 página não tem preço à parte, só os tokens (ADR 0035 da raiz).
 
@@ -445,17 +451,17 @@ rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com `fixtur
 a chave do provedor do modelo, o comando recusa e diz qual variável (`LLM_API_KEY` para a
 Anthropic, `OPENAI_API_KEY` para a OpenAI, `OPENROUTER_API_KEY` para o OpenRouter, como em
 `LLM_MODEL=openrouter:<fornecedor>/<modelo> OPENROUTER_API_KEY=<sua chave> pnpm eval example`).
-Receita que lê a web roda sem web com a OpenAI e com o OpenRouter (o motor ainda não tem a busca
-deles; provisório até a workspace#202), e o comando avisa. Cada chamada vai ao provedor e tem
+Receita que lê a web roda sem web com o OpenRouter (o motor ainda não tem a busca dele;
+provisório até a workspace#202), e o comando avisa. Cada chamada vai ao provedor e tem
 custo; uma rodada da receita de exemplo são 4 chamadas curtas, uma da receita de teste do
 material de consulta, 3, uma da receita do perfil do site, 5, uma da receita de sugestões de
 pauta, 2, e uma da receita de pesquisa do artigo, 2, com as buscas cobradas à parte.
 
 Receita que lê a web (`readsWeb`, como a de pesquisa do artigo): a avaliação faz cada chamada com
 a busca do provedor do modelo, como a etapa do pipeline (até 5 buscas e 10 leituras por
-chamada), e grava em cada passo também as páginas consultadas (`pages`, endereço e título), para
+chamada na Anthropic; até 15 chamadas da ferramenta na OpenAI), e grava em cada passo também as páginas consultadas (`pages`, endereço e título), para
 quem revisa conferir de onde o roteiro saiu. As buscas são cobradas de quem roda. Com um modelo
-da OpenAI ou do OpenRouter, que ainda não têm busca no motor, a receita roda sem ferramentas,
+do OpenRouter, que ainda não tem busca no motor, a receita roda sem ferramentas,
 o passo sai sem `pages` e o comando avisa que foi sem web (provisório, platform#1259). A rota de
 executar receita nunca liga a web; quem passa a busca ao `runRecipe` é só a avaliação.
 
@@ -638,13 +644,14 @@ roteiro e, como fontes, exatamente as páginas que a leitura externa devolveu. S
 consultada, a etapa falha e tenta de novo.
 
 Pesquisa provisória sem web (platform#1259; sai na workspace#202): quando o provedor do modelo da
-receita de pesquisa não tem busca no motor (OpenAI e OpenRouter), a etapa `research` roda sem
+receita de pesquisa não tem busca no motor (o OpenRouter), a etapa `research` roda sem
 ferramentas e grava `{ outline, sources: [], searched: false }`; o log da etapa (`warn`,
 `reason: provider_without_search`) traz o provedor, o modelo e a receita, nada do pedido. Só com
 `searched: false` o `ResearchResultSchema` aceita a lista de fontes vazia: sem o campo, ou com
 busca, a fonte continua obrigatória. As etapas seguintes aceitam a lista vazia, a consulta das
 fontes do conteúdo responde `sources: []`, e, como todo link do corpo tem de estar entre as
-fontes, o artigo sai sem links. Com a Anthropic e com `fixture`, nada muda.
+fontes, o artigo sai sem links. Com a Anthropic, a OpenAI e `fixture`, nada disso vale: a pesquisa
+busca na web e grava as fontes.
 
 A etapa `write` (platform#1173) vem depois: com as seções exigidas, escreve só os tipos de
 `blockTypes` do pedido que o motor sabe escrever (`text`, `toc`, `quote` e `faq`; `image` fica de
