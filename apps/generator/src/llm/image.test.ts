@@ -1,11 +1,17 @@
 import { inflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FIXTURE_IMAGE_MEDIA_TYPE, fixturePng } from './image-fixture.ts';
+import type { SettingsToSave } from '../settings.ts';
+import { memorySettingsStore } from '../testing/memory-settings.ts';
+import { FIXTURE_IMAGE_MEDIA_TYPE, fixtureImageModel, fixturePng } from './image-fixture.ts';
 import {
   IMAGE_ASPECT_RATIOS,
   ImageProviderError,
+  ImageProviderKeyMissingError,
+  imageModelOrMissingKey,
   resolveImageModel,
+  settingsImageModel,
   type ImageAspectRatio,
+  type ResolvedImageModel,
 } from './image.ts';
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -105,5 +111,108 @@ describe('ImageProviderError', () => {
     const error = new ImageProviderError(429);
     expect(error.statusCode).toBe(429);
     expect(error.message).toBe('O provedor de imagem recusou a chamada (429)');
+  });
+});
+
+describe('ImageProviderKeyMissingError', () => {
+  it('o resolveImageModel o lança com o provedor, o modelo e a variável, sem valor', () => {
+    const id = 'openrouter:black-forest-labs/flux-3-1-image';
+    let caught: unknown;
+    try {
+      resolveImageModel(id, { google: 'chave-do-google' });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ImageProviderKeyMissingError);
+    expect(caught).toMatchObject({ provider: 'openrouter', modelId: id });
+    expect((caught as Error).message).toBe(
+      'O provedor de imagem openrouter está sem chave no motor (OPENROUTER_API_KEY)',
+    );
+    expect((caught as Error).message).not.toContain('chave-do-google');
+  });
+});
+
+describe('settingsImageModel', () => {
+  const GEMINI = 'google:gemini-nano-banana-2.1';
+  const FLUX = 'openrouter:black-forest-labs/flux-3-1-image';
+
+  const saved = (image?: SettingsToSave['image']): SettingsToSave => ({
+    provider: 'anthropic',
+    defaultModel: 'anthropic:claude-sonnet-5-5',
+    recipeModels: {},
+    savedBy: 'admin@orakel.test',
+    savedAt: new Date('2026-12-08T12:00:00Z'),
+    ...(image === undefined ? {} : { image }),
+  });
+  /** Resolve sem rede: o id pedido com o modelo fixture por baixo. */
+  const resolve = vi.fn((id: string): ResolvedImageModel => ({
+    ...fixtureImageModel(),
+    id,
+    provider: 'openrouter',
+  }));
+  const installation = fixtureImageModel();
+
+  it('sem configuração salva, vale a instalação e nada é resolvido', async () => {
+    resolve.mockClear();
+    const images = settingsImageModel(memorySettingsStore(), installation, resolve);
+
+    expect(await images.current()).toBe(installation);
+    expect(images.installation).toBe(installation);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('com a configuração de texto salva sem escolha de imagem, vale a instalação', async () => {
+    resolve.mockClear();
+    const images = settingsImageModel(memorySettingsStore(saved()), installation, resolve);
+
+    expect(await images.current()).toBe(installation);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('lê a configuração a cada chamada: a troca vale na seguinte', async () => {
+    const store = memorySettingsStore();
+    const read = vi.spyOn(store, 'read');
+    const images = settingsImageModel(store, installation, resolve);
+
+    expect((await images.current()).id).toBe('fixture');
+    await store.save(saved({ provider: 'openrouter', model: FLUX }));
+    expect((await images.current()).id).toBe(FLUX);
+    await store.save(saved({ provider: 'google', model: GEMINI }));
+    expect((await images.current()).id).toBe(GEMINI);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('cria uma vez o modelo de cada id, sem deixar de ler a configuração', async () => {
+    resolve.mockClear();
+    const store = memorySettingsStore(saved({ provider: 'openrouter', model: FLUX }));
+    const read = vi.spyOn(store, 'read');
+    const images = settingsImageModel(store, installation, resolve);
+
+    const first = await images.current();
+    const second = await images.current();
+
+    expect(second).toBe(first);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('com o provedor salvo sem chave, o imageModelOrMissingKey devolve o erro que o nomeia', async () => {
+    const store = memorySettingsStore(saved({ provider: 'google', model: GEMINI }));
+    const images = settingsImageModel(store, installation, (id) =>
+      resolveImageModel(id, { openrouter: 'chave-do-openrouter' }),
+    );
+
+    const model = await imageModelOrMissingKey(images);
+
+    expect(model).toBeInstanceOf(ImageProviderKeyMissingError);
+    expect(model).toMatchObject({ provider: 'google', modelId: GEMINI });
+  });
+
+  it('configuração ilegível rejeita, no imageModelOrMissingKey também', async () => {
+    const store = memorySettingsStore();
+    vi.spyOn(store, 'read').mockRejectedValue(new Error('banco fora'));
+    const images = settingsImageModel(store, installation, resolve);
+
+    await expect(imageModelOrMissingKey(images)).rejects.toThrow('banco fora');
   });
 });

@@ -7,7 +7,8 @@
 // A escolha de imagem (workspace#205) vai junto, com origem própria: a salva ou, enquanto ninguém
 // a salvou (mesmo com a de texto salva), o IMAGE_MODEL da instalação como está. O pedido sem
 // `image` mantém a escolha de imagem já salva; com ela, vale a mesma recusa, pelo catálogo de
-// imagem. Nesta rota a escolha só é guardada: a geração ainda usa o IMAGE_MODEL (platform#1275).
+// imagem. A geração lê a escolha de imagem salva a cada imagem (llm/image.ts,
+// `settingsImageModel`; platform#1275).
 //
 // Salvar recusa com bad_request, sem gravar: provedor indisponível, modelo fora do catálogo do
 // provedor escolhido (o modelo por receita é sempre desse provedor) e receita fora do registro.

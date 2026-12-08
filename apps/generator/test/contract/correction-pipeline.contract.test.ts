@@ -18,6 +18,7 @@ import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue } from '../../src/jobs/runner.ts';
 import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
+import { singleImageModel } from '../../src/llm/image.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import {
   ASSESS_STAGE_ID,
@@ -65,7 +66,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
   return {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
-    imageModel: fixtureImageModel(),
+    imageModels: singleImageModel(fixtureImageModel()),
     storeImage: () => Promise.reject(new Error('guarda de imagem inesperada')),
     log: createExecutionLog(db),
     logger,

@@ -13,6 +13,7 @@ import { ERROR_TEST_MESSAGE, ERROR_TEST_TASK } from '../../src/jobs/tasks/error-
 import { memoryExecutionLog } from '../../src/testing/memory-executions.ts';
 import { createTempDatabase, runMigrateCommand, type TempDatabase } from './helpers.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
+import { singleImageModel } from '../../src/llm/image.ts';
 
 // O comando de erro de teste contra a fila de verdade (generator_worker): o runner do motor pega o
 // job, a falha definitiva passa pelo reportJobFailures uma vez e o comando a confirma e tira o job.
@@ -41,7 +42,7 @@ describe('erro de teste do motor', () => {
         logger,
         db: createDb(db.pool),
         models: singleModel(resolveModel('fixture')),
-        imageModel: fixtureImageModel(),
+        imageModels: singleImageModel(fixtureImageModel()),
         log: memoryExecutionLog(),
         stallMinutes: 60,
         maxAttempts: 3,

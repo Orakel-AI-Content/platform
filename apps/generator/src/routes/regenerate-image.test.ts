@@ -17,7 +17,14 @@ import {
 import { FIXTURE_RECIPE_OUTPUTS } from '../llm/fixture.ts';
 import { IMAGE_EXECUTION_REF } from '../llm/generate-image.ts';
 import { fixtureImageModel, fixturePng } from '../llm/image-fixture.ts';
-import { ImageProviderError, type ResolvedImageModel } from '../llm/image.ts';
+import {
+  ImageProviderError,
+  resolveImageModel,
+  settingsImageModel,
+  singleImageModel,
+  type ImageModelSource,
+  type ResolvedImageModel,
+} from '../llm/image.ts';
 import {
   ProviderKeyMissingError,
   resolveModel,
@@ -28,6 +35,7 @@ import {
 } from '../llm/model.ts';
 import { StageError } from '../pipelines/pipeline.ts';
 import { anotherImageRequest, articleImagePlanRecipe } from '../recipes/article-image-plan.ts';
+import { memorySettingsStore } from '../testing/memory-settings.ts';
 import { memoryExecutionLog, type MemoryExecutionLog } from '../testing/memory-executions.ts';
 import { memoryUploadStore, type MemoryUploadStore } from '../testing/memory-uploads.ts';
 import {
@@ -112,15 +120,17 @@ function run(
   {
     models = fixtureModels(),
     imageModel = fixtureImageModel(),
+    imageModels = singleImageModel(imageModel),
     upload = uploadImage,
     ...options
   }: RegenerateImageOptions & {
     models?: ModelSet;
     imageModel?: ResolvedImageModel;
+    imageModels?: ImageModelSource;
     upload?: UploadImage;
   } = {},
 ) {
-  return regenerateImage({ models, imageModel, log, uploadImage: upload }, body, options);
+  return regenerateImage({ models, imageModels, log, uploadImage: upload }, body, options);
 }
 
 /** Modelo de texto que guarda o pedido recebido e responde com `text`. */
@@ -455,5 +465,101 @@ describe('regenerateImage', () => {
     expect(
       REGENERATE_RECIPE_TIMEOUT_MS + REGENERATE_IMAGE_TIMEOUT_MS + REGENERATE_UPLOAD_TIMEOUT_MS,
     ).toBeLessThan(GENERATOR_IMAGE_CLIENT_TIMEOUT_MS);
+  });
+});
+
+describe('regenerateImage com o modelo de imagem em vigor (platform#1275)', () => {
+  const FLUX = 'openrouter:black-forest-labs/flux-3-1-image';
+  const GEMINI = 'google:gemini-nano-banana-2.1';
+  const text = {
+    provider: 'anthropic' as const,
+    defaultModel: 'anthropic:claude-sonnet-5-5',
+    recipeModels: {},
+    savedBy: 'admin@orakel.test',
+    savedAt: new Date('2026-12-08T12:00:00Z'),
+  };
+  /** Resolve sem rede: guarda o id pedido e gera o PNG do fixture. */
+  function offline() {
+    const resolved: string[] = [];
+    const resolve = (id: string): ResolvedImageModel => {
+      resolved.push(id);
+      const fixture = fixtureImageModel();
+      return {
+        id,
+        provider: 'openrouter',
+        generate: async (call) => ({ ...(await fixture.generate(call)), modelId: id }),
+      };
+    };
+    return { resolve, resolved };
+  }
+
+  it('sem escolha de imagem salva, usa o IMAGE_MODEL da instalação', async () => {
+    const { resolve, resolved } = offline();
+    const imageModels = settingsImageModel(memorySettingsStore(text), fixtureImageModel(), resolve);
+
+    const result = await run(REQUEST, { imageModels });
+
+    expect(result.ok).toBe(true);
+    expect(log.rows[1]?.close).toMatchObject({ outcome: 'succeeded', model: 'fixture' });
+    expect(resolved).toEqual([]);
+  });
+
+  it('o pedido feito depois de salvar usa o provedor e o modelo novos, com as mesmas dependências', async () => {
+    const settings = memorySettingsStore(text);
+    const { resolve, resolved } = offline();
+    const imageModels = settingsImageModel(settings, fixtureImageModel(), resolve);
+
+    expect((await run(REQUEST, { imageModels })).ok).toBe(true);
+    await settings.save({ ...text, image: { provider: 'openrouter', model: FLUX } });
+    expect((await run(REQUEST, { imageModels })).ok).toBe(true);
+
+    const images = log.rows.filter((row) => row.open.recipe.id === IMAGE_EXECUTION_REF.id);
+    expect(images.map((row) => row.close?.model)).toEqual(['fixture', FLUX]);
+    expect(resolved).toEqual([FLUX]);
+  });
+
+  it('provedor de imagem em vigor sem chave: erro que o nomeia, execução falha sem custo, nada gravado', async () => {
+    const imageModels: ImageModelSource = settingsImageModel(
+      memorySettingsStore({ ...text, image: { provider: 'google', model: GEMINI } }),
+      fixtureImageModel(),
+      (id) => resolveImageModel(id, { openrouter: 'chave-do-openrouter' }),
+    );
+
+    const result = await run(REQUEST, { imageModels });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'provider_unavailable',
+      message: 'O provedor de imagem google está sem chave no motor (IMAGE_API_KEY)',
+    });
+    expect(log.rows).toHaveLength(2);
+    expect(log.rows[1]?.open).toMatchObject({ recipe: IMAGE_EXECUTION_REF, model: GEMINI });
+    expect(log.rows[1]?.close).toMatchObject({
+      outcome: 'failed',
+      reason: 'provider_key_missing',
+      usage: null,
+      costUsd: null,
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(store.objects.size).toBe(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('configuração ilegível: internal, sem abrir a execução de imagem', async () => {
+    const imageModels = settingsImageModel(
+      { read: () => Promise.reject(new Error('banco fora')) },
+      fixtureImageModel(),
+      offline().resolve,
+    );
+
+    const result = await run(REQUEST, { imageModels });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'internal',
+      message: 'Não foi possível ler a configuração do provedor de imagem',
+    });
+    expect(log.rows).toHaveLength(1);
+    expect(store.objects.size).toBe(0);
   });
 });

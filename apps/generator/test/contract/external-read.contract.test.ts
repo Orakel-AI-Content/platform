@@ -22,6 +22,7 @@ import { exampleRecipe } from '../../src/recipes/example.ts';
 import { buildRecipePrompt } from '../../src/recipes/prompt.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
+import { singleImageModel } from '../../src/llm/image.ts';
 
 // Leitura externa (platform#1090) no Postgres de verdade: a etapa que lê a web pelo
 // `callRecipeWithWeb` do contexto abre e fecha uma linha em generator.executions, ligada à
@@ -77,7 +78,7 @@ function deps(model: ResolvedModel): RunStageDeps {
   return {
     db,
     models: singleModel(model),
-    imageModel: fixtureImageModel(),
+    imageModels: singleImageModel(fixtureImageModel()),
     log: createExecutionLog(db),
     logger,
     maxAttempts: 3,

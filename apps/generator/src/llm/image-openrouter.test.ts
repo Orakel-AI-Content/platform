@@ -332,7 +332,9 @@ describe('resolveImageModel com o OpenRouter', () => {
   });
 
   it('sem a chave do OpenRouter, ou com ela vazia, cita OPENROUTER_API_KEY, mesmo com a do Google', () => {
-    expect(() => resolveImageModel(ID)).toThrow(`Defina OPENROUTER_API_KEY para usar ${ID}`);
+    expect(() => resolveImageModel(ID)).toThrow(
+      'O provedor de imagem openrouter está sem chave no motor (OPENROUTER_API_KEY)',
+    );
     expect(() => resolveImageModel(ID, { openrouter: '' })).toThrow(/OPENROUTER_API_KEY/);
     expect(() => resolveImageModel(ID, { google: 'chave-do-google' })).toThrow(
       /OPENROUTER_API_KEY/,

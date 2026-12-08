@@ -11,6 +11,11 @@
 // provedor informa na resposta (o `usage.cost` do OpenRouter; workspace#203); sem ele, o preço por
 // imagem do modelo configurado (pricing.ts) vezes as imagens devolvidas; desconhecido (`null`)
 // quando o modelo está fora da tabela ou a chamada falha, porque não se sabe se o provedor cobrou.
+//
+// Com o provedor do modelo em vigor sem chave (`ImageProviderKeyMissingError`, do
+// `imageModelOrMissingKey`; platform#1275), a execução é aberta com o modelo configurado e fechada
+// como falha (`provider_key_missing`), sem custo, e o provedor não é chamado. O erro nomeia o
+// provedor.
 import type { ErrorCode, RecipeRef } from '@orakel/generator-contract';
 import { APICallError } from 'ai';
 import type { Logger } from 'pino';
@@ -18,6 +23,7 @@ import type { ExecutionEnd, ExecutionLog, FailureReason, OpenExecution } from '.
 import { IMAGE_PRICE_USD, imageCostUsd, type ImagePricingTable } from '../pricing.ts';
 import {
   ImageProviderError,
+  ImageProviderKeyMissingError,
   type GeneratedImage,
   type ImageOptions,
   type ResolvedImageModel,
@@ -119,7 +125,7 @@ function knownFailure(
  */
 export async function generateImageLogged(
   { log, now, timeoutMs, logger, prices = IMAGE_PRICE_USD }: ImageLogged,
-  model: ResolvedImageModel,
+  model: ResolvedImageModel | ImageProviderKeyMissingError,
   opening: ImageOpening,
   prompt: string,
   options: ImageOptions = {},
@@ -130,11 +136,12 @@ export async function generateImageLogged(
       ...opening,
       recipe: IMAGE_EXECUTION_REF,
       prompt: { system: '', prompt },
-      model: model.id,
+      model: model instanceof ImageProviderKeyMissingError ? model.modelId : model.id,
       startedAt: now(),
     });
   } catch (error) {
-    logger?.error({ err: error, model: model.id }, 'falha ao abrir o registro da execução');
+    const modelId = model instanceof ImageProviderKeyMissingError ? model.modelId : model.id;
+    logger?.error({ err: error, model: modelId }, 'falha ao abrir o registro da execução');
     return { ok: false, code: 'internal', message: 'Não foi possível registrar a execução' };
   }
 
@@ -145,6 +152,20 @@ export async function generateImageLogged(
       logger?.error({ err: error, runId }, 'falha ao fechar o registro da execução');
     }
   };
+  if (model instanceof ImageProviderKeyMissingError) {
+    logger?.error(
+      { provider: model.provider, model: model.modelId },
+      'provedor de imagem em vigor sem chave no motor',
+    );
+    await close({
+      outcome: 'failed',
+      reason: 'provider_key_missing',
+      model: model.modelId,
+      usage: null,
+      costUsd: null,
+    });
+    return { ok: false, code: 'provider_unavailable', message: model.message };
+  }
   const failed = (reason: FailureReason): ExecutionEnd => ({
     outcome: 'failed',
     reason,

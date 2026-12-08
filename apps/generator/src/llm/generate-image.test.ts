@@ -5,7 +5,12 @@ import { FAILURE_REASONS } from '../executions.ts';
 import { memoryExecutionLog } from '../testing/memory-executions.ts';
 import { generateImageLogged, IMAGE_EXECUTION_REF, type ImageLogged } from './generate-image.ts';
 import { fixtureImageModel, FIXTURE_IMAGE_MEDIA_TYPE } from './image-fixture.ts';
-import { ImageProviderError, type ImageResponse, type ResolvedImageModel } from './image.ts';
+import {
+  ImageProviderError,
+  ImageProviderKeyMissingError,
+  type ImageResponse,
+  type ResolvedImageModel,
+} from './image.ts';
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const SECRET = 'sk-chave-secreta-do-provedor';
@@ -61,6 +66,35 @@ describe('generateImageLogged', () => {
       model: 'fixture',
       usage: null,
       costUsd: 0,
+    });
+  });
+
+  it('com o provedor em vigor sem chave, fecha como failed sem custo, sem chamar ninguém', async () => {
+    const { log, deps } = setup();
+    const fetchSpy = vi.fn(() => Promise.reject(new Error('rede bloqueada no teste')));
+    vi.stubGlobal('fetch', fetchSpy);
+    const missing = new ImageProviderKeyMissingError('openrouter', 'openrouter:fornecedor/modelo');
+
+    try {
+      const result = await generateImageLogged(deps, missing, opening, 'Uma roseira');
+
+      expect(result).toEqual({
+        ok: false,
+        code: 'provider_unavailable',
+        message: 'O provedor de imagem openrouter está sem chave no motor (OPENROUTER_API_KEY)',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]?.open).toMatchObject({ model: 'openrouter:fornecedor/modelo' });
+    expect(log.rows[0]?.close).toMatchObject({
+      outcome: 'failed',
+      reason: 'provider_key_missing',
+      model: 'openrouter:fornecedor/modelo',
+      usage: null,
+      costUsd: null,
     });
   });
 

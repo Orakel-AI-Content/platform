@@ -8,7 +8,9 @@
 // instalação (LLM_MODEL e LLM_RECIPE_MODELS) e o de imagem (IMAGE_MODEL) são resolvidos aqui, uma
 // vez: modelo inválido derruba a subida. O modelo de cada geração, porém, é o da configuração do
 // provedor de IA em vigor, lida a cada chamada paga (llm/model.ts, `settingsModels`), com os da
-// instalação valendo enquanto ninguém salvou; o HTTP e a fila leem do mesmo armazenamento. As
+// instalação valendo enquanto ninguém salvou; o HTTP e a fila leem do mesmo armazenamento. A
+// imagem segue a mesma regra (llm/image.ts, `settingsImageModel`; platform#1275): a escolha de
+// imagem salva vale a cada imagem, e o IMAGE_MODEL enquanto ninguém a salvou. As
 // chaves dos provedores de texto (LLM_API_KEY, da Anthropic, OPENAI_API_KEY e OPENROUTER_API_KEY)
 // ficam presas na função que cria o modelo salvo e não saem daqui; a subida só exige a do
 // provedor de cada modelo da instalação, e o provedor em vigor sem chave falha a geração, com a
@@ -46,7 +48,7 @@ import { EnvError, parseEnv } from '../env.ts';
 import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
-import { resolveImageModel } from '../llm/image.ts';
+import { resolveImageModel, settingsImageModel } from '../llm/image.ts';
 import { imageProviderAvailability, providerAvailability } from '../llm/catalog.ts';
 import { resolveModel, resolveModels, settingsModels, type ProviderKeys } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
@@ -125,16 +127,18 @@ export async function serve(
   };
   const installation = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, providerKeys);
   // A imagem pelo OpenRouter usa a chave dos textos; a do Google tem a dela (ADR 0037 e 0042).
-  const imageModel = resolveImageModel(parsed.IMAGE_MODEL, {
-    google: parsed.IMAGE_API_KEY,
-    openrouter: parsed.OPENROUTER_API_KEY,
-  });
+  const imageKeys = { google: parsed.IMAGE_API_KEY, openrouter: parsed.OPENROUTER_API_KEY };
+  const installationImage = resolveImageModel(parsed.IMAGE_MODEL, imageKeys);
   const pool = createPool(parsed.DATABASE_URL, logger);
   const db = createDb(pool);
   // Um armazenamento só: o que a rota de configuração grava é o que a próxima geração lê.
   const settingsStore = createSettingsStore(db);
   const models = settingsModels(settingsStore, installation, (id) =>
     resolveModel(id, providerKeys),
+  );
+  // As chaves de imagem ficam presas aqui, como as de texto: o modelo salvo é resolvido com elas.
+  const imageModels = settingsImageModel(settingsStore, installationImage, (id) =>
+    resolveImageModel(id, imageKeys),
   );
   const readPublished = createPublishedReader({
     baseUrl: parsed.BACKOFFICE_URL,
@@ -146,7 +150,7 @@ export async function serve(
   const mediaUploads = { baseUrl: parsed.BACKOFFICE_URL, token: parsed.GENERATOR_TOKEN };
   const server = createGeneratorServer(parsed, models, db, logger, {
     readPublished,
-    imageModel,
+    imageModels,
     // A rota de outra imagem grava e registra o envio, sem esperar a ingestão.
     uploadImage: createImageUploader(uploadStore, mediaUploads),
     // A configuração do provedor recebe só se há chave, nunca a chave.
@@ -157,7 +161,7 @@ export async function serve(
         imageModel: parsed.IMAGE_MODEL,
       },
       availability: providerAvailability(providerKeys),
-      // As mesmas chaves do `imageModel` acima: a dos textos no OpenRouter, a IMAGE_API_KEY no Google.
+      // As mesmas chaves do `imageModels` acima: a dos textos no OpenRouter, a IMAGE_API_KEY no Google.
       imageAvailability: imageProviderAvailability({
         openrouter: parsed.OPENROUTER_API_KEY,
         google: parsed.IMAGE_API_KEY,
@@ -180,7 +184,7 @@ export async function serve(
       version: parsed.GENERATOR_VERSION,
       model: models.default.id,
       recipeModels: parsed.LLM_RECIPE_MODELS,
-      imageModel: imageModel.id,
+      imageModel: imageModels.installation.id,
       maxRunningProductions: parsed.GENERATOR_MAX_RUNNING_PRODUCTIONS,
       sentry,
       stopNotice: parsed.SLACK_WEBHOOK_URL !== undefined,
@@ -199,7 +203,7 @@ export async function serve(
     logger,
     db,
     models,
-    imageModel,
+    imageModels,
     log: createExecutionLog(db),
     stallMinutes: parsed.PRODUCTION_STALL_MINUTES,
     ...admission,

@@ -7,7 +7,9 @@
 //      da etapa), com o schema estreitado a zero imagens do corpo e o pedido de outra imagem
 //      (recipes/article-image-plan.ts): devolve em `cover` a descrição e o texto alternativo;
 //   2. a imagem, pelo generateImageLogged, com a descrição da receita e a proporção padrão do
-//      modelo.
+//      modelo, no modelo de imagem em vigor, lido logo antes (platform#1275): a escolha salva
+//      vale no pedido seguinte. Sem saber qual é, responde internal sem abrir a execução; com o
+//      provedor dele sem chave, a execução fica registrada como falha.
 //
 // A imagem gerada é gravada no armazenamento e registrada no Backoffice (backoffice/
 // media-uploads.ts), e a rota responde a chave do envio com o texto alternativo novo, sem esperar
@@ -28,7 +30,13 @@ import type { Logger } from 'pino';
 import type { UploadImage } from '../backoffice/media-uploads.ts';
 import type { ExecutionLog } from '../executions.ts';
 import { generateImageLogged } from '../llm/generate-image.ts';
-import type { ResolvedImageModel } from '../llm/image.ts';
+import {
+  IMAGE_MODEL_UNAVAILABLE_MESSAGE,
+  imageModelOrMissingKey,
+  type ImageModelSource,
+  type ImageProviderKeyMissingError,
+  type ResolvedImageModel,
+} from '../llm/image.ts';
 import {
   MODEL_UNAVAILABLE_MESSAGE,
   modelOrMissingKey,
@@ -59,7 +67,8 @@ export const REGENERATE_UPLOAD_TIMEOUT_MS = 20_000;
 /** O que a rota usa do boot: os modelos, o registro de execuções e a gravação do envio. */
 export type RegenerateImageDeps = {
   models: ModelSet;
-  imageModel: ResolvedImageModel;
+  /** O modelo de imagem em vigor (llm/image.ts, `settingsImageModel`). */
+  imageModels: ImageModelSource;
   log: ExecutionLog;
   /** Grava a imagem e registra o envio, sem esperar a ingestão. */
   uploadImage: UploadImage;
@@ -94,7 +103,7 @@ async function within<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 export async function regenerateImage(
-  { models, imageModel, log, uploadImage }: RegenerateImageDeps,
+  { models, imageModels, log, uploadImage }: RegenerateImageDeps,
   body: unknown,
   {
     recipeTimeoutMs = REGENERATE_RECIPE_TIMEOUT_MS,
@@ -151,6 +160,13 @@ export async function regenerateImage(
   if (!planned.ok) return planned;
   const { cover } = planned.generated.output;
 
+  let imageModel: ResolvedImageModel | ImageProviderKeyMissingError;
+  try {
+    imageModel = await imageModelOrMissingKey(imageModels);
+  } catch (error) {
+    logger?.error({ err: error }, 'modelo de imagem em vigor indisponível');
+    return { ok: false, code: 'internal', message: IMAGE_MODEL_UNAVAILABLE_MESSAGE };
+  }
   const generated = await generateImageLogged(
     { log, now, timeoutMs: imageTimeoutMs, logger },
     imageModel,

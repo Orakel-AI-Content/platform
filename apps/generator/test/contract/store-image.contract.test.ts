@@ -11,6 +11,7 @@ import { createExecutionLog } from '../../src/executions.ts';
 import { migrateQueue } from '../../src/jobs/runner.ts';
 import { fixtureModel } from '../../src/llm/fixture.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
+import { singleImageModel } from '../../src/llm/image.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import type { Pipeline } from '../../src/pipelines/pipeline.ts';
 import { noStopNotice } from '../../src/productions/notify-stop.ts';
@@ -88,7 +89,7 @@ function deps(uploads: FakeMediaUploads): RunStageDeps {
   return {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
-    imageModel: fixtureImageModel(),
+    imageModels: singleImageModel(fixtureImageModel()),
     log: createExecutionLog(db),
     logger,
     maxAttempts: 3,
