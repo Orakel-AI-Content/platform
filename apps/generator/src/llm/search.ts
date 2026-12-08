@@ -12,9 +12,14 @@
 // Páginas consultadas (platform#1171): as que as ferramentas de fato devolveram na chamada —
 // resultado de busca ou leitura bem-sucedida —, nunca as que o modelo cita no texto. Leitura que
 // falhou não entra (o AI SDK a põe em `tool-error`, fora de `toolResults`).
+//
+// Provedor de texto sem busca no motor (OpenRouter, até a platform#1259): `searchFor` recusa com
+// `SearchNotAvailableError`, e a leitura externa não acontece. Nunca cai na busca `fixture`, que
+// devolveria página fixa e custo zero numa chamada paga.
 import { anthropic } from '@ai-sdk/anthropic';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
+import type { ResolvedModel } from './model.ts';
 
 /** Os nomes das únicas ferramentas de uma leitura externa. */
 export const READ_TOOL_NAMES = ['web_search', 'web_fetch'] as const;
@@ -163,7 +168,28 @@ export function fixtureSearch(): WebSearch {
   };
 }
 
-/** A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. */
-export function searchFor(provider: WebSearch['provider']): WebSearch {
-  return provider === 'anthropic' ? anthropicSearch() : fixtureSearch();
+/** O provedor do modelo não tem busca na web no motor: a leitura externa não acontece. */
+export class SearchNotAvailableError extends Error {
+  override name = 'SearchNotAvailableError';
+  readonly provider: ResolvedModel['provider'];
+
+  constructor(provider: ResolvedModel['provider']) {
+    super(`O provedor ${provider} ainda não tem busca na web no motor`);
+    this.provider = provider;
+  }
+}
+
+/**
+ * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. O
+ * provedor sem busca lança `SearchNotAvailableError`, e quem chama falha sem chamar o provedor.
+ */
+export function searchFor(provider: ResolvedModel['provider']): WebSearch {
+  switch (provider) {
+    case 'anthropic':
+      return anthropicSearch();
+    case 'fixture':
+      return fixtureSearch();
+    case 'openrouter':
+      throw new SearchNotAvailableError(provider);
+  }
 }

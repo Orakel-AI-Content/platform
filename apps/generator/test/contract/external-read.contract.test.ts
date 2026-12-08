@@ -106,6 +106,36 @@ async function runWebStage(model: ResolvedModel) {
   return { outcome, step, rows };
 }
 
+describe('leitura externa com provedor sem busca no motor (platform#1257)', () => {
+  it('OpenRouter: a etapa falha nomeando o provedor, sem chamá-lo, sem busca fixture e sem execução', async () => {
+    const languageModel = new MockLanguageModelV4({
+      provider: 'openrouter.chat',
+      modelId: 'fornecedor/modelo-x',
+      doGenerate: () => Promise.reject(new Error('o provedor não pode ser chamado')),
+    });
+    const model: ResolvedModel = {
+      id: 'openrouter:fornecedor/modelo-x',
+      provider: 'openrouter',
+      languageModel,
+    };
+    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
+    if (!started.ok) throw new Error('produção não iniciada');
+    const productionId = Number(started.productionId);
+
+    await expect(runStage(deps(model), { productionId, stage: 'research' })).rejects.toThrow(
+      /openrouter.*busca na web/,
+    );
+
+    expect(languageModel.doGenerateCalls).toHaveLength(0);
+    expect(await db.select().from(executions)).toEqual([]);
+    const [step] = await db
+      .select()
+      .from(productionSteps)
+      .where(eq(productionSteps.productionId, productionId));
+    expect(step).toMatchObject({ step: 'research', result: null, finishedAt: null });
+  });
+});
+
 describe('leitura externa de uma etapa', () => {
   it('com fixture, responde sem rede e grava a execução ligada à etapa, com custo zero', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
