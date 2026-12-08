@@ -45,7 +45,7 @@ import {
   type ModelSet,
   type ResolvedModel,
 } from '../llm/model.ts';
-import { searchFor, type WebSearch } from '../llm/search.ts';
+import { searchFor, SearchUnavailableError, type WebSearch } from '../llm/search.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import type { StageContext, StageResult, WebRead } from '../pipelines/pipeline.ts';
@@ -240,9 +240,21 @@ export async function runStage(
       logger.error({ err: error, recipe: recipe.id }, 'modelo em vigor indisponível');
       throw new StageError(`Receita ${recipe.id}: ${MODEL_UNAVAILABLE_MESSAGE}`);
     }
-    // Sem chave não há chamada: a busca do provedor também não entra.
-    const search: WebSearch | undefined =
-      web && !(model instanceof ProviderKeyMissingError) ? searchFor(model.provider) : undefined;
+    // Sem chave não há chamada: a busca do provedor também não entra. Provedor sem busca no
+    // motor falha a tentativa antes de abrir a execução, sem cair na busca `fixture`.
+    let search: WebSearch | undefined;
+    if (web && !(model instanceof ProviderKeyMissingError)) {
+      try {
+        search = searchFor(model.provider);
+      } catch (error) {
+        if (!(error instanceof SearchUnavailableError)) throw error;
+        logger.error(
+          { provider: model.provider, model: model.id, recipe: recipe.id },
+          error.message,
+        );
+        throw new StageError(`Receita ${recipe.id}: ${error.message}`);
+      }
+    }
     const result = await generateLogged(
       { log: deps.log, now, timeoutMs, logger },
       model,

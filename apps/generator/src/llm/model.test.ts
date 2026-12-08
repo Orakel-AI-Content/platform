@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { generateText } from 'ai';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SettingsToSave } from '../settings.ts';
 import { memorySettingsStore } from '../testing/memory-settings.ts';
 import {
@@ -56,17 +57,95 @@ describe('resolveModel', () => {
     expect((thrown as Error).message).toContain(variable);
   });
 
-  it.each(['openai:gpt-x', 'openrouter:fornecedor/modelo-x'])(
-    '%s com chave ainda não é suportado, e a mensagem não leva a chave',
+  it('openai:<modelo> usa a chave recebida', () => {
+    const resolved = resolveModel('openai:gpt-x', { openai: 'chave-da-openai' });
+    expect(resolved).toMatchObject({ id: 'openai:gpt-x', provider: 'openai' });
+    expect(resolved.languageModel).toMatchObject({ modelId: 'gpt-x' });
+  });
+
+  it('openai sem chave falha sem cair no OPENAI_API_KEY do processo', () => {
+    vi.stubEnv('OPENAI_API_KEY', 'chave-do-processo');
+    try {
+      expect(() => resolveModel('openai:gpt-x', { anthropic: 'chave' })).toThrow(
+        ProviderKeyMissingError,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(['gemini:modelo-x', 'anthropic:', 'anthropic', 'openai:', 'openrouter:', 'openrouter'])(
+    'recusa %s',
     (id) => {
-      const keys = { openai: 'chave-da-openai', openrouter: 'chave-do-openrouter' };
+      const keys = { anthropic: 'chave', openai: 'chave', openrouter: 'chave' };
       expect(() => resolveModel(id, keys)).toThrow(/não suportado/);
-      expect(() => resolveModel(id, keys)).not.toThrow(/chave-d/);
     },
   );
+});
 
-  it.each(['gemini:modelo-x', 'anthropic:', 'anthropic'])('recusa %s', (id) => {
-    expect(() => resolveModel(id, { anthropic: 'chave' })).toThrow(/não suportado/);
+describe('resolveModel com o OpenRouter', () => {
+  const KEY = 'sk-or-chave-do-openrouter';
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['openrouter:fornecedor/modelo-x', 'fornecedor/modelo-x'],
+    ['openrouter:fornecedor/modelo-x.1:variante', 'fornecedor/modelo-x.1:variante'],
+  ])('%s: o modelo vai inteiro, separado só no primeiro dois-pontos', (id, model) => {
+    const resolved = resolveModel(id, { openrouter: KEY });
+    expect(resolved).toMatchObject({ id, provider: 'openrouter' });
+    expect(resolved.languageModel).toMatchObject({ modelId: model });
+  });
+
+  it('a chave da Anthropic não serve ao OpenRouter', () => {
+    expect(() => resolveModel('openrouter:fornecedor/modelo-x', { anthropic: 'chave' })).toThrow(
+      ProviderKeyMissingError,
+    );
+  });
+
+  it('chama o provedor com a chave recebida e o modelo sem corte', async () => {
+    const requests: { url: string; authorization: string | null; model: unknown }[] = [];
+    const api: typeof fetch = (input, init) => {
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        model?: unknown;
+      };
+      requests.push({
+        url: input instanceof Request ? input.url : String(input),
+        authorization: new Headers(init?.headers).get('authorization'),
+        model: body.model,
+      });
+      return Promise.resolve(
+        Response.json({
+          id: 'gen-1',
+          object: 'chat.completion',
+          created: 1,
+          model: 'fornecedor/modelo-x.1',
+          choices: [
+            { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Olá.' } },
+          ],
+          usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
+        }),
+      );
+    };
+    vi.stubGlobal('fetch', api);
+
+    const { languageModel } = resolveModel('openrouter:fornecedor/modelo-x.1:variante', {
+      openrouter: KEY,
+    });
+    const result = await generateText({ model: languageModel, prompt: 'Oi', maxRetries: 0 });
+
+    expect(requests).toEqual([
+      {
+        url: 'https://openrouter.ai/api/v1/chat/completions',
+        authorization: `Bearer ${KEY}`,
+        model: 'fornecedor/modelo-x.1:variante',
+      },
+    ]);
+    expect(result.text).toBe('Olá.');
+    expect(result.response.modelId).toBe('fornecedor/modelo-x.1');
+    expect(result.usage).toMatchObject({ inputTokens: 11, outputTokens: 7 });
   });
 });
 

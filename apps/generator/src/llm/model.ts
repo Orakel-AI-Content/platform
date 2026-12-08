@@ -1,4 +1,7 @@
-// Modelos de texto do motor, no formato do LLM_MODEL: `fixture` ou `anthropic:<modelo>`.
+// Modelos de texto do motor, no formato do LLM_MODEL: `fixture`, `anthropic:<modelo>` ou
+// `openai:<modelo>` ou `openrouter:<fornecedor>/<modelo>` (workspace#201). O id é separado no
+// primeiro `:`: o modelo do OpenRouter tem `/` e pode ter um segundo `:`
+// (`fornecedor/modelo:variante`), e vai inteiro ao provedor.
 //
 // O boot (bin/serve.ts) resolve LLM_MODEL e LLM_RECIPE_MODELS uma vez (resolveModels): é o que
 // vale na instalação, e modelo inválido ali derruba a subida. Cada geração, porém, pergunta ao
@@ -10,17 +13,25 @@
 // ANTHROPIC_API_KEY do processo, e o motor não lê process fora do bin/. O provedor do modelo sem
 // chave lança `ProviderKeyMissingError`: quem gera registra a execução como falha e responde o
 // erro que nomeia o provedor, sem chamar ninguém (platform#1256).
+//
+// OpenAI (platform#1258): pelo `@ai-sdk/openai`, na API Responses, que é a padrão do pacote. A
+// saída estruturada vai sem o modo estrito (`strictJsonSchema: false`): o modo estrito recusa
+// schema com campo opcional, e as receitas têm campos opcionais e não mudam por provedor. O
+// formato continua conferido aqui, pelo schema da receita, como em todo provedor. A opção fica
+// presa ao modelo, para a chamada (recipes/generate.ts) ser a mesma para todos.
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { createOpenAI } from '@ai-sdk/openai';
+import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { SettingsProviderSchema, type SettingsProvider } from '@orakel/generator-contract';
-import type { LanguageModel } from 'ai';
+import { defaultSettingsMiddleware, wrapLanguageModel, type LanguageModel } from 'ai';
 import type { SettingsStore } from '../settings.ts';
 import { fixtureModel } from './fixture.ts';
 
 export type ResolvedModel = {
   /** Como em LLM_MODEL. */
   id: string;
-  /** `fixture` ou `anthropic`: prefixo do modelo devolvido na resposta. */
-  provider: 'fixture' | 'anthropic';
+  /** `fixture` ou o provedor do modelo: prefixo do modelo devolvido na resposta. */
+  provider: 'fixture' | 'anthropic' | 'openai' | 'openrouter';
   languageModel: LanguageModel;
 };
 
@@ -59,16 +70,32 @@ export class ProviderKeyMissingError extends Error {
  */
 export function resolveModel(id: string, keys: ProviderKeys = {}): ResolvedModel {
   if (id === 'fixture') return { id, provider: 'fixture', languageModel: fixtureModel() };
-  const [prefix, model] = id.split(':', 2);
-  const parsed = SettingsProviderSchema.safeParse(prefix);
-  if (!parsed.success || model === undefined || model === '') {
-    throw new Error(`Modelo não suportado: ${id}`);
-  }
+  // No primeiro `:` só: o resto é o modelo, como o provedor o chama.
+  const separator = id.indexOf(':');
+  const parsed = SettingsProviderSchema.safeParse(separator === -1 ? id : id.slice(0, separator));
+  const model = separator === -1 ? '' : id.slice(separator + 1);
+  if (!parsed.success || model === '') throw new Error(`Modelo não suportado: ${id}`);
   const provider = parsed.data;
   const apiKey = keys[provider];
   if (apiKey === undefined || apiKey === '') throw new ProviderKeyMissingError(provider, id);
-  if (provider !== 'anthropic') throw new Error(`Modelo não suportado: ${id}`);
-  return { id, provider, languageModel: createAnthropic({ apiKey })(model) };
+  switch (provider) {
+    case 'anthropic':
+      return { id, provider, languageModel: createAnthropic({ apiKey })(model) };
+    case 'openai':
+      return { id, provider, languageModel: openaiModel(model, apiKey) };
+    case 'openrouter':
+      return { id, provider, languageModel: createOpenRouter({ apiKey })(model) };
+  }
+}
+
+/** O modelo da OpenAI com a chave dada, sem o modo estrito da saída estruturada. */
+function openaiModel(model: string, apiKey: string): LanguageModel {
+  return wrapLanguageModel({
+    model: createOpenAI({ apiKey })(model),
+    middleware: defaultSettingsMiddleware({
+      settings: { providerOptions: { openai: { strictJsonSchema: false } } },
+    }),
+  });
 }
 
 /**
@@ -118,7 +145,7 @@ export function resolveModels(
 /** Falha ao saber o modelo em vigor; quem gera responde com ela, sem chamar o provedor. */
 export const MODEL_UNAVAILABLE_MESSAGE = 'Não foi possível ler a configuração do provedor de IA';
 
-/** Do id (`anthropic:<modelo>`) ao modelo; o boot prende as chaves dos provedores nesta função. */
+/** Do id (`<provedor>:<modelo>`) ao modelo; o boot prende as chaves dos provedores nesta função. */
 export type ResolveModelId = (id: string) => ResolvedModel;
 
 /**
