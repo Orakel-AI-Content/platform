@@ -37,7 +37,13 @@ import type { Db } from '../db/client.ts';
 import { executions, productionSteps, productions } from '../db/schema.ts';
 import type { ExecutionLog } from '../executions.ts';
 import { generateImageLogged } from '../llm/generate-image.ts';
-import type { ResolvedImageModel } from '../llm/image.ts';
+import {
+  IMAGE_MODEL_UNAVAILABLE_MESSAGE,
+  imageModelOrMissingKey,
+  type ImageModelSource,
+  type ImageProviderKeyMissingError,
+  type ResolvedImageModel,
+} from '../llm/image.ts';
 import {
   MODEL_UNAVAILABLE_MESSAGE,
   modelOrMissingKey,
@@ -63,8 +69,8 @@ export const STAGE_PROVIDER_TIMEOUT_MS = 80_000;
 export type RunStageDeps = {
   db: Db;
   models: ModelSet;
-  /** Modelo de imagem (IMAGE_MODEL), já resolvido no boot. */
-  imageModel: ResolvedImageModel;
+  /** O modelo de imagem em vigor, lido a cada imagem (llm/image.ts, `settingsImageModel`). */
+  imageModels: ImageModelSource;
   log: ExecutionLog;
   logger: Logger;
   /** Tentativas da etapa seguinte, ao enfileirá-la (PRODUCTION_STAGE_MAX_ATTEMPTS). */
@@ -279,9 +285,20 @@ export async function runStage(
     callRecipe: async (recipe, prompt) => (await callPaid(recipe, prompt, false)).output,
     callRecipeWithWeb: (recipe, prompt) => callPaid(recipe, prompt, true),
     generateImage: async (prompt, options) => {
+      // O modelo de imagem em vigor, lido a cada imagem (platform#1275): a troca salva vale da
+      // imagem seguinte. Sem saber qual é, a imagem falha antes de abrir a execução, como falha
+      // anotada da etapa, que segue sem ela: repetir a etapa pagaria de novo as já geradas. Com o
+      // provedor dele sem chave, o `generateImageLogged` registra a execução como falha.
+      let imageModel: ResolvedImageModel | ImageProviderKeyMissingError;
+      try {
+        imageModel = await imageModelOrMissingKey(deps.imageModels);
+      } catch (error) {
+        logger.error({ err: error }, 'modelo de imagem em vigor indisponível');
+        throw new StageError(`Imagem: ${IMAGE_MODEL_UNAVAILABLE_MESSAGE}`);
+      }
       const generated = await generateImageLogged(
         { log: deps.log, now, timeoutMs, logger },
-        deps.imageModel,
+        imageModel,
         { source: { siteId: request.siteId }, inputs, stepId: step.id },
         prompt,
         options,

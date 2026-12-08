@@ -21,6 +21,7 @@ import { startProduction } from '../../src/productions/start.ts';
 import { fakeContents } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
+import { singleImageModel } from '../../src/llm/image.ts';
 
 // Teto de produções simultâneas (platform#1070) no Postgres de verdade: a produção nasce em
 // espera, entra pela admissão até o limite, ocupa a vaga entre as etapas e a libera ao terminar
@@ -64,7 +65,7 @@ function deps(maxRunning = LIMIT): RunStageDeps {
   return {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
-    imageModel: fixtureImageModel(),
+    imageModels: singleImageModel(fixtureImageModel()),
     log: createExecutionLog(db),
     logger,
     readPublished,

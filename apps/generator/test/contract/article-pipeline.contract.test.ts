@@ -24,6 +24,13 @@ import { migrateQueue } from '../../src/jobs/runner.ts';
 import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
 import { IMAGE_EXECUTION_REF } from '../../src/llm/generate-image.ts';
 import { fixtureImageModel } from '../../src/llm/image-fixture.ts';
+import {
+  resolveImageModel,
+  settingsImageModel,
+  singleImageModel,
+  type ImageModelSource,
+} from '../../src/llm/image.ts';
+import { createSettingsStore } from '../../src/settings.ts';
 import { singleModel } from '../../src/llm/model.ts';
 import { FIXTURE_PAGE } from '../../src/llm/search.ts';
 import {
@@ -78,7 +85,7 @@ function deps(overrides: Partial<RunStageDeps> = {}): RunStageDeps {
   return {
     db,
     models: singleModel({ id: 'fixture', provider: 'fixture', languageModel: fixtureModel() }),
-    imageModel: fixtureImageModel(),
+    imageModels: singleImageModel(fixtureImageModel()),
     log: createExecutionLog(db),
     logger,
     maxAttempts: 3,
@@ -421,6 +428,7 @@ describe('entrega do artigo do pipeline article', () => {
     options: {
       blockTypes?: string[];
       mediaOutcome?: (uploadKey: string) => MediaUploadOutcome;
+      imageModels?: ImageModelSource;
     } = {},
   ): Promise<number> {
     const request = ProduceArticleRequestSchema.parse({
@@ -451,10 +459,14 @@ describe('entrega do artigo do pipeline article', () => {
       IMAGES_STAGE_ID,
       ASSESS_STAGE_ID,
     ]) {
-      await runStage(deps({ readPublished, storeImage: uploads.storeImage }), {
-        productionId,
-        stage,
-      });
+      await runStage(
+        deps({
+          readPublished,
+          storeImage: uploads.storeImage,
+          ...(options.imageModels === undefined ? {} : { imageModels: options.imageModels }),
+        }),
+        { productionId, stage },
+      );
     }
     return productionId;
   }
@@ -583,6 +595,52 @@ describe('entrega do artigo do pipeline article', () => {
     const content = ContentSchema.parse({ id: 101, ...body.content });
     expect(content.coverMediaId).toBeUndefined();
     expect(content.coverAlt).toBeUndefined();
+  });
+
+  it('com o provedor de imagem em vigor sem chave, entrega o artigo sem capa e sem custo de imagem', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const store = createSettingsStore(db);
+    await store.save({
+      provider: 'anthropic',
+      defaultModel: 'anthropic:claude-sonnet-5-5',
+      recipeModels: {},
+      image: { provider: 'google', model: 'google:gemini-nano-banana-2.1' },
+      savedBy: 'admin@orakel.test',
+      savedAt: new Date('2026-12-08T12:00:00Z'),
+    });
+    const imageModels = settingsImageModel(store, fixtureImageModel(), (id) =>
+      resolveImageModel(id, { openrouter: 'chave-do-openrouter' }),
+    );
+    const contents = fakeContents(BACKOFFICE_URL, GENERATOR_TOKEN);
+    const id = await untilDeliver(await exampleSnapshot(), { imageModels });
+
+    const outcome = await runStage(deps({ deliverContent: contents.deliverContent }), {
+      productionId: id,
+      stage: DELIVER_STAGE_ID,
+    });
+
+    expect(outcome).toBe('completed_production');
+    const images = await storedImages(id);
+    expect(images.cover).toBeNull();
+    expect(images.failures).toEqual([
+      {
+        image: 'cover',
+        message: 'Imagem: O provedor de imagem google está sem chave no motor (IMAGE_API_KEY)',
+      },
+    ]);
+    const imageRuns = (await db.select().from(executions)).filter(
+      (row) => row.recipeId === IMAGE_EXECUTION_REF.id,
+    );
+    expect(imageRuns).toHaveLength(1);
+    expect(imageRuns[0]).toMatchObject({
+      outcome: 'failed',
+      failureReason: 'provider_key_missing',
+      costUsd: null,
+    });
+    const { body } = contents.calls[0] as ContentsCall;
+    expect(ContentSchema.parse({ id: 101, ...body.content }).coverMediaId).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
   });
 
   it('o custo por etapa do artigo entregue traz a etapa images com a execução da capa', async () => {
