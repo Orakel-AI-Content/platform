@@ -274,7 +274,9 @@ backoffice). O site precisa de um contexto editorial (aba Contextos) e de um aut
 O motor (`generator`, ADR 0034) sobe com a pilha, só na rede `orakel-internal` e sem porta no
 host, como na VPS. Ele também usa `fixture` por padrão, pelo mesmo `LOCAL_LLM_MODEL`. Na rodada
 com o LLM real, ele lê a própria chave, `GENERATOR_LLM_API_KEY` no `.env.local`, separada da
-`LLM_API_KEY` do Backoffice. O `GENERATOR_SERVICE_TOKEN` do `.env.example` é a credencial com
+`LLM_API_KEY` do Backoffice. As chaves dos outros provedores de texto,
+`GENERATOR_OPENAI_API_KEY` e `GENERATOR_OPENROUTER_API_KEY`, são opcionais e ficam no mesmo
+arquivo. O `GENERATOR_SERVICE_TOKEN` do `.env.example` é a credencial com
 que o Backoffice o chama; um `.env.local` antigo sem ela faz o `compose.sh` listá-la como
 faltando.
 

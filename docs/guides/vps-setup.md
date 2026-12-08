@@ -819,6 +819,8 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `CLOUDFLARE_ZONE_READ_TOKEN`        | 3.3                          | 90 dias  |
 | `LLM_API_KEY`                       | Seção 8                      | 12 meses |
 | `GENERATOR_LLM_API_KEY`             | 16.1                         | 12 meses |
+| `GENERATOR_OPENAI_API_KEY`          | Opcional, painel da OpenAI   | 12 meses |
+| `GENERATOR_OPENROUTER_API_KEY`      | Opcional, painel OpenRouter  | 12 meses |
 | `GENERATOR_IMAGE_API_KEY`           | Google AI Studio (motor)     | 12 meses |
 | `CLOUDFLARE_API_TOKEN`              | 15.4                         | 90 dias  |
 | `GITHUB_RELEASE_TOKEN`              | 15.6                         | 12 meses |
@@ -865,6 +867,11 @@ O que cada grupo exige:
 - **`GENERATOR_LLM_API_KEY`:** a chave do provedor do motor, separada da `LLM_API_KEY` do
   Backoffice (seção 16). Sem ela, o motor só sobe com `LLM_MODEL=fixture`. O deploy só a
   confere depois que o motor está instalado (16.4).
+- **`GENERATOR_OPENAI_API_KEY` e `GENERATOR_OPENROUTER_API_KEY` (motor):** as chaves dos outros
+  provedores de texto, uma por provedor; o compose as passa como `OPENAI_API_KEY` e
+  `OPENROUTER_API_KEY` do serviço `generator`. São opcionais: vazias, o motor sobe e o
+  `check-env` passa. Com um desses provedores em vigor e sem a chave dele, a geração falha com
+  um erro que nomeia o provedor e a execução fica registrada como falha, sem custo.
 - **Do `build-runner` (seção 15):** com `DEPLOY_TARGET=cloudflare` e os padrões
   `RELEASE_DRIVER=github` e `INFRA_DRIVER=tofu`, o `build-runner` não sobe sem as sete
   primeiras, nem sem o `CLOUDFLARE_ACCOUNT_ID`. O deploy só as confere depois que o

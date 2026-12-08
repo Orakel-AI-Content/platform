@@ -184,6 +184,11 @@ services:
       # sem a outra. Fora de fixture é obrigatória; quem barra é o check-env, não o compose,
       # para o ambiente local (fixture) subir sem ela.
       LLM_API_KEY: ${GENERATOR_LLM_API_KEY:-}
+      # Chaves dos outros provedores de texto (workspace#201), uma por provedor e sempre
+      # opcionais: vazias, o motor sobe, e o provedor em vigor sem chave falha a geração com o erro
+      # que o nomeia.
+      OPENAI_API_KEY: ${GENERATOR_OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${GENERATOR_OPENROUTER_API_KEY:-}
       # Erros no projeto do motor no Sentry, separado do Backoffice (o SENTRY_DSN deste serviço
       # vem do GENERATOR_SENTRY_DSN); vazio desliga o envio, sem barrar o boot.
       SENTRY_DSN: ${GENERATOR_SENTRY_DSN:-}

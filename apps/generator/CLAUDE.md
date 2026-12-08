@@ -42,8 +42,12 @@ gerais no `CLAUDE.md` da raiz.
 - `process` só no `src/bin/`; o servidor recebe o ambiente já validado e os modelos como um
   `ModelSet`. O modelo de texto de uma geração nunca é guardado: peça-o ao `forRecipe` a cada
   chamada paga, antes de abrir a execução (ele lê a configuração do provedor de IA em vigor, sem
-  cache); se ele rejeitar, responda o erro e não chame o provedor. A `LLM_API_KEY` fica na função
-  de resolução criada no `bin/serve.ts`, fora do contexto das rotas.
+  cache); se ele rejeitar, responda o erro e não chame o provedor. Use o `modelOrMissingKey`: o
+  provedor em vigor sem chave não rejeita, vira um `ProviderKeyMissingError` que o `generateLogged`
+  registra como execução falha (`provider_key_missing`), sem chamar o provedor. As chaves dos
+  provedores de texto (`LLM_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`) ficam na função de
+  resolução criada no `bin/serve.ts`, fora do contexto das rotas; o `resolveModel` escolhe a do
+  provedor do modelo.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.
