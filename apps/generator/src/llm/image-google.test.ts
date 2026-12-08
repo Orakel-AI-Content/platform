@@ -196,7 +196,9 @@ describe('resolveImageModel com o Google', () => {
   });
 
   it('sem a chave, ou com ela vazia, cita IMAGE_API_KEY', () => {
-    expect(() => resolveImageModel(ID)).toThrow(`Defina IMAGE_API_KEY para usar ${ID}`);
+    expect(() => resolveImageModel(ID)).toThrow(
+      'O provedor de imagem google está sem chave no motor (IMAGE_API_KEY)',
+    );
     expect(() => resolveImageModel(ID, { google: '' })).toThrow(/IMAGE_API_KEY/);
   });
 
