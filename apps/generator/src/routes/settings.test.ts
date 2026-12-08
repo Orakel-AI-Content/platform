@@ -3,7 +3,7 @@ import { SettingsResponseSchema } from '@orakel/generator-contract';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LLM_MODEL } from '../env.ts';
-import { providerAvailability } from '../llm/catalog.ts';
+import { MODEL_CATALOG, providerAvailability } from '../llm/catalog.ts';
 import { PRICING } from '../pricing.ts';
 import { exampleRecipe } from '../recipes/example.ts';
 import { memorySettingsStore } from '../testing/memory-settings.ts';
@@ -106,7 +106,11 @@ describe('readSettings', () => {
     expect(SettingsResponseSchema.parse(result.value)).toEqual(result.value);
     const [anthropic, openai, openrouter] = result.value.providers;
     expect(anthropic).toMatchObject({ id: 'anthropic', available: true });
-    expect(openai).toEqual({ id: 'openai', available: false, models: [] });
+    expect(openai).toEqual({
+      id: 'openai',
+      available: false,
+      models: MODEL_CATALOG.openai.map((id) => ({ id, price: null })),
+    });
     expect(openrouter).toEqual({ id: 'openrouter', available: false, models: [] });
     expect(anthropic?.models).toContainEqual({
       id: DEFAULT_LLM_MODEL,
@@ -170,7 +174,7 @@ describe('saveSettings', () => {
     ['corpo que não é objeto', 'texto', 'Corpo inválido'],
     ['sem quem salvou', { ...choice, savedBy: undefined }, 'Corpo inválido'],
     ['provedor desconhecido', { ...choice, provider: 'fixture' }, 'Corpo inválido'],
-    ['provedor sem implementação', { ...choice, provider: 'openai' }, 'Provedor indisponível'],
+    ['provedor sem chave', { ...choice, provider: 'openai' }, 'Provedor indisponível'],
     ['modelo padrão fora do catálogo', { ...choice, defaultModel: 'fixture' }, 'fora do catálogo'],
     [
       'modelo de receita fora do catálogo',
