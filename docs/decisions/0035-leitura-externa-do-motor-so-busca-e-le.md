@@ -72,3 +72,23 @@ Preço e limites conferidos na documentação da Anthropic em 2026-12-01
 - O conteúdo lido entra no pedido seguinte só como material de consulta, nunca como instrução:
   bloco rotulado próprio no `prompt`, com a regra junto e o conteúdo sem como fechar o bloco
   (platform#1094; `apps/generator/README.md`, "Receitas"). A lista de sites permitidos ou bloqueados está fora desta decisão.
+
+## Revisão (2026-12-08): o conjunto é o do provedor
+
+A pesquisa do artigo vai passar também pelo OpenRouter e pela OpenAI (workspace#202), e a busca
+desses provedores não tem as duas ferramentas da Anthropic: a do OpenRouter só busca e devolve
+trechos das páginas, e a da OpenAI é uma ferramenta só, que busca e abre a página. Exigir
+"exatamente `web_search` e `web_fetch`" impediria as duas (platform#1261).
+
+- **O conjunto é o de cada provedor, sempre dentro de buscar e ler.** A busca de um provedor
+  declara `web_search`, com ou sem `web_fetch`. O `generateLogged` continua recusando, antes de
+  abrir a execução, qualquer nome fora de `READ_TOOL_NAMES`, e passa a recusar também o conjunto
+  sem `web_search` (vazio ou só com a leitura), no lugar de exigir as duas.
+- **O que não muda:** o conjunto continua fechado em `apps/generator/src/llm/search.ts`, por
+  provedor; o `callRecipeWithWeb` continua sem parâmetro de ferramenta e o `callRecipe`, sem
+  ferramenta nenhuma. A Anthropic e a `fixture` continuam com as duas, nas mesmas versões e
+  com os mesmos limites.
+- **Alternativa descartada: qualquer subconjunto não vazio.** A leitura sozinha não é a busca
+  de nenhum provedor previsto, e aceitá-la só alargaria a regra.
+
+Cada provedor de busca novo continua pedindo revisão desta ADR, com o preço e os limites dele.
