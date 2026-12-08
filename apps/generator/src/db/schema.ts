@@ -155,3 +155,29 @@ export const productionSteps = generator.table(
     ),
   ],
 );
+
+/** Provedores que a configuração pode gravar; os mesmos `SETTINGS_PROVIDERS` do contrato. */
+export const SETTINGS_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
+
+/**
+ * A configuração do provedor de IA (workspace#200), em linha única: a chave é sempre 1, pelo
+ * CHECK, e salvar é um upsert. Sem linha, valem `LLM_MODEL` e `LLM_RECIPE_MODELS`. Não há
+ * histórico: `savedBy` (o e-mail vindo do Backoffice, sem chave estrangeira) e `savedAt` são os
+ * da última gravação. Nunca guarda chave de provedor.
+ */
+export const settings = generator.table(
+  'settings',
+  {
+    id: integer().primaryKey().default(1),
+    provider: text({ enum: SETTINGS_PROVIDERS }).notNull(),
+    defaultModel: text().notNull(),
+    /** Mapa receita → modelo; a receita fora dele usa o padrão. */
+    recipeModels: jsonb().$type<Record<string, string>>().notNull(),
+    savedBy: text().notNull(),
+    savedAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [
+    check('settings_single_row_check', sql`${t.id} = 1`),
+    check('settings_provider_check', sql`${t.provider} in ('anthropic', 'openai', 'openrouter')`),
+  ],
+);
