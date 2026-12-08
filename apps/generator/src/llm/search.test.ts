@@ -8,6 +8,7 @@ import {
   fixtureSearch,
   MAX_OPENAI_TOOL_CALLS,
   openaiSearch,
+  openrouterSearch,
   READ_TOOL_NAMES,
   searchFor,
   ToolNotAllowedError,
@@ -218,6 +219,82 @@ describe('openaiSearch', () => {
   });
 });
 
+describe('openrouterSearch', () => {
+  /** Fonte de um passo, como o pacote a monta de uma anotação `url_citation`. */
+  const cited = (url: string, title = '') => ({ type: 'source', sourceType: 'url', url, title });
+  /** Passo com a contagem de buscas no `usage` do corpo bruto da resposta. */
+  const answered = (requests: unknown) => ({
+    response: { body: { usage: { server_tool_use_details: { web_search_requests: requests } } } },
+  });
+
+  it('usa só a ferramenta de busca do OpenRouter, com o motor exa e os tetos no pedido', () => {
+    const { tools, providerOptions } = openrouterSearch();
+    expect(Object.keys(tools)).toEqual(['web_search']);
+    expect(tools['web_search']).toMatchObject({
+      type: 'provider',
+      id: 'openrouter.web_search',
+      args: { engine: 'exa', maxResults: 5, maxUses: 5 },
+    });
+    expect(providerOptions).toBeUndefined();
+    expect(() => {
+      assertReadOnlyTools(tools);
+    }).not.toThrow();
+  });
+
+  it('soma as buscas cobradas que o corpo da resposta de cada passo informa', () => {
+    expect(openrouterSearch().billableSearches([answered(2), {}, answered(1)])).toBe(3);
+  });
+
+  it('conta zero sem o campo, com o corpo fora do formato ou com valor que não é número', () => {
+    const steps = [
+      {},
+      { response: {} },
+      { response: { body: 'texto' } },
+      { response: { body: { usage: {} } } },
+      answered('3'),
+      answered(Number.NaN),
+      // A contagem da Anthropic no metadado não vale para o OpenRouter.
+      {
+        providerMetadata: { anthropic: { usage: { server_tool_use: { web_search_requests: 4 } } } },
+      },
+    ];
+    expect(openrouterSearch().billableSearches(steps)).toBe(0);
+  });
+
+  it('tira as fontes das anotações de todos os passos, uma vez por endereço', () => {
+    const pages = openrouterSearch().pages([
+      { sources: [cited('https://a.example/1', 'Página A'), cited('https://b.example/2', 'B')] },
+      { sources: [cited('https://a.example/1', 'Outro título')] },
+    ]);
+    expect(pages).toEqual([
+      { url: 'https://a.example/1', title: 'Página A' },
+      { url: 'https://b.example/2', title: 'B' },
+    ]);
+  });
+
+  it('anotação sem título usa o de outra ocorrência do endereço ou, sem nenhum, o endereço', () => {
+    const pages = openrouterSearch().pages([
+      { sources: [cited('https://a.example/1'), cited('https://b.example/2', '  ')] },
+      { sources: [cited('https://a.example/1', 'Página A')] },
+    ]);
+    expect(pages).toEqual([
+      { url: 'https://a.example/1', title: 'Página A' },
+      { url: 'https://b.example/2', title: 'https://b.example/2' },
+    ]);
+  });
+
+  it('ignora fonte que não é endereço, endereço vazio e resultado de ferramenta', () => {
+    const pages = openrouterSearch().pages([
+      {},
+      {
+        sources: [{ sourceType: 'document', title: 'Arquivo' }, cited('  '), { sourceType: 'url' }],
+        toolResults: [{ toolName: 'web_search', output: [{ url: 'https://c.example' }] }],
+      },
+    ]);
+    expect(pages).toEqual([]);
+  });
+});
+
 describe('fixtureSearch', () => {
   it('busca e lê a página fixa sem rede, e não cobra busca', async () => {
     const { tools, billableSearches } = fixtureSearch();
@@ -242,10 +319,7 @@ describe('searchFor', () => {
   it('escolhe a busca pelo provedor do modelo', () => {
     expect(searchFor('anthropic')?.provider).toBe('anthropic');
     expect(searchFor('openai')?.provider).toBe('openai');
+    expect(searchFor('openrouter')?.provider).toBe('openrouter');
     expect(searchFor('fixture')?.provider).toBe('fixture');
-  });
-
-  it('provedor sem busca no motor (openrouter): devolve "sem busca", sem lançar e sem cair na busca fixture', () => {
-    expect(searchFor('openrouter')).toBeUndefined();
   });
 });
