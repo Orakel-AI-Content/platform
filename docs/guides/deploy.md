@@ -83,6 +83,27 @@ gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --limit 3
 gh run watch <id-do-run> --repo Orakel-AI-Content/platform
 ```
 
+### Atalhos na máquina do dono
+
+O dono tem dois comandos instalados na própria máquina, que disparam o mesmo workflow `Deploy`
+pelo `gh`. Eles ficam fora deste repositório, em `~/.local/bin/deploy` (o `rollback` é um link
+para o mesmo script), e não mudam nada do que este guia descreve: quem não os tem usa os
+comandos `gh` de cada seção.
+
+| Comando                   | Equivale a                                                        |
+| ------------------------- | ----------------------------------------------------------------- |
+| `deploy platform`         | `gh workflow run deploy.yml`: entrega a ponta da `main`           |
+| `rollback platform <sha>` | `gh workflow run deploy.yml -f sha=<sha>` ([Rollback](#rollback)) |
+| `rollback platform`       | Lista as últimas entregas verdes, sem disparar nada               |
+| `deploy --list`           | Mostra os nomes configurados                                      |
+
+- Os dois mostram o que vai para produção e pedem confirmação antes de disparar. O `deploy`
+  lista os commits desde a última entrega verde.
+- `-y` pula a confirmação, `-w` acompanha o run até o fim e `-h` mostra a ajuda.
+- O `rollback` aceita o SHA curto e o expande para os 40 caracteres que o workflow exige.
+- O nome `platform` aponta para este repositório em `~/.config/deploy/repos.conf`, uma linha por
+  nome: `nome = dono/repositório [workflow] [branch]`, com `deploy.yml` e `main` como padrões.
+
 ## Ler o resultado
 
 O resumo do run (bloco **Deploy do Backoffice**, na página do run) traz a versão implantada e
@@ -295,6 +316,9 @@ pedir.
 gh run list --repo Orakel-AI-Content/platform --workflow deploy.yml --status success --limit 5
 gh workflow run deploy.yml --repo Orakel-AI-Content/platform -f sha=<sha>
 ```
+
+Com os [atalhos na máquina do dono](#atalhos-na-máquina-do-dono), os mesmos dois passos são
+`rollback platform` (lista as entregas) e `rollback platform <sha>`.
 
 A `main` continua com o commit ruim: reverta-o em seguida, senão a próxima entrega completa o
 leva de volta.
