@@ -498,6 +498,105 @@ describe('configuração do provedor de IA em vigor (platform#1252)', () => {
     expect(await paid()).toHaveLength(2);
   });
 
+  it('troca de Anthropic para OpenRouter com produção em curso: a etapa seguinte registra o OpenRouter e nada concluído roda de novo (platform#1257)', async () => {
+    const OPENROUTER = 'openrouter:fornecedor/modelo-x:variante';
+    const KEY = 'sk-or-chave-do-openrouter-que-nunca-pode-vazar';
+    /** A API do OpenRouter simulada: responde a saída fixa da receita, com o modelo pedido. */
+    const requested: unknown[] = [];
+    const openRouterApi: typeof fetch = (_input, init) => {
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        model: string;
+        response_format?: { json_schema?: { name?: string } };
+      };
+      requested.push(body.model);
+      const output = FIXTURE_RECIPE_OUTPUTS[body.response_format?.json_schema?.name ?? ''];
+      return Promise.resolve(
+        Response.json({
+          id: 'gen-1',
+          object: 'chat.completion',
+          created: 1,
+          model: body.model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: 'stop',
+              message: { role: 'assistant', content: JSON.stringify(output) },
+            },
+          ],
+          usage: { prompt_tokens: 40, completion_tokens: 9, total_tokens: 49 },
+        }),
+      );
+    };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = openRouterApi;
+    try {
+      const store = createSettingsStore(db);
+      const installation = named(INSTALLATION);
+      // O modelo salvo sai do `resolveModel` de verdade, com a chave do OpenRouter.
+      const models = settingsModels(store, singleModel(installation), (id) =>
+        resolveModel(id, { openrouter: KEY }),
+      );
+      const run = (productionId: number, stage: string) =>
+        runStage(deps({ models }), { productionId, stage });
+
+      // Duas produções em curso na Anthropic: a primeira já passou da etapa paga, a segunda não.
+      const first = await start();
+      const second = await start();
+      for (const stage of ['brief', 'published', 'intro']) {
+        expect(await run(first, stage)).toBe('completed_stage');
+      }
+      for (const stage of ['brief', 'published']) {
+        expect(await run(second, stage)).toBe('completed_stage');
+      }
+      expect((await paid()).map((row) => row.model)).toEqual([INSTALLATION]);
+      const firstBefore = await steps(first);
+      const secondBefore = await steps(second);
+      const paidBefore = await paid();
+
+      await store.save({
+        provider: 'openrouter',
+        defaultModel: OPENROUTER,
+        recipeModels: {},
+        savedBy: 'admin@exemplo.com',
+        savedAt: new Date(),
+      });
+
+      // A etapa paga da segunda começa depois da troca: registra o OpenRouter, com o modelo
+      // inteiro, os tokens do provedor e o custo desconhecido (sem preço cadastrado).
+      expect(await run(second, 'intro')).toBe('completed_stage');
+      const after = await paid();
+      expect(after.map((row) => row.model)).toEqual([INSTALLATION, OPENROUTER]);
+      expect(after[1]).toMatchObject({
+        stepId: (await steps(second))[2]?.id,
+        outcome: 'succeeded',
+        inputTokens: 40,
+        outputTokens: 9,
+        costUsd: null,
+      });
+      expect(requested).toEqual(['fornecedor/modelo-x:variante']);
+      expect(installation.calls()).toBe(1);
+
+      // Nada do que já estava concluído rodou de novo nem ganhou execução nova.
+      expect(await run(first, 'intro')).toBe('skipped_finished_stage');
+      expect(await run(second, 'brief')).toBe('skipped_finished_stage');
+      expect(await run(second, 'published')).toBe('skipped_finished_stage');
+      expect(await steps(first)).toEqual(firstBefore);
+      expect((await steps(second)).slice(0, 2)).toEqual(secondBefore);
+      expect((await paid()).slice(0, 1)).toEqual(paidBefore);
+      expect(await paid()).toHaveLength(2);
+
+      // A primeira segue do ponto em que estava, sem outra chamada paga.
+      expect(await run(first, 'assemble')).toBe('completed_stage');
+      expect(await paid()).toHaveLength(2);
+      expect(requested).toHaveLength(1);
+      expect(JSON.stringify([await paid(), await steps(first), await steps(second)])).not.toContain(
+        KEY,
+      );
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('sem configuração salva, a etapa registra o modelo da instalação', async () => {
     const installation = named(INSTALLATION);
     const models = settingsModels(createSettingsStore(db), singleModel(installation), () => {

@@ -30,6 +30,19 @@ describe('catálogo de modelos', () => {
     expect(isCatalogModel('anthropic', 'fixture')).toBe(false);
     expect(isCatalogModel('openai', DEFAULT_LLM_MODEL)).toBe(false);
   });
+
+  it('o OpenRouter tem um conjunto inicial pequeno, no formato dele e ainda sem preço', () => {
+    const models: readonly string[] = MODEL_CATALOG.openrouter;
+    expect(models.length).toBeGreaterThanOrEqual(2);
+    expect(models.length).toBeLessThanOrEqual(4);
+    const table: Readonly<Record<string, unknown>> = PRICING;
+    for (const model of models) {
+      expect(model).toMatch(/^openrouter:[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*$/);
+      expect(table[model]).toBeUndefined();
+    }
+    const [, , openrouter] = providerStatuses(NONE);
+    expect(openrouter?.models).toEqual(models.map((id) => ({ id, price: null })));
+  });
 });
 
 describe('providerAvailability', () => {
@@ -40,8 +53,17 @@ describe('providerAvailability', () => {
     expect(providerAvailability({})).toEqual(NONE);
   });
 
+  it('o OpenRouter fica disponível só com a chave dele', () => {
+    expect(providerAvailability({ openrouter: 'sk-or-chave' })).toEqual({
+      ...NONE,
+      openrouter: true,
+    });
+    expect(providerAvailability({ openrouter: '' }).openrouter).toBe(false);
+    expect(providerAvailability({ anthropic: 'sk-ant-chave' }).openrouter).toBe(false);
+  });
+
   it('provedor sem implementação no motor fica indisponível mesmo com chave', () => {
-    expect(providerAvailability({ openai: 'sk-chave', openrouter: 'sk-or-chave' })).toEqual(NONE);
+    expect(providerAvailability({ openai: 'sk-chave' })).toEqual(NONE);
   });
 });
 
