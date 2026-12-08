@@ -44,10 +44,10 @@ de corpo por rota: 64 KiB na chamada de teste e na gravação da configuração,
 | `S3_SECRET_ACCESS_KEY`              | —                            | Segredo próprio do motor (em produção, `GENERATOR_S3_SECRET_ACCESS_KEY`)  |
 | `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                                         |
 | `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem)                |
-| `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                              |
+| `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede), `anthropic:<modelo>` ou `openai:<modelo>`           |
 | `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                  |
-| `LLM_API_KEY`                       | —                            | Chave da Anthropic; obrigatória fora de `fixture`                         |
-| `OPENAI_API_KEY`                    | —                            | Chave da OpenAI; opcional (`GENERATOR_OPENAI_API_KEY` no compose)         |
+| `LLM_API_KEY`                       | —                            | Chave da Anthropic; obrigatória com modelo `anthropic:` na instalação     |
+| `OPENAI_API_KEY`                    | —                            | Chave da OpenAI (`GENERATOR_OPENAI_API_KEY`); idem com modelo `openai:`   |
 | `OPENROUTER_API_KEY`                | —                            | Chave do OpenRouter; opcional (`GENERATOR_OPENROUTER_API_KEY` no compose) |
 | `IMAGE_MODEL`                       | `fixture`                    | `fixture` (PNG fixo, sem rede) ou `google:gemini-<modelo>`                |
 | `IMAGE_API_KEY`                     | —                            | Chave do provedor de imagem; obrigatória fora de `fixture`                |
@@ -69,8 +69,8 @@ problema, nunca o valor.
 Cada receita roda no modelo do `LLM_RECIPE_MODELS` (JSON `{"<receita>":"<modelo>"}`), ou no
 `LLM_MODEL` quando o mapa não a cita. As chaves são os ids do registro
 (`src/recipes/registry.ts`); receita inexistente ou modelo fora do formato barram o boot e o
-`check-env`. A `LLM_API_KEY` só é dispensada quando o padrão e todos os modelos do mapa são
-`fixture`. A chamada de teste (`/v1/test-call`) usa o `LLM_MODEL`, a não ser que o pedido traga
+`check-env`. Cada modelo exige a chave do provedor dele (`LLM_API_KEY` para `anthropic:`,
+`OPENAI_API_KEY` para `openai:`); `fixture` dispensa todas. A chamada de teste (`/v1/test-call`) usa o `LLM_MODEL`, a não ser que o pedido traga
 `provider` e `model`: aí ela testa essa escolha, do catálogo de um provedor disponível, sem
 gravá-la e sem registrar a execução. A resposta de "executar receita" informa o modelo que a
 respondeu.
@@ -88,9 +88,10 @@ ninguém salvou, o `LLM_MODEL` e o `LLM_RECIPE_MODELS` como estão (origem `inst
 com modelo fora do catálogo e com `fixture` como provedor. Junto vão os três provedores
 (Anthropic, OpenAI e OpenRouter), cada um com a disponibilidade e a lista de modelos.
 
-Um provedor só fica disponível com chave no ambiente **e** implementação no motor: hoje é só a
-Anthropic, com `LLM_API_KEY`; OpenAI e OpenRouter saem indisponíveis e sem modelos. A
-disponibilidade é calculada no boot (`providerAvailability`, em `src/llm/catalog.ts`) e chega ao
+Um provedor só fica disponível com chave no ambiente **e** implementação no motor: hoje a
+Anthropic, com `LLM_API_KEY`, e a OpenAI, com `OPENAI_API_KEY`; o OpenRouter sai indisponível e
+sem modelos. Os modelos da OpenAI são um conjunto inicial, ainda sem preço: o custo dessas
+execuções fica desconhecido (nulo), não zero. A disponibilidade é calculada no boot (`providerAvailability`, em `src/llm/catalog.ts`) e chega ao
 servidor como booleano: a chave não passa pelas rotas de configuração.
 
 A lista de modelos é fechada: o catálogo `MODEL_CATALOG` de `src/llm/catalog.ts`, no formato do
@@ -119,8 +120,9 @@ a fila repete lendo a configuração de novo. Ficam fora disso a chamada de test
 (`pnpm eval`), que lê o ambiente de quem roda.
 
 O motor lê uma chave por provedor de texto: `LLM_API_KEY` (Anthropic), `OPENAI_API_KEY` e
-`OPENROUTER_API_KEY`. Só a da Anthropic entra na regra do boot, e só quando `LLM_MODEL` ou
-`LLM_RECIPE_MODELS` a usam; as outras duas são opcionais. O `resolveModel` escolhe a chave pelo
+`OPENROUTER_API_KEY`. A regra do boot exige a chave do provedor de cada modelo da instalação
+(`LLM_MODEL` e `LLM_RECIPE_MODELS`): `LLM_API_KEY` para `anthropic:` e `OPENAI_API_KEY` para
+`openai:`; fora isso, são opcionais. O `resolveModel` escolhe a chave pelo
 provedor do modelo. Quando o provedor em vigor está sem chave (ela saiu do ambiente depois de
 alguém salvar), o modelo é conhecido e a falha fica registrada: a execução é aberta com o modelo
 configurado e fechada como falha, com o motivo `provider_key_missing`, sem uso nem custo, e
@@ -384,8 +386,10 @@ git diff evals/example/result.json
 
 O comando lê o `.env.local` da raiz se existir, mas o que vem do shell prevalece; passe o
 `LLM_MODEL` na linha, porque o `.env.example` sugere `fixture`. O modelo segue a mesma regra da
-rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com `fixture` ou sem
-`LLM_API_KEY`, o comando recusa e diz qual variável. Cada chamada vai ao provedor e tem
+rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com a OpenAI, passe
+`LLM_MODEL=openai:<modelo>` e `OPENAI_API_KEY`. Com `fixture` ou sem a chave do provedor do
+modelo, o comando recusa e diz qual variável. Receita que lê a web ainda não roda com a OpenAI
+(o motor não tem a busca dela; workspace#202), e o comando recusa. Cada chamada vai ao provedor e tem
 custo; uma rodada da receita de exemplo são 4 chamadas curtas, uma da receita de teste do
 material de consulta, 3, uma da receita do perfil do site, 5, uma da receita de sugestões de
 pauta, 2, e uma da receita de pesquisa do artigo, 2, com as buscas cobradas à parte.
