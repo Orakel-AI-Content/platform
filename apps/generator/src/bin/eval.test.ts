@@ -642,7 +642,6 @@ describe('evaluate', () => {
       pages: [{ url: 'https://a.example/poda', title: 'https://a.example/poda' }],
       searches: 1,
     });
-    expect(lines).not.toContain('sem web');
     expect(lines).not.toContain(OPENAI_KEY);
   });
 
@@ -707,7 +706,6 @@ describe('evaluate', () => {
       pages: [{ url: 'https://a.example/poda', title: 'Poda de inverno' }],
       searches: 2,
     });
-    expect(lines).not.toContain('sem web');
     expect(lines).not.toContain('sk-or-chave');
   });
 

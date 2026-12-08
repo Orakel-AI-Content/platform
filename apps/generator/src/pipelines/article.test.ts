@@ -109,7 +109,7 @@ describe('pipeline do artigo', () => {
   });
 
   it('research grava o roteiro e, como fontes, exatamente as páginas consultadas', async () => {
-    const web = webRead({ output: outline, pages, searched: true });
+    const web = webRead({ output: outline, pages });
     const ctx = context(web.fn);
 
     expect(await researchStage.run(ctx)).toEqual({ outline, sources: pages });
@@ -123,14 +123,12 @@ describe('pipeline do artigo', () => {
       angle: 'Veja https://citado.invalid/so-no-texto',
       sections: [{ heading: 'Fonte', points: ['Segundo https://citado.invalid/outro'] }],
     };
-    const result = await researchStage.run(
-      context(webRead({ output: cited, pages, searched: true }).fn),
-    );
+    const result = await researchStage.run(context(webRead({ output: cited, pages }).fn));
     expect(result.sources).toEqual(pages);
   });
 
   it('leva a pauta no bloco do pedido e os anexos no material de consulta, nunca no system', async () => {
-    const web = webRead({ output: outline, pages, searched: true });
+    const web = webRead({ output: outline, pages });
     await researchStage.run(context(web.fn));
     const { system, prompt } = web.calls[0]?.prompt ?? { system: '', prompt: '' };
 
@@ -145,7 +143,7 @@ describe('pipeline do artigo', () => {
   });
 
   it('sem anexos, o pedido não leva o material de consulta', async () => {
-    const web = webRead({ output: outline, pages, searched: true });
+    const web = webRead({ output: outline, pages });
     await researchStage.run(context(web.fn, { request: { ...request, attachments: undefined } }));
     expect(web.calls[0]?.prompt.prompt).not.toContain(REFERENCES_LABEL);
   });
@@ -163,40 +161,24 @@ describe('pipeline do artigo', () => {
   });
 
   it('sem nenhuma página consultada, a etapa falha', async () => {
-    const run = researchStage.run(
-      context(webRead({ output: outline, pages: [], searched: true }).fn),
-    );
+    const run = researchStage.run(context(webRead({ output: outline, pages: [] }).fn));
     await expect(run).rejects.toThrow(StageError);
-  });
-
-  // PROVISÓRIO (platform#1259; sai na workspace#202).
-  it('sem busca no provedor, grava o roteiro, a lista de fontes vazia e a marca de que não houve busca', async () => {
-    const web = webRead({ output: outline, pages: [], searched: false });
-
-    const result = await researchStage.run(context(web.fn));
-
-    expect(result).toEqual({ outline, sources: [], searched: false });
-    expect(ResearchResultSchema.safeParse(result).success).toBe(true);
   });
 });
 
-// PROVISÓRIO (platform#1259; sai na workspace#202).
 describe('ResearchResultSchema', () => {
-  it('resultado gravado antes da marca, com fontes, continua válido', () => {
+  it('com ao menos uma fonte, é válido', () => {
     expect(ResearchResultSchema.safeParse({ outline, sources: pages }).success).toBe(true);
   });
 
-  it('sem fonte e sem a marca, ou com a marca de que houve busca, é recusado', () => {
+  it('sem nenhuma fonte, é recusado', () => {
     expect(ResearchResultSchema.safeParse({ outline, sources: [] }).success).toBe(false);
-    expect(ResearchResultSchema.safeParse({ outline, sources: [], searched: true }).success).toBe(
-      false,
-    );
   });
 
-  it('sem fonte só é aceito com a marca de que não houve busca', () => {
-    expect(ResearchResultSchema.safeParse({ outline, sources: [], searched: false }).success).toBe(
-      true,
-    );
+  it('sem nenhuma fonte, é recusado mesmo com a marca da antiga pesquisa sem web', () => {
+    // Como a etapa o gravava, lido do banco em JSON.
+    const stored = { outline, ...(JSON.parse('{"sources":[],"searched":false}') as object) };
+    expect(ResearchResultSchema.safeParse(stored).success).toBe(false);
   });
 });
 

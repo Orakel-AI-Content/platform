@@ -319,9 +319,9 @@ describe('fixtureSearch', () => {
 
 describe('searchFor', () => {
   it('escolhe a busca pelo provedor do modelo', () => {
-    expect(searchFor('anthropic')?.provider).toBe('anthropic');
-    expect(searchFor('openai')?.provider).toBe('openai');
-    expect(searchFor('openrouter')?.provider).toBe('openrouter');
-    expect(searchFor('fixture')?.provider).toBe('fixture');
+    expect(searchFor('anthropic').provider).toBe('anthropic');
+    expect(searchFor('openai').provider).toBe('openai');
+    expect(searchFor('openrouter').provider).toBe('openrouter');
+    expect(searchFor('fixture').provider).toBe('fixture');
   });
 });
