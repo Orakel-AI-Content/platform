@@ -69,8 +69,11 @@ const SOURCES = [
 
 type Sent = { url: string; name: string; body: Record<string, unknown> };
 
-/** Resposta do `/chat/completions` com a saída fixa da receita; a pesquisa traz a busca. */
-function respond(name: string): Response {
+/**
+ * Resposta do `/chat/completions` com a saída fixa da receita; a pesquisa traz a busca e, quando
+ * dado, o custo que o provedor informa (`usage.cost`).
+ */
+function respond(name: string, researchCost?: number): Response {
   const research = name === RESEARCH_RECIPE_ID;
   const output = research ? OUTLINE : FIXTURE_RECIPE_OUTPUTS[name];
   return Response.json({
@@ -94,6 +97,7 @@ function respond(name: string): Response {
       completion_tokens: USAGE.outputTokens,
       total_tokens: USAGE.inputTokens + USAGE.outputTokens,
       ...(research ? { server_tool_use_details: { web_search_requests: SEARCHES } } : {}),
+      ...(research && researchCost !== undefined ? { cost: researchCost } : {}),
     },
   });
 }
@@ -124,8 +128,11 @@ async function exampleSnapshot(): Promise<RunStageDeps['readPublished']> {
   });
 }
 
-/** Roda o pipeline do artigo inteiro, com a API do OpenRouter simulada. */
-async function produce() {
+/**
+ * Roda o pipeline do artigo inteiro, com a API do OpenRouter simulada. Com `researchCost`, a
+ * resposta da pesquisa informa esse custo; as outras etapas seguem sem custo informado.
+ */
+async function produce(researchCost?: number) {
   const sent: Sent[] = [];
   const api: typeof fetch = (input, init) => {
     const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<
@@ -136,7 +143,7 @@ async function produce() {
       (body['response_format'] as { json_schema?: { name?: string } } | undefined)?.json_schema
         ?.name ?? '';
     sent.push({ url: input instanceof Request ? input.url : String(input), name, body });
-    return Promise.resolve(respond(name));
+    return Promise.resolve(respond(name, researchCost));
   };
   vi.stubGlobal('fetch', api);
 
@@ -181,6 +188,25 @@ async function produce() {
     outcomes.push(await runStage(deps, { productionId, stage: stage.id }));
   }
   return { productionId, outcomes, sent };
+}
+
+/** A execução da etapa de pesquisa da produção. */
+async function researchExecution(productionId: number) {
+  const [step] = await db
+    .select()
+    .from(productionSteps)
+    .where(
+      and(
+        eq(productionSteps.productionId, productionId),
+        eq(productionSteps.step, RESEARCH_STAGE_ID),
+      ),
+    );
+  const rows = await db
+    .select()
+    .from(executions)
+    .where(eq(executions.stepId, step?.id ?? 0));
+  expect(rows).toHaveLength(1);
+  return rows[0]!;
 }
 
 const toolsOf = (body: Record<string, unknown>) =>
@@ -255,5 +281,54 @@ describe('pesquisa na web pelo OpenRouter', () => {
       value: { siteId: 'exemplo-a', contentId: 101, sources: SOURCES },
     });
     expect(JSON.stringify(found.ok && found.value.sources)).not.toContain(ONLY_IN_TEXT);
+  });
+});
+
+// Custo informado pelo OpenRouter (platform#1271): a execução grava o `usage.cost` da resposta no
+// lugar do custo de tabela, e o teto de custo por artigo soma a mesma coluna.
+describe('custo informado pelo OpenRouter', () => {
+  it('a pesquisa grava só o valor informado, sem o preço de tabela dos tokens nem das buscas', async () => {
+    const reported = 0.25;
+    const { productionId, outcomes } = await produce(reported);
+
+    const execution = await researchExecution(productionId);
+    const table = costUsd(MODEL_ID, USAGE)! + SEARCHES * WEB_SEARCH_PRICE_USD.openrouter;
+    expect(table).not.toBeCloseTo(reported, 5);
+    expect(execution).toMatchObject({ outcome: 'succeeded', costUsd: reported });
+    // Abaixo do teto, a produção segue até o fim.
+    expect(outcomes.at(-1)).toBe('completed_production');
+  });
+
+  it('custo informado acima do teto para a produção antes da etapa seguinte', async () => {
+    const reported = DEFAULT_PRODUCTION_COST_CEILING_USD + 0.5;
+    const { productionId, outcomes, sent } = await produce(reported);
+
+    expect((await researchExecution(productionId)).costUsd).toBe(reported);
+    // Pela tabela, a pesquisa custaria centavos e a produção não pararia.
+    expect(costUsd(MODEL_ID, USAGE)! + SEARCHES * WEB_SEARCH_PRICE_USD.openrouter).toBeLessThan(
+      DEFAULT_PRODUCTION_COST_CEILING_USD,
+    );
+    const researchAt = articlePipeline.stages.findIndex(({ id }) => id === RESEARCH_STAGE_ID);
+    expect(outcomes[researchAt + 1]).toBe('stopped_cost_ceiling');
+    const [production] = await db
+      .select()
+      .from(productions)
+      .where(eq(productions.id, productionId));
+    expect(production).toMatchObject({ state: 'stopped', stopReason: 'cost_ceiling' });
+    // Nenhuma chamada paga depois da pesquisa.
+    expect(sent.at(-1)?.name).toBe(RESEARCH_RECIPE_ID);
+  });
+
+  it('a chave do provedor não aparece em linha nenhuma do banco', async () => {
+    const { productionId } = await produce(0.25);
+
+    const stored = JSON.stringify({
+      executions: await db.select().from(executions),
+      steps: await db
+        .select()
+        .from(productionSteps)
+        .where(eq(productionSteps.productionId, productionId)),
+    });
+    expect(stored).not.toContain(OPENROUTER_KEY);
   });
 });
