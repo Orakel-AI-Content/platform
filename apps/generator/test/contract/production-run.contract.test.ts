@@ -27,7 +27,8 @@ import {
 } from '../../src/jobs/runner.ts';
 import { generatorTasks } from '../../src/jobs/task-list.ts';
 import { FIXTURE_RECIPE_OUTPUTS, fixtureModel } from '../../src/llm/fixture.ts';
-import { singleModel } from '../../src/llm/model.ts';
+import { settingsModels, singleModel, type ResolvedModel } from '../../src/llm/model.ts';
+import { createSettingsStore } from '../../src/settings.ts';
 import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
 import { createStopNotifier, type StoppedProduction } from '../../src/productions/notify-stop.ts';
 import { RUN_STAGE_TASK } from '../../src/productions/queue.ts';
@@ -410,6 +411,131 @@ describe('produção em etapas', () => {
     );
     expect(await steps(id)).toHaveLength(4);
     expect(contents.calls).toHaveLength(1);
+  });
+});
+
+describe('configuração do provedor de IA em vigor (platform#1252)', () => {
+  const INSTALLATION = 'anthropic:claude-haiku-5-5';
+  const SONNET = 'anthropic:claude-sonnet-5-5';
+
+  /** Modelo de teste que responde como o fixture e se identifica com o id pedido. */
+  function named(id: string): ResolvedModel & { calls: () => number } {
+    const base = fixtureModel();
+    const modelId = id.replace('anthropic:', '');
+    const languageModel = new MockLanguageModelV4({
+      provider: 'anthropic.messages',
+      modelId,
+      doGenerate: async (options) => ({
+        ...(await base.doGenerate(options)),
+        response: { modelId },
+      }),
+    });
+    return {
+      id,
+      provider: 'anthropic',
+      languageModel,
+      calls: () => languageModel.doGenerateCalls.length,
+    };
+  }
+
+  async function paid() {
+    return db.select().from(executions).orderBy(asc(executions.id));
+  }
+
+  it('a etapa que começa depois da troca usa o modelo novo; as concluídas não rodam de novo', async () => {
+    const store = createSettingsStore(db);
+    const created: ResolvedModel[] = [];
+    const models = settingsModels(store, singleModel(named(INSTALLATION)), (id) => {
+      const model = named(id);
+      created.push(model);
+      return model;
+    });
+    const run = (productionId: number, stage: string) =>
+      runStage(deps({ models }), { productionId, stage });
+
+    // Duas produções em curso antes da troca: a primeira já passou da etapa paga, a segunda não.
+    const first = await start();
+    const second = await start();
+    for (const stage of ['brief', 'published', 'intro']) {
+      expect(await run(first, stage)).toBe('completed_stage');
+    }
+    for (const stage of ['brief', 'published']) {
+      expect(await run(second, stage)).toBe('completed_stage');
+    }
+    expect((await paid()).map((row) => row.model)).toEqual([INSTALLATION]);
+    const firstBefore = await steps(first);
+    const secondBefore = await steps(second);
+
+    await store.save({
+      provider: 'anthropic',
+      defaultModel: SONNET,
+      recipeModels: {},
+      savedBy: 'admin@exemplo.com',
+      savedAt: new Date(),
+    });
+
+    // A etapa paga da segunda começa depois da troca: registra o modelo novo.
+    expect(await run(second, 'intro')).toBe('completed_stage');
+    const after = await paid();
+    expect(after.map((row) => row.model)).toEqual([INSTALLATION, SONNET]);
+    expect(after[1]).toMatchObject({ stepId: (await steps(second))[2]?.id, outcome: 'succeeded' });
+    expect(created.map((model) => model.id)).toEqual([SONNET]);
+
+    // Nada do que já estava concluído rodou de novo, nem ao repetir o job.
+    expect(await run(first, 'intro')).toBe('skipped_finished_stage');
+    expect(await run(second, 'brief')).toBe('skipped_finished_stage');
+    expect(await steps(first)).toEqual(firstBefore);
+    expect((await steps(second)).slice(0, 2)).toEqual(secondBefore);
+    expect(await paid()).toHaveLength(2);
+
+    // A primeira segue do ponto em que estava, sem outra chamada paga.
+    expect(await run(first, 'assemble')).toBe('completed_stage');
+    expect(await paid()).toHaveLength(2);
+  });
+
+  it('sem configuração salva, a etapa registra o modelo da instalação', async () => {
+    const installation = named(INSTALLATION);
+    const models = settingsModels(createSettingsStore(db), singleModel(installation), () => {
+      throw new Error('nada salvo: não há modelo a resolver');
+    });
+    const id = await start();
+    await runStage(deps({ models }), { productionId: id, stage: 'brief' });
+
+    expect(await runStage(deps({ models }), { productionId: id, stage: 'intro' })).toBe(
+      'completed_stage',
+    );
+    expect((await paid()).map((row) => row.model)).toEqual([INSTALLATION]);
+    expect(installation.calls()).toBe(1);
+  });
+
+  it('configuração ilegível: a etapa falha sem chamar o modelo nem abrir execução, e a repetição conclui', async () => {
+    const installation = named(INSTALLATION);
+    let failing = true;
+    const store = createSettingsStore(db);
+    const models = settingsModels(
+      {
+        read: () =>
+          failing ? Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1:5432')) : store.read(),
+      },
+      singleModel(installation),
+      named,
+    );
+    const id = await start();
+    await runStage(deps({ models }), { productionId: id, stage: 'brief' });
+
+    await expect(runStage(deps({ models }), { productionId: id, stage: 'intro' })).rejects.toThrow(
+      'Não foi possível ler a configuração do provedor de IA',
+    );
+    expect(installation.calls()).toBe(0);
+    expect(await paid()).toEqual([]);
+    expect((await steps(id))[1]).toMatchObject({ step: 'intro', result: null, finishedAt: null });
+
+    // A fila repete a tentativa, que lê a configuração de novo.
+    failing = false;
+    expect(await runStage(deps({ models }), { productionId: id, stage: 'intro' })).toBe(
+      'completed_stage',
+    );
+    expect(await paid()).toHaveLength(1);
   });
 });
 
