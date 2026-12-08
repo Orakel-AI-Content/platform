@@ -145,6 +145,8 @@ export async function serve(
       installation: { defaultModel: parsed.LLM_MODEL, recipeModels: parsed.LLM_RECIPE_MODELS },
       availability: providerAvailability({ anthropic: parsed.LLM_API_KEY }),
       store: settingsStore,
+      // O teste de uma escolha recebe o modelo já resolvido, com a chave dentro.
+      resolveModel: (modelId) => resolveModel(modelId, parsed.LLM_API_KEY),
     },
   });
   // Sinal antes de a fila subir: não há o que parar.

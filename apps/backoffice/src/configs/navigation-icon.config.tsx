@@ -18,6 +18,7 @@ import {
   PiNotebookDuotone,
   PiNotePencilDuotone,
   PiPackageDuotone,
+  PiPlugsConnectedDuotone,
   PiSparkleDuotone,
   PiSquaresFourDuotone,
   PiTagDuotone,
@@ -28,6 +29,7 @@ import type { JSX } from 'react';
 const navigationIcon = {
   sites: <PiBrowsersDuotone aria-hidden />,
   releases: <PiPackageDuotone aria-hidden />,
+  providerSettings: <PiPlugsConnectedDuotone aria-hidden />,
   siteOverview: <PiSquaresFourDuotone aria-hidden />,
   siteConfig: <PiGearSixDuotone aria-hidden />,
   sitePending: <PiClockCountdownDuotone aria-hidden />,

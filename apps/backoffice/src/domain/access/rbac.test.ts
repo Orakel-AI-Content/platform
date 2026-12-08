@@ -18,6 +18,7 @@ describe('RBAC', () => {
     ['content.publish', ['admin', 'revisor']],
     ['operations.run', ['admin', 'operacao']],
     ['release.promote', ['admin', 'operacao']],
+    ['generation.configure', ['admin']],
   ])('%s só para %s (matriz proposta)', (action, allowed) => {
     for (const role of ROLES) expect(can(actor(role), action)).toBe(allowed.includes(role));
   });

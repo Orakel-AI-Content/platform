@@ -1,6 +1,8 @@
 // Busca do motor (workspace#187, R5; platform#1090; ADR 0035 da raiz): o que a leitura externa de
 // uma etapa pode fazer na web. Só buscar e ler: o conjunto de ferramentas é fechado aqui, por
-// provedor, e quem chama não acrescenta nem troca ferramenta (`assertReadOnlyTools`).
+// provedor, e quem chama não acrescenta nem troca ferramenta (`assertReadOnlyTools`). O conjunto
+// é o do provedor, sempre dentro de READ_TOOL_NAMES: a busca, com ou sem a leitura de página
+// (platform#1261), porque nem toda busca de provedor tem as duas ferramentas.
 //
 // Anthropic: as ferramentas de provedor `web_search_20250305` e `web_fetch_20250910`, executadas
 // no provedor. Não as versões de 2026, que ligam sozinhas a execução de código no provedor
@@ -39,7 +41,7 @@ export type ConsultedPage = { readonly url: string; readonly title: string };
 export type WebSearch = {
   /** O provedor do modelo que faz a leitura; escolhe o preço da busca. */
   readonly provider: 'fixture' | 'anthropic';
-  /** Exatamente as ferramentas de READ_TOOL_NAMES. */
+  /** As ferramentas do provedor, dentro de READ_TOOL_NAMES: a busca, com ou sem a leitura. */
   readonly tools: ToolSet;
   /** Buscas cobradas na chamada, somadas sobre os passos. */
   readonly billableSearches: (steps: readonly SearchStep[]) => number;
@@ -52,12 +54,12 @@ export class ToolNotAllowedError extends Error {
   override name = 'ToolNotAllowedError';
 }
 
-/** Recusa o conjunto que não for exatamente o de buscar e ler. */
+/** Recusa o conjunto com ferramenta fora de READ_TOOL_NAMES ou sem a de buscar. */
 export function assertReadOnlyTools(tools: ToolSet): void {
   const names = Object.keys(tools);
   const allowed: readonly string[] = READ_TOOL_NAMES;
   const extra = names.filter((name) => !allowed.includes(name));
-  if (extra.length > 0 || names.length !== READ_TOOL_NAMES.length) {
+  if (extra.length > 0 || !names.includes('web_search')) {
     throw new ToolNotAllowedError(
       `A leitura externa só busca e lê; ferramentas recebidas: ${names.join(', ') || '(nenhuma)'}`,
     );

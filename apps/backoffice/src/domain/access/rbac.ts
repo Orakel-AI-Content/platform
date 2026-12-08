@@ -14,7 +14,9 @@ export type Action =
   | 'content.amend'
   | 'content.publish'
   | 'operations.run'
-  | 'release.promote';
+  | 'release.promote'
+  /** Configurar o provedor de IA da instalação inteira (workspace#200): vale para todos os sites. */
+  | 'generation.configure';
 
 export const PERMISSIONS: Record<Role, readonly Action[]> = {
   admin: [
@@ -26,6 +28,7 @@ export const PERMISSIONS: Record<Role, readonly Action[]> = {
     'content.publish',
     'operations.run',
     'release.promote',
+    'generation.configure',
   ],
   editor: ['site.read', 'content.write'],
   // `content.amend`: o revisor corrige o conteúdo só durante a revisão (ADR 0022), sem

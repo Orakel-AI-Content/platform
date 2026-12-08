@@ -21,7 +21,12 @@ import {
   type SettingsResponse,
 } from '@orakel/generator-contract';
 import type { Logger } from 'pino';
-import { isCatalogModel, providerStatuses, type ProviderAvailability } from '../llm/catalog.ts';
+import {
+  isCatalogModel,
+  providerStatuses,
+  refuseChoice,
+  type ProviderAvailability,
+} from '../llm/catalog.ts';
 import { getRecipe } from '../recipes/registry.ts';
 import type { SavedSettings, SettingsStore } from '../settings.ts';
 
@@ -95,10 +100,9 @@ export async function saveSettings(
     return refuse('Corpo inválido: envie { provider, defaultModel, recipeModels, savedBy }');
   }
   const { provider, defaultModel, recipeModels, savedBy } = request.data;
-  if (!context.availability[provider]) {
-    return refuse(`Provedor indisponível: ${provider}`);
-  }
-  if (!isCatalogModel(provider, defaultModel)) {
+  const refusal = refuseChoice(context.availability, provider, defaultModel);
+  if (refusal === 'provider_unavailable') return refuse(`Provedor indisponível: ${provider}`);
+  if (refusal === 'model_not_in_catalog') {
     return refuse(`Modelo padrão fora do catálogo de ${provider}`);
   }
   for (const [recipeId, model] of Object.entries(recipeModels)) {

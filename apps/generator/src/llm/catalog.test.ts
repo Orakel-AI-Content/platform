@@ -7,6 +7,7 @@ import {
   MODEL_CATALOG,
   providerAvailability,
   providerStatuses,
+  refuseChoice,
 } from './catalog.ts';
 
 const NONE = { anthropic: false, openai: false, openrouter: false };
@@ -71,5 +72,24 @@ describe('providerStatuses', () => {
       { id: 'openai:modelo-a', price: { inputUsdPerMillion: 1, outputUsdPerMillion: 2 } },
       { id: 'openai:modelo-b', price: null },
     ]);
+  });
+});
+
+describe('escolha de provedor e modelo', () => {
+  const ANTHROPIC = { ...NONE, anthropic: true };
+
+  it('vale com o provedor disponível e o modelo no catálogo dele', () => {
+    expect(refuseChoice(ANTHROPIC, 'anthropic', DEFAULT_LLM_MODEL)).toBeNull();
+  });
+
+  it('o provedor indisponível é recusado antes de o catálogo ser consultado', () => {
+    expect(refuseChoice(ANTHROPIC, 'openai', 'openai:qualquer')).toBe('provider_unavailable');
+    expect(refuseChoice(NONE, 'anthropic', DEFAULT_LLM_MODEL)).toBe('provider_unavailable');
+  });
+
+  it('modelo fora do catálogo do provedor disponível é recusado', () => {
+    expect(refuseChoice(ANTHROPIC, 'anthropic', 'anthropic:inexistente')).toBe(
+      'model_not_in_catalog',
+    );
   });
 });

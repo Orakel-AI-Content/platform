@@ -25,6 +25,13 @@ describe('assertReadOnlyTools', () => {
     }).not.toThrow();
   });
 
+  it('aceita só a busca, sem a leitura de página', () => {
+    const { web_search: search } = anthropicSearch().tools;
+    expect(() => {
+      assertReadOnlyTools({ web_search: search! });
+    }).not.toThrow();
+  });
+
   it('recusa qualquer ferramenta a mais', () => {
     expect(() => {
       assertReadOnlyTools({ ...anthropicSearch().tools, run_code: extra });
@@ -38,7 +45,7 @@ describe('assertReadOnlyTools', () => {
     }).toThrow(/só busca e lê/);
   });
 
-  it('recusa o conjunto incompleto ou vazio', () => {
+  it('recusa o conjunto sem a busca ou vazio', () => {
     const { web_fetch: fetch } = anthropicSearch().tools;
     expect(() => {
       assertReadOnlyTools({ web_fetch: fetch! });

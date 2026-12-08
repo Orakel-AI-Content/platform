@@ -41,12 +41,14 @@ import { SettingsResponseSchema } from '@orakel/generator-contract';
 import { DEFAULT_LLM_MODEL } from './env.ts';
 import { providerAvailability } from './llm/catalog.ts';
 import { SETTINGS_PATH } from './routes/settings.ts';
+import { TestCallFailureSchema } from '@orakel/generator-contract';
 import { memorySettingsStore } from './testing/memory-settings.ts';
 import {
   createGeneratorServer,
   hasBearer,
   MAX_BODY_BYTES,
   MISSING_SECTIONS_STATUS,
+  TEST_CALL_FAILURE_STATUS,
 } from './server.ts';
 
 vi.mock('./recipes/registry.ts', async (importOriginal) => {
@@ -1259,5 +1261,201 @@ describe('a configuração salva vale na geração seguinte (platform#1252)', ()
       },
       () => Promise.reject(new Error('connect ECONNREFUSED')),
     );
+  });
+});
+
+describe('POST /v1/test-call com a escolha de provedor e modelo', () => {
+  const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
+  const ENV = {
+    GENERATOR_VERSION: '1.2.3',
+    GENERATOR_SERVICE_TOKEN: TOKEN,
+    GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+    PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+  };
+  const CHOSEN = 'anthropic:claude-sonnet-5-5';
+  const body = { prompt: 'diga oi', provider: 'anthropic', model: CHOSEN };
+
+  type Call = (path: string, payload?: unknown) => Promise<Response>;
+
+  /** Servidor com o padrão em fixture e a escolha resolvida num modelo simulado do provedor. */
+  async function withServer(
+    doGenerate: MockLanguageModelV4['doGenerate'],
+    test: (call: Call) => Promise<void>,
+    { apiKey = API_KEY, logger }: { apiKey?: string; logger?: pino.Logger } = {},
+  ) {
+    const store = memorySettingsStore();
+    const resolved = vi.fn((id: string) => ({
+      id,
+      provider: 'anthropic' as const,
+      languageModel: new MockLanguageModelV4({
+        provider: 'anthropic.messages',
+        modelId: id.replace('anthropic:', ''),
+        doGenerate,
+      }),
+    }));
+    const srv = createGeneratorServer(ENV, singleModel(resolveModel('fixture')), db, logger, {
+      settings: {
+        installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {} },
+        availability: providerAvailability({ anthropic: apiKey }),
+        store,
+        resolveModel: resolved,
+      },
+    });
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      await test((path, payload) =>
+        fetch(`${origin}${path}`, {
+          method: payload === undefined ? 'GET' : 'POST',
+          headers: { authorization: `Bearer ${TOKEN}` },
+          ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+        }),
+      );
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+    return { store, resolved };
+  }
+
+  const answer = () =>
+    Promise.resolve({
+      content: [{ type: 'text' as const, text: 'oi' }],
+      finishReason: { unified: 'stop' as const, raw: undefined },
+      usage: {
+        inputTokens: { total: 3, noCache: 3, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 1, text: 1, reasoning: undefined },
+      },
+      response: { modelId: 'claude-sonnet-5-5-20261001' },
+      warnings: [],
+    });
+
+  it('responde com o modelo escolhido sem alterar a configuração em vigor', async () => {
+    const doGenerate = vi.fn(answer);
+    const { store, resolved } = await withServer(doGenerate, async (call) => {
+      const before = SettingsResponseSchema.parse(await (await call(SETTINGS_PATH)).json());
+
+      const res = await call('/v1/test-call', body);
+      expect(res.status).toBe(200);
+      expect(TestCallResponseSchema.parse(await res.json())).toEqual({
+        text: 'oi',
+        model: 'anthropic:claude-sonnet-5-5-20261001',
+        usage: { inputTokens: 3, outputTokens: 1 },
+      });
+
+      const after = SettingsResponseSchema.parse(await (await call(SETTINGS_PATH)).json());
+      expect(after.current).toEqual(before.current);
+      expect(after.current.origin).toBe('installation');
+    });
+    expect(resolved).toHaveBeenCalledExactlyOnceWith(CHOSEN);
+    expect(doGenerate).toHaveBeenCalledTimes(1);
+    expect(store.saves).toBe(0);
+  });
+
+  it('sem a escolha no corpo, o mesmo servidor responde pelo modelo padrão', async () => {
+    const doGenerate = vi.fn(answer);
+    const { resolved } = await withServer(doGenerate, async (call) => {
+      const res = await call('/v1/test-call', { prompt: 'diga oi' });
+      expect(res.status).toBe(200);
+      expect(TestCallResponseSchema.parse(await res.json())).toEqual({
+        text: fixtureText('diga oi'),
+        model: 'fixture',
+        usage: FIXTURE_USAGE,
+      });
+    });
+    expect(resolved).not.toHaveBeenCalled();
+    expect(doGenerate).not.toHaveBeenCalled();
+  });
+
+  it('provedor sem chave responde provider_not_available no schema da falha tipada', async () => {
+    const doGenerate = vi.fn(answer);
+    await withServer(
+      doGenerate,
+      async (call) => {
+        for (const choice of [
+          { provider: 'anthropic', model: CHOSEN },
+          { provider: 'openai', model: 'openai:qualquer-modelo' },
+        ]) {
+          const res = await call('/v1/test-call', { prompt: 'oi', ...choice });
+          expect(res.status).toBe(TEST_CALL_FAILURE_STATUS);
+          const payload: unknown = await res.json();
+          expect(TestCallFailureSchema.parse(payload).error.code).toBe('provider_not_available');
+          expect(ErrorResponseSchema.safeParse(payload).success).toBe(false);
+        }
+      },
+      { apiKey: '' },
+    );
+    expect(doGenerate).not.toHaveBeenCalled();
+  });
+
+  it('modelo fora do catálogo e escolha pela metade respondem 400 sem chamar o provedor', async () => {
+    const doGenerate = vi.fn(answer);
+    await withServer(doGenerate, async (call) => {
+      for (const invalid of [
+        { ...body, model: 'anthropic:inexistente' },
+        { prompt: 'oi', provider: 'anthropic' },
+        { prompt: 'oi', model: CHOSEN },
+      ]) {
+        const res = await call('/v1/test-call', invalid);
+        expect(res.status).toBe(400);
+        expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('bad_request');
+      }
+    });
+    expect(doGenerate).not.toHaveBeenCalled();
+  });
+
+  it('recusa do provedor responde provider_rejected com o status, sem a mensagem nem a chave', async () => {
+    const PROVIDER_MESSAGE = 'mensagem-interna-do-provedor';
+    const doGenerate = vi.fn(() =>
+      Promise.reject(
+        new APICallError({
+          message: `${PROVIDER_MESSAGE} com x-api-key ${API_KEY}`,
+          url: 'https://api.anthropic.com/v1/messages',
+          requestBodyValues: { apiKey: API_KEY },
+          statusCode: 401,
+          responseBody: `{"error":"${PROVIDER_MESSAGE} ${API_KEY}"}`,
+          isRetryable: false,
+        }),
+      ),
+    );
+    let logged = '';
+    const logger = pino(
+      { level: 'trace' },
+      new Writable({
+        write(chunk: Buffer, _, done) {
+          logged += chunk.toString();
+          done();
+        },
+      }),
+    );
+    let text = '';
+    await withServer(
+      doGenerate,
+      async (call) => {
+        const res = await call('/v1/test-call', body);
+        expect(res.status).toBe(TEST_CALL_FAILURE_STATUS);
+        text = await res.text();
+      },
+      { logger },
+    );
+    expect(TestCallFailureSchema.parse(JSON.parse(text)).error).toEqual({
+      code: 'provider_rejected',
+      message: 'O provedor recusou a chamada (401)',
+      providerStatus: 401,
+    });
+    expect(logged).toContain('401');
+    for (const secret of [API_KEY, PROVIDER_MESSAGE]) {
+      expect(text).not.toContain(secret);
+      expect(logged).not.toContain(secret);
+    }
+  });
+
+  it('servidor sem o resolvedor do boot responde 500 internal ao pedido com escolha', async () => {
+    const res = await fetch(`${base}/v1/test-call`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(500);
+    expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('internal');
   });
 });

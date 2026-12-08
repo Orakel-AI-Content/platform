@@ -11,14 +11,22 @@ if (!response.ok) throw new Error(ErrorResponseSchema.parse(body).error.code);
 const { text, model, usage } = TestCallResponseSchema.parse(body);
 ```
 
-| Schema                   | Sentido            | Conteúdo                                                        |
-| ------------------------ | ------------------ | --------------------------------------------------------------- |
-| `HealthSchema`           | motor → Backoffice | `status: 'ok'`, versão do motor e `contractVersion`             |
-| `TestCallRequestSchema`  | Backoffice → motor | `prompt` (1 a 4000 caracteres, sem espaços nas pontas)          |
-| `TestCallResponseSchema` | motor → Backoffice | `text`, `model` usado e `usage` (`inputTokens`, `outputTokens`) |
-| `ErrorResponseSchema`    | motor → Backoffice | `error.code` (um de `ERROR_CODES`) e `error.message`            |
+| Schema                        | Sentido            | Conteúdo                                                                                                                            |
+| ----------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `HealthSchema`                | motor → Backoffice | `status: 'ok'`, versão do motor e `contractVersion`                                                                                 |
+| `TestCallRequestSchema`       | Backoffice → motor | `prompt` (1 a 4000 caracteres, sem espaços nas pontas) e, opcionais e sempre juntos, `provider` e `model`: a escolha a testar       |
+| `TestCallResponseSchema`      | motor → Backoffice | `text`, `model` usado e `usage` (`inputTokens`, `outputTokens`)                                                                     |
+| `TestCallFailureSchema`       | motor → Backoffice | falha do teste de uma escolha: `error.code` (um de `TEST_CALL_FAILURE_CODES`), `error.message` e, na recusa, `error.providerStatus` |
+| `TestCallErrorResponseSchema` | motor → Backoffice | qualquer falha da chamada de teste: `TestCallFailureSchema` ou `ErrorResponseSchema`                                                |
+| `ErrorResponseSchema`         | motor → Backoffice | `error.code` (um de `ERROR_CODES`) e `error.message`                                                                                |
 
 O uso vem separado por tipo de token para o custo ser calculado depois.
+
+Com `provider` e `model` no pedido, a chamada de teste usa essa escolha, sem gravá-la, e a falha
+no provedor sai com código próprio: `provider_not_available` (sem chave ou sem implementação no
+motor), `provider_rejected` (o provedor recusou; `providerStatus` é o status HTTP dele, ou nulo)
+e `provider_timeout` (sem resposta no prazo). Modelo fora do catálogo do provedor é
+`bad_request`. Sem os dois campos, a falha do provedor continua `provider_unavailable`.
 
 ## Executar receita
 

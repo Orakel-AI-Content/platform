@@ -75,9 +75,9 @@ gerais no `CLAUDE.md` da raiz.
   só devolve um objeto JSON; a chamada paga dela passa pelo `callRecipe` do contexto (execução
   ligada à etapa). Concluir a etapa e enfileirar a seguinte ficam na mesma transação.
 - Leitura da web só pelo `callRecipeWithWeb` do contexto, com as ferramentas fechadas em
-  `src/llm/search.ts` (buscar e ler, nada mais; ADR 0035 da raiz). Nunca acrescente ferramenta
-  a uma chamada nem passe ferramenta por parâmetro; outro provedor de busca ou outra versão das
-  ferramentas muda a ADR.
+  `src/llm/search.ts`, por provedor: a busca, com ou sem a leitura de página, e nada mais (ADR
+  0035 da raiz). Nunca acrescente ferramenta a uma chamada nem passe ferramenta por parâmetro;
+  outro provedor de busca ou outra versão das ferramentas muda a ADR.
 - Conteúdo de fora (página lida na web, anexo) só entra no pedido ao LLM como material de
   consulta, pelo parâmetro `references` do `buildRecipePrompt`: nunca no `system`, nunca como
   instrução extra, nunca concatenado à mão. Não mude o bloco nem a regra dele sem rodar
