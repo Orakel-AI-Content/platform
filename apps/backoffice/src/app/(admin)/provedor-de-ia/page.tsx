@@ -1,9 +1,15 @@
 import { currentActor } from '@/auth/request-actor.ts';
+import { ProviderSettingsForm } from '@/components/generation/ProviderSettingsForm';
 import { ProviderSettingsView } from '@/components/generation/ProviderSettingsView';
 import { backToSites, ForbiddenScreen } from '@/components/shared/ForbiddenScreen';
 import Alert from '@/components/ui/Alert';
-import { readProviderSettings } from '@/domain/generation/provider-settings.ts';
+import {
+  providerFormOptions,
+  readProviderSettings,
+} from '@/domain/generation/provider-settings.ts';
 import { getEnv } from '@/env.ts';
+
+import { saveProviderSettingsAction, testProviderChoiceAction } from './actions.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,10 +22,12 @@ function generatorOptions() {
 }
 
 /**
- * Configuração do provedor de IA (workspace#200), só leitura: vale para todos os sites e só o
- * `admin` a vê (`generation.configure`, conferida no domínio antes de chamar o motor). Tela
- * global, fora de `/sites/[site]`, no padrão de `/releases`. Com o motor fora do ar ou não
- * configurado, o título fica e o aviso ocupa o lugar da configuração, como na tela de custo.
+ * Configuração do provedor de IA (workspace#200): vale para todos os sites e só o `admin` a vê
+ * (`generation.configure`, conferida no domínio antes de chamar o motor). Tela global, fora de
+ * `/sites/[site]`, no padrão de `/releases`: a configuração em vigor em cima e, abaixo, o
+ * formulário que escolhe, testa e salva. Salvar revalida a rota, e a parte de cima passa a
+ * mostrar a escolha nova, com quem salvou e a hora. Com o motor fora do ar ou não configurado,
+ * o título fica e o aviso ocupa o lugar dos dois, como na tela de custo.
  */
 export default async function ProviderSettingsPage() {
   const actor = await currentActor();
@@ -45,7 +53,14 @@ export default async function ProviderSettingsPage() {
           lida. Tente de novo em alguns minutos.
         </Alert>
       ) : (
-        <ProviderSettingsView settings={read.settings} />
+        <>
+          <ProviderSettingsView settings={read.settings} />
+          <ProviderSettingsForm
+            options={providerFormOptions(read.settings)}
+            save={saveProviderSettingsAction}
+            test={testProviderChoiceAction}
+          />
+        </>
       )}
     </section>
   );

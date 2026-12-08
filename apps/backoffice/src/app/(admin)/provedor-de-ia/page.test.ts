@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ProviderSettingsForm } from '@/components/generation/ProviderSettingsForm';
 import { ProviderSettingsView } from '@/components/generation/ProviderSettingsView';
 import { ForbiddenScreen } from '@/components/shared/ForbiddenScreen';
 import Alert from '@/components/ui/Alert';
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@/auth/request-actor.ts', () => ({ currentActor: mocks.currentActor }));
 vi.mock('@/env.ts', () => ({ getEnv: () => mocks.env }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 const { default: ProviderSettingsPage } = await import('./page.tsx');
 
@@ -77,12 +79,32 @@ describe('página /provedor-de-ia', () => {
     expect((view?.props as { settings: unknown }).settings).toEqual(settings);
   });
 
+  it('admin: o formulário abaixo da view, com as opções do motor e as duas actions', async () => {
+    mocks.currentActor.mockResolvedValue(actor('admin'));
+    fetchMock.mockResolvedValue(Response.json(settings));
+    const all = elements(await ProviderSettingsPage());
+    const form = all.find((e) => e.type === ProviderSettingsForm);
+    expect(all.findIndex((e) => e.type === ProviderSettingsView)).toBeLessThan(
+      all.findIndex((e) => e.type === ProviderSettingsForm),
+    );
+    const props = form?.props as {
+      options: { recipes: unknown[]; defaults: { provider: unknown } };
+      save: unknown;
+      test: unknown;
+    };
+    expect(props.options.recipes).toHaveLength(10);
+    expect(props.options.defaults.provider).toBe('anthropic');
+    expect(typeof props.save).toBe('function');
+    expect(typeof props.test).toBe('function');
+  });
+
   it('admin com o motor fora do ar ou não configurado: o aviso, não a view', async () => {
     mocks.currentActor.mockResolvedValue(actor('admin'));
     fetchMock.mockRejectedValue(new TypeError('fetch failed'));
     const down = elements(await ProviderSettingsPage());
     expect(down.some((e) => e.type === Alert)).toBe(true);
     expect(down.some((e) => e.type === ProviderSettingsView)).toBe(false);
+    expect(down.some((e) => e.type === ProviderSettingsForm)).toBe(false);
 
     mocks.env = {};
     const unset = elements(await ProviderSettingsPage());
