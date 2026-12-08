@@ -168,11 +168,15 @@ describe('runRecipe', () => {
     it('modelo salvo que o motor não sabe chamar: o mesmo erro, sem a chave na resposta nem no log', async () => {
       const doGenerate = vi.fn<DoGenerate>();
       const { logger, output } = captureLogger();
-      // OpenAI salva e com chave, mas ainda sem implementação no motor: não há como resolver.
+      // OpenRouter salvo e com chave, mas ainda sem implementação no motor: não há como resolver.
       const models = settingsModels(
-        memorySettingsStore({ ...SAVED, provider: 'openai', defaultModel: 'openai:gpt-x' }),
+        memorySettingsStore({
+          ...SAVED,
+          provider: 'openrouter',
+          defaultModel: 'openrouter:fornecedor/modelo-x',
+        }),
         singleModel(anthropicLike(doGenerate)),
-        (id) => resolveModel(id, { openai: API_KEY }),
+        (id) => resolveModel(id, { openrouter: API_KEY }),
       );
 
       const result = await run(models, GENERATE, { logger });

@@ -34,6 +34,7 @@ import {
 
 const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
 const REAL = { LLM_MODEL: 'anthropic:claude-haiku-5-5', LLM_API_KEY: API_KEY };
+const OPENAI_KEY = 'sk-chave-da-openai-que-nunca-pode-vazar';
 
 const PROFILE = {
   theme_audience: 'Receitas veganas rápidas para quem trabalha fora.',
@@ -156,8 +157,24 @@ describe('resolveEvalModel: só o modelo real', () => {
     expect(result.ok && result.model.id).toBe('anthropic:claude-haiku-5-5');
   });
 
+  it('aceita openai:<modelo> com a OPENAI_API_KEY, sem a LLM_API_KEY', () => {
+    const result = resolveEvalModel(
+      { LLM_MODEL: 'openai:gpt-x', OPENAI_API_KEY: OPENAI_KEY },
+      EXAMPLE_RECIPE_ID,
+    );
+    expect(result.ok && result.model).toMatchObject({ id: 'openai:gpt-x', provider: 'openai' });
+  });
+
+  it('openai:<modelo> sem a OPENAI_API_KEY é recusado citando a variável, nunca um valor', () => {
+    const result = resolveEvalModel({ ...REAL, LLM_MODEL: 'openai:gpt-x' }, EXAMPLE_RECIPE_ID);
+    expect(result.ok).toBe(false);
+    const message = result.ok ? '' : result.message;
+    expect(message).toContain('OPENAI_API_KEY');
+    expect(message).not.toContain(API_KEY);
+  });
+
   it('variável inválida cita o nome e nunca o valor nem a chave', () => {
-    const result = resolveEvalModel({ ...REAL, LLM_MODEL: 'openai:segredo' }, EXAMPLE_RECIPE_ID);
+    const result = resolveEvalModel({ ...REAL, LLM_MODEL: 'gemini:segredo' }, EXAMPLE_RECIPE_ID);
     expect(result.ok).toBe(false);
     const message = result.ok ? '' : result.message;
     expect(message).toContain('LLM_MODEL');
@@ -497,6 +514,22 @@ describe('evaluate', () => {
     expect(JSON.parse(written)).toMatchObject({ recipe: { id: EXAMPLE_RECIPE_ID } });
     expect(written).not.toContain(API_KEY);
     expect(out.lines.join('\n')).not.toContain(API_KEY);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('receita que lê a web com provedor sem busca no motor: recusa sem chamar ninguém', async () => {
+    const out = capture();
+    const code = await evaluate({
+      recipeId: RESEARCH_RECIPE_ID,
+      env: { LLM_MODEL: 'openai:gpt-x', OPENAI_API_KEY: OPENAI_KEY },
+      dir,
+      log: out.push,
+      error: out.push,
+    });
+
+    expect(code).toBe(EXIT_INVALID);
+    expect(out.lines.join('\n')).toContain('busca na web');
+    expect(out.lines.join('\n')).not.toContain(OPENAI_KEY);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

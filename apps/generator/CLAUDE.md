@@ -12,7 +12,7 @@ gerais no `CLAUDE.md` da raiz.
 - Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
 - Banco: `pnpm db:generate` (migração nova) · `pnpm db:migrate` · `pnpm test:contract` (exige `DATABASE_URL`)
-- Avaliar uma receita com o modelo real: `pnpm eval <receita>` (à mão, com `LLM_MODEL=anthropic:<modelo>` e `LLM_API_KEY` de quem roda; nunca no CI)
+- Avaliar uma receita com o modelo real: `pnpm eval <receita>` (à mão, com `LLM_MODEL=anthropic:<modelo>` e `LLM_API_KEY`, ou `LLM_MODEL=openai:<modelo>` e `OPENAI_API_KEY`, de quem roda; nunca no CI)
 
 ## Regras invioláveis
 

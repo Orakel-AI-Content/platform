@@ -26,6 +26,14 @@ describe('catálogo de modelos', () => {
     expect(PRICING[DEFAULT_LLM_MODEL]).toBeDefined();
   });
 
+  it('a OpenAI tem um conjunto inicial pequeno, todo sem preço', () => {
+    const models: readonly string[] = MODEL_CATALOG.openai;
+    expect(models.length).toBeGreaterThanOrEqual(1);
+    expect(models.length).toBeLessThanOrEqual(4);
+    const priced: Readonly<Record<string, unknown>> = PRICING;
+    for (const model of models) expect(priced[model]).toBeUndefined();
+  });
+
   it('o modo simulado e modelo de outro provedor ficam fora', () => {
     expect(isCatalogModel('anthropic', 'fixture')).toBe(false);
     expect(isCatalogModel('openai', DEFAULT_LLM_MODEL)).toBe(false);
@@ -40,8 +48,14 @@ describe('providerAvailability', () => {
     expect(providerAvailability({})).toEqual(NONE);
   });
 
+  it('a OpenAI fica disponível só com chave', () => {
+    expect(providerAvailability({ openai: 'sk-chave' })).toEqual({ ...NONE, openai: true });
+    expect(providerAvailability({ openai: '' }).openai).toBe(false);
+    expect(providerAvailability({ anthropic: 'sk-ant-chave' }).openai).toBe(false);
+  });
+
   it('provedor sem implementação no motor fica indisponível mesmo com chave', () => {
-    expect(providerAvailability({ openai: 'sk-chave', openrouter: 'sk-or-chave' })).toEqual(NONE);
+    expect(providerAvailability({ openrouter: 'sk-or-chave' })).toEqual(NONE);
   });
 });
 
