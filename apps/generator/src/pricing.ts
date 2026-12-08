@@ -42,7 +42,8 @@ export const PRICING = {
   },
   // OpenRouter (platform#1270): o preço varia com a empresa que atende o modelo. O adotado é o da
   // empresa listada primeiro na página do modelo, na data da consulta. É a reserva de quando o
-  // OpenRouter não informa o custo na chamada.
+  // OpenRouter não informa o custo na chamada: quando informa, a execução grava o `usage.cost` da
+  // resposta, não este preço (platform#1271; llm/model.ts e recipes/generate.ts).
   //
   // Adotado: Google Vertex, igual nas cinco empresas da lista; a página cita também US$ 0,11 e
   // US$ 0,55 em algumas regiões. https://openrouter.ai/anthropic/claude-haiku-5.5, consultado em
@@ -89,7 +90,8 @@ export const WEB_SEARCH_PRICE_USD = {
   // Motor Exa, o único que o motor pede (search.ts): US$ 0,007 por busca nos modos instant, fast
   // e auto (o padrão), com até 10 resultados inclusos e US$ 0,001 por resultado a mais; o motor
   // pede 5 por busca, dentro dos inclusos. Os modos `deep` custam mais e não são pedidos. Vale a
-  // contagem de buscas que o provedor informa na resposta. A ferramenta está em beta.
+  // contagem de buscas que o provedor informa na resposta. A ferramenta está em beta. Só entra no
+  // custo de reserva: o custo informado pelo OpenRouter já inclui a busca, e nada é somado a ele.
   // https://openrouter.ai/docs/guides/features/server-tools/web-search, consultado em 2026-12-08.
   openrouter: 0.007,
   fixture: 0,
