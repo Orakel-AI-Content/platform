@@ -86,8 +86,14 @@ export const WEB_SEARCH_PRICE_USD = {
   // a ação. https://developers.openai.com/api/docs/pricing e
   // https://developers.openai.com/api/docs/guides/tools-web-search, consultados em 2026-12-08.
   openai: 10 / 1000,
+  // Motor Exa, o único que o motor pede (search.ts): US$ 0,007 por busca nos modos instant, fast
+  // e auto (o padrão), com até 10 resultados inclusos e US$ 0,001 por resultado a mais; o motor
+  // pede 5 por busca, dentro dos inclusos. Os modos `deep` custam mais e não são pedidos. Vale a
+  // contagem de buscas que o provedor informa na resposta. A ferramenta está em beta.
+  // https://openrouter.ai/docs/guides/features/server-tools/web-search, consultado em 2026-12-08.
+  openrouter: 0.007,
   fixture: 0,
-} as const satisfies Readonly<Record<'anthropic' | 'openai' | 'fixture', number>>;
+} as const satisfies Readonly<Record<'anthropic' | 'openai' | 'openrouter' | 'fixture', number>>;
 
 /** Dólares por imagem gerada, por modelo, no formato do IMAGE_MODEL (`fixture` ou `<provedor>:<modelo>`). */
 export type ImagePricingTable = Readonly<Record<string, number>>;

@@ -96,7 +96,7 @@ Cada provedor de busca novo continua pedindo revisão desta ADR, com o preço e 
 ## Revisão (2026-12-08): a busca da OpenAI
 
 A pesquisa com a OpenAI deixa de rodar sem web (platform#1263; o "sem busca" provisório da
-platform#1259 segue só para o OpenRouter).
+platform#1259 seguiu só para o OpenRouter, até a revisão seguinte).
 
 - **Ferramenta:** `web_search` do provedor (`openai.tools.webSearch` do `@ai-sdk/openai`),
   executada na OpenAI. É uma ferramenta só: busca e, **nos modelos de raciocínio**, também abre
@@ -120,3 +120,43 @@ platform#1259 segue só para o OpenRouter).
 - **Alternativas descartadas:** o teto por passos (`stopWhen`), que não limita as chamadas que
   o provedor faz dentro de um passo; e as fontes tiradas das citações, que misturam o citado com
   o consultado.
+
+## Revisão (2026-12-08): a busca do OpenRouter
+
+A pesquisa com o OpenRouter deixa de rodar sem web (platform#1262). Com isso nenhum provedor de
+texto recebe mais o "sem busca" provisório da platform#1259; o código dele sai na platform#1264.
+
+- **Ferramenta:** `openrouter:web_search`, de servidor, pelo `openrouter.tools.webSearch` do
+  `@openrouter/ai-sdk-provider`. Só a busca: o pacote não tem a leitura de página
+  (`openrouter:web_fetch`), e mandá-la por fora dele ficou de fora. A ferramenta está em
+  **beta** no OpenRouter.
+- **A busca devolve trechos, não a página.** Cada resultado traz endereço, título e trechos da
+  página. O modelo escreve o roteiro com os trechos; a qualidade disso é avaliada na rodada real
+  da workspace#203.
+- **Motor `exa`, fixo.** Não `auto` nem `native`, que trocariam de motor e de preço conforme o
+  modelo. O modo do Exa fica no padrão (`auto`); os modos `deep-lite`, `deep` e
+  `deep-reasoning` custam mais e não são pedidos.
+- **Limites:** 5 resultados por busca (`max_results`, de 1 a 25; 5 é o padrão do provedor,
+  fixado no pedido para o custo não mudar se o padrão mudar) e 5 buscas por pedido (`max_uses`,
+  o `MAX_WEB_SEARCHES` da Anthropic). Não há leitura, então não há teto de leituras.
+- **O `max_uses` não está no tipo do pacote**, que só declara `maxResults`, `searchPrompt` e
+  `engine`. O pacote repassa todo argumento da ferramenta em snake_case, e o motor manda
+  `maxUses` com o tipo estendido em `search.ts`; testes travam o corpo do pedido
+  (`max_uses: 5`). A documentação descreve o parâmetro na API Responses, e o pacote usa
+  `/chat/completions`: a rodada real do `pnpm eval article-research` é a prova de que o
+  provedor aceita e obedece. Subir a versão do pacote pede conferir de novo esse repasse.
+- **Fontes:** as anotações `url_citation` da resposta, que o AI SDK expõe como `sources` de
+  cada passo, uma vez por endereço; sem título, o título é o endereço. A busca roda no
+  provedor e a chamada não traz resultado de ferramenta: as anotações são o único dado que o
+  provedor devolve da busca. A documentação não diz se elas trazem tudo o que a busca achou ou
+  só o que o modelo usou. Endereço que o modelo só escreve no texto não vira fonte.
+- **Preço:** US$ 0,007 por busca com o Exa, com até 10 resultados inclusos e US$ 0,001 por
+  resultado a mais (https://openrouter.ai/docs/guides/features/server-tools/web-search,
+  consultado em 2026-12-08). Com 5 resultados por busca, o custo é sempre o da busca.
+- **Buscas cobradas:** `usage.server_tool_use_details.web_search_requests` do corpo da resposta
+  de cada passo; ausente conta zero. O pacote não põe a contagem no metadado do provedor, então
+  a busca declara `WebSearch.readsResponseBody` e o `generateLogged` pede ao AI SDK que guarde
+  o corpo da resposta (`include.responseBody`), só nessa chamada.
+- **Alternativas descartadas:** entregar sem teto de buscas; chamar a API por fora do pacote
+  para ter a leitura de página ou o `max_uses` tipado; contar as anotações como buscas, que
+  mede resultados e não buscas.

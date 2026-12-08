@@ -135,6 +135,24 @@ describe('costWithSearchesUsd', () => {
     ).toBeNull();
   });
 
+  it('soma ao custo dos tokens US$ 0,007 por busca do OpenRouter', () => {
+    const usage = { inputTokens: 2_000_000, outputTokens: 500_000 };
+    expect(
+      costWithSearchesUsd('plano', usage, { provider: 'openrouter', count: 3 }, TABLE),
+    ).toBeCloseTo(13.5 + 0.021, 9);
+    expect(WEB_SEARCH_PRICE_USD.openrouter).toBe(0.007);
+  });
+
+  it('com o OpenRouter e o modelo sem preço, fica desconhecido (null)', () => {
+    expect(
+      costWithSearchesUsd(
+        'openrouter:fornecedor/outro',
+        { inputTokens: 1, outputTokens: 1 },
+        { provider: 'openrouter', count: 2 },
+      ),
+    ).toBeNull();
+  });
+
   it('sem busca, é o custo dos tokens', () => {
     const usage = { inputTokens: 1_000, outputTokens: 1_000 };
     expect(costWithSearchesUsd('plano', usage, { provider: 'anthropic', count: 0 }, TABLE)).toBe(

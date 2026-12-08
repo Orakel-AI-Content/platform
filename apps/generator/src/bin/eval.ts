@@ -14,7 +14,8 @@
 //
 // Receita que lê a web (platform#1172): o caso roda com a busca do provedor do modelo, como a
 // etapa do pipeline, e cada passo grava também as páginas consultadas (endereço e título), para
-// quem revisa conferir de onde o roteiro saiu. As buscas são cobradas de quem roda.
+// quem revisa conferir de onde o roteiro saiu, e as buscas que o provedor cobrou (`searches`),
+// para conferir o teto por chamada. As buscas são cobradas de quem roda.
 //
 // Receita que lê o publicado (platform#1145): a avaliação não fala com o Backoffice. O caso
 // declara os títulos publicados (`publishedTitles`, vazio quando ausente), servidos por um leitor
@@ -120,6 +121,8 @@ export type EvalStep =
       usage: Usage;
       /** Páginas consultadas, só na receita que lê a web. */
       pages?: ConsultedPage[];
+      /** Buscas cobradas pelo provedor, só na receita que lê a web. */
+      searches?: number;
     }
   | { comment?: string; error: StepError };
 
@@ -187,7 +190,10 @@ function toStep(comment: string | undefined, result: RunRecipeResult): EvalStep 
   if (result.ok) {
     const { output, summary, recipe, model, usage } = result.value;
     const step = { ...head, output, summary, recipe, model, usage };
-    return result.pages === undefined ? step : { ...step, pages: result.pages };
+    if (result.pages === undefined) return step;
+    return result.searches === undefined
+      ? { ...step, pages: result.pages }
+      : { ...step, pages: result.pages, searches: result.searches };
   }
   const error: StepError = { code: result.code, message: result.message };
   if ('missingSections' in result) error.missingSections = result.missingSections;
@@ -224,8 +230,8 @@ export async function runCases(
   { timeoutMs, log = () => undefined }: RunCasesOptions = {},
 ): Promise<EvalResult> {
   const models = singleModel(model);
-  // PROVISÓRIO (platform#1259; sai na workspace#202): provedor sem busca no motor roda a receita
-  // que lê a web sem ferramentas, como a etapa da produção.
+  // PROVISÓRIO (platform#1259; sai na platform#1264): sem busca do provedor, a receita que lê a
+  // web rodaria sem ferramentas, como a etapa da produção. Todo provedor tem busca hoje.
   const search = recipe.readsWeb === true ? searchFor(model.provider) : undefined;
   const web = search === undefined ? {} : { search };
   const results: EvalCaseResult[] = [];
@@ -354,8 +360,8 @@ export async function evaluate({
     return EXIT_INVALID;
   }
 
-  // PROVISÓRIO (platform#1259; sai na workspace#202): receita que lê a web com provedor sem busca
-  // no motor roda sem web, e o comando avisa.
+  // PROVISÓRIO (platform#1259; sai na platform#1264): receita que lê a web com provedor sem busca
+  // no motor rodaria sem web, com este aviso. Todo provedor tem busca hoje.
   if (recipe.readsWeb === true && searchFor(resolved.model.provider) === undefined) {
     log(
       `O provedor ${resolved.model.provider} ainda não tem busca na web no motor: a receita ${recipe.id} roda sem web, sem páginas consultadas`,

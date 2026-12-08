@@ -102,6 +102,8 @@ async function generate<Output>(
             ...(search.providerOptions === undefined
               ? {}
               : { providerOptions: search.providerOptions }),
+            // A busca do OpenRouter conta as buscas cobradas pelo corpo da resposta de cada passo.
+            ...(search.readsResponseBody === true ? { include: { responseBody: true } } : {}),
           }),
     });
   } catch (error) {
