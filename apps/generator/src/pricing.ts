@@ -9,7 +9,7 @@ export type LongPromptPrice = { aboveInputTokens: number; input: number; output:
 /** Dólares por milhão de tokens de entrada e de saída. */
 export type ModelPrice = { input: number; output: number; longPrompt?: LongPromptPrice };
 
-/** Preços por modelo, no formato do `LLM_MODEL` (`fixture` ou `anthropic:<modelo>`). */
+/** Preços por modelo, no formato do `LLM_MODEL` (`fixture` ou `<provedor>:<modelo>`). */
 export type PricingTable = Readonly<Record<string, ModelPrice>>;
 
 export type TokenUsage = { inputTokens: number; outputTokens: number };
