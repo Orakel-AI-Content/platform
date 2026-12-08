@@ -51,6 +51,10 @@ gerais no `CLAUDE.md` da raiz.
   (`src/llm/image-google.ts`, ADR 0037 da raiz) recebe a `IMAGE_API_KEY` só por parâmetro e chama
   com `maxRetries: 0`; modelo ou preço novo do Google muda a tabela e, se mudar a forma de
   cobrar, a ADR.
+- Modelo novo na configuração do provedor de IA: só no `MODEL_CATALOG` de `src/llm/catalog.ts`
+  (lista fechada, no formato do `LLM_MODEL`); o preço continua só no `PRICING`. As rotas de
+  configuração (`src/routes/settings.ts`) recebem do boot a disponibilidade como booleano, nunca
+  a chave, e a mensagem de recusa não repete o valor recebido.
 - Receita nova: módulo em `src/recipes/`, acrescentado a `RECIPES` no `registry.ts`; o schema
   de saída e o id ficam no `@orakel/generator-contract` (o Backoffice também valida a saída).
   Mudou instruções ou formato → suba a `version`. A montagem do pedido continua pura.
