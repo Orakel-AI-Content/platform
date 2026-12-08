@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type {
+  SaveSettingsRequest,
   ProduceArticleRequest,
   RegenerateImageRequest,
   RunRecipeRequest,
@@ -20,10 +21,13 @@ import {
   getProductionProgress,
   getRun,
   getSiteCost,
+  getSettings,
   getSiteGenerations,
   produceArticle,
   regenerateImage,
   runRecipe,
+  saveSettings,
+  SETTINGS_PATH,
   testCall,
   type GeneratorClientOptions,
   type GeneratorResult,
@@ -764,5 +768,131 @@ describe('regenerateImage', () => {
     const { doFetch, call } = imageClient(json(200, done));
     await expect(call({ ...request, comment: '   ' })).rejects.toThrow();
     expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('configuração do provedor de IA', () => {
+  const settings = {
+    current: {
+      origin: 'saved',
+      provider: 'anthropic',
+      defaultModel: 'anthropic:claude-sonnet-5-5',
+      recipeModels: { 'article-write': 'anthropic:claude-haiku-5-5' },
+      savedBy: 'admin@exemplo.com',
+      savedAt: '2026-12-08T12:00:00.000Z',
+    },
+    providers: [
+      {
+        id: 'anthropic',
+        available: true,
+        models: [
+          {
+            id: 'anthropic:claude-haiku-5-5',
+            price: { inputUsdPerMillion: 0.1, outputUsdPerMillion: 0.5 },
+          },
+          { id: 'anthropic:claude-sonnet-5-5', price: null },
+        ],
+      },
+      { id: 'openai', available: false, models: [] },
+      { id: 'openrouter', available: false, models: [] },
+    ],
+  };
+  const request: SaveSettingsRequest = {
+    provider: 'anthropic',
+    defaultModel: 'anthropic:claude-sonnet-5-5',
+    recipeModels: { 'article-write': 'anthropic:claude-haiku-5-5' },
+    savedBy: 'admin@exemplo.com',
+  };
+
+  function settingsClient(response: Response | Error) {
+    const doFetch = vi.fn<typeof fetch>(() =>
+      response instanceof Error ? Promise.reject(response) : Promise.resolve(response),
+    );
+    return { doFetch, options: { baseUrl: 'http://generator:8080', token: TOKEN, fetch: doFetch } };
+  }
+
+  const calls: [string, (options: GeneratorClientOptions) => Promise<GeneratorResult<unknown>>][] =
+    [
+      ['getSettings', (o) => getSettings(o)],
+      ['saveSettings', (o) => saveSettings(o, request)],
+    ];
+
+  it('getSettings faz GET sem corpo, com a credencial só no cabeçalho', async () => {
+    const { doFetch, options } = settingsClient(json(200, settings));
+    expect(await getSettings(options)).toEqual({ ok: true, value: settings });
+
+    const [url, init] = doFetch.mock.calls[0] ?? [];
+    expect(url).toEqual(new URL(`http://generator:8080${SETTINGS_PATH}`));
+    expect(init?.method).toBe('GET');
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('saveSettings faz PUT com a escolha e quem salvou, e devolve a configuração nova', async () => {
+    const { doFetch, options } = settingsClient(json(200, settings));
+    expect(await saveSettings(options, request)).toEqual({ ok: true, value: settings });
+
+    const [url, init] = doFetch.mock.calls[0] ?? [];
+    expect(url).toEqual(new URL(`http://generator:8080${SETTINGS_PATH}`));
+    expect(init?.method).toBe('PUT');
+    expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
+    expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(init?.body as string)).toEqual(request);
+  });
+
+  it('saveSettings recusa pedido fora do contrato antes de chamar o motor', async () => {
+    const { doFetch, options } = settingsClient(json(200, settings));
+    await expect(saveSettings(options, { ...request, savedBy: 'sem-arroba' })).rejects.toThrow();
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+
+  describe.each(calls)('%s', (_, call) => {
+    it('usa o prazo curto da chamada de teste', async () => {
+      const spy = vi.spyOn(AbortSignal, 'timeout');
+      await call(settingsClient(json(200, settings)).options);
+      expect(spy.mock.calls).toEqual([[GENERATOR_TIMEOUT_MS]]);
+      spy.mockRestore();
+    });
+
+    it.each([
+      ['200 sem um dos provedores', json(200, { ...settings, providers: [] })],
+      [
+        '200 com configuração salva sem autor',
+        json(200, { ...settings, current: { ...settings.current, savedBy: undefined } }),
+      ],
+      ['200 que não é JSON', new Response('<html>', { status: 200 })],
+      ['erro fora do contrato', json(500, { message: 'oops' })],
+    ])('%s vira contract', async (_name, response) => {
+      const result = await call(settingsClient(response).options);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'contract' } });
+    });
+
+    it('rede recusada vira unreachable, sem a credencial', async () => {
+      const result = await call(settingsClient(new TypeError('fetch failed')).options);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+      expect(JSON.stringify(result)).not.toContain(TOKEN);
+    });
+
+    it('credencial recusada vira unauthorized', async () => {
+      const result = await call(settingsClient(new Response(null, { status: 401 })).options);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unauthorized' } });
+    });
+
+    it.each(['bad_request', 'internal'])(
+      'erro %s do contrato vira falha do motor, com o código',
+      async (code) => {
+        const result = await call(
+          settingsClient(json(400, { error: { code, message: 'Provedor indisponível: openai' } }))
+            .options,
+        );
+        expect(result).toEqual({
+          ok: false,
+          error: {
+            kind: 'generator',
+            message: `o motor respondeu com erro ${code} (HTTP 400): Provedor indisponível: openai`,
+          },
+        });
+      },
+    );
   });
 });

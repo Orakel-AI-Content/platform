@@ -40,6 +40,7 @@ import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
 import { resolveImageModel } from '../llm/image.ts';
+import { providerAvailability } from '../llm/catalog.ts';
 import { resolveModels } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
 import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
@@ -125,6 +126,11 @@ export async function serve(
     imageModel,
     // A rota de outra imagem grava e registra o envio, sem esperar a ingestão.
     uploadImage: createImageUploader(uploadStore, mediaUploads),
+    // A configuração do provedor recebe só se há chave, nunca a chave.
+    settings: {
+      installation: { defaultModel: parsed.LLM_MODEL, recipeModels: parsed.LLM_RECIPE_MODELS },
+      availability: providerAvailability({ anthropic: parsed.LLM_API_KEY }),
+    },
   });
   // Sinal antes de a fila subir: não há o que parar.
   let stopQueue = (): Promise<void> => Promise.resolve();

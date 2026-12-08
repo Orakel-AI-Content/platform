@@ -16,6 +16,8 @@
 //   avaliação        motor → Backoffice  ArticleAssessmentSchema (nota, parecer e sinais)
 //   custo do artigo  motor → Backoffice  ArticleCostSchema (por produção e por etapa)
 //   gerações do site motor → Backoffice  SiteGenerationsSchema (lista, grupos e total no período)
+//   configuração    motor → Backoffice  SettingsResponseSchema (em vigor, provedores e modelos)
+//                    Backoffice → motor  SaveSettingsRequestSchema (a escolha e quem salvou)
 //   qualquer falha   motor → Backoffice  ErrorResponseSchema
 import { z } from 'zod';
 
@@ -944,3 +946,102 @@ export const SiteGenerationsSchema = z
   )
   .refine(groupsMatchLines, 'totais por grupo diferentes das linhas');
 export type SiteGenerations = z.infer<typeof SiteGenerationsSchema>;
+
+/**
+ * Provedores de IA que a configuração pode escolher (workspace#200). `fixture` não entra: é o
+ * modo simulado da instalação, nunca uma escolha.
+ */
+export const SETTINGS_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
+export const SettingsProviderSchema = z.enum(SETTINGS_PROVIDERS);
+export type SettingsProvider = z.infer<typeof SettingsProviderSchema>;
+
+/** Modelo no formato do `LLM_MODEL` do motor: `<provedor>:<modelo>` ou `fixture`. */
+export const SETTINGS_MODEL_MAX_LENGTH = 200;
+export const SettingsModelSchema = z.string().min(1).max(SETTINGS_MODEL_MAX_LENGTH);
+
+/** Modelo por receita, pelo id dela; a receita fora do mapa usa o modelo padrão. */
+export const SettingsRecipeModelsSchema = z.record(z.string().min(1).max(100), SettingsModelSchema);
+export type SettingsRecipeModels = z.infer<typeof SettingsRecipeModelsSchema>;
+
+/** Quem salvou a configuração: o e-mail do usuário do Backoffice. */
+export const SETTINGS_SAVED_BY_MAX_LENGTH = 320;
+const savedBy = z.email().max(SETTINGS_SAVED_BY_MAX_LENGTH);
+
+const settingsChoice = {
+  defaultModel: SettingsModelSchema,
+  recipeModels: SettingsRecipeModelsSchema,
+};
+
+/**
+ * A configuração em vigor. `installation`: ninguém salvou, e valem o `LLM_MODEL` e o
+ * `LLM_RECIPE_MODELS` do motor como estão, mesmo com modelo fora do catálogo; o provedor é o do
+ * `LLM_MODEL`, e pode ser `fixture`. `saved`: a escolha gravada, com quem salvou e quando.
+ */
+export const CurrentSettingsSchema = z.discriminatedUnion('origin', [
+  z.object({
+    origin: z.literal('installation'),
+    provider: z.enum([...SETTINGS_PROVIDERS, 'fixture']),
+    ...settingsChoice,
+  }),
+  z.object({
+    origin: z.literal('saved'),
+    provider: SettingsProviderSchema,
+    ...settingsChoice,
+    savedBy,
+    savedAt: z.iso.datetime({ offset: true }),
+  }),
+]);
+export type CurrentSettings = z.infer<typeof CurrentSettingsSchema>;
+
+/** Preço cadastrado de um modelo, em dólares por milhão de tokens de entrada e de saída. */
+export const ModelPriceSchema = z.object({
+  inputUsdPerMillion: z.number().nonnegative(),
+  outputUsdPerMillion: z.number().nonnegative(),
+});
+export type ModelPrice = z.infer<typeof ModelPriceSchema>;
+
+/** Um modelo do catálogo do motor; `price` nulo é "sem preço cadastrado", não custo zero. */
+export const CatalogModelSchema = z.object({
+  id: SettingsModelSchema,
+  price: ModelPriceSchema.nullable(),
+});
+export type CatalogModel = z.infer<typeof CatalogModelSchema>;
+
+/**
+ * Um provedor: disponível só com chave no ambiente e implementação no motor. `models` é a lista
+ * fechada do que pode ser escolhido nele (vazia enquanto o motor não sabe gerar com ele).
+ */
+export const ProviderStatusSchema = z.object({
+  id: SettingsProviderSchema,
+  available: z.boolean(),
+  models: z.array(CatalogModelSchema),
+});
+export type ProviderStatus = z.infer<typeof ProviderStatusSchema>;
+
+/**
+ * Resposta de `GET` e de `PUT /v1/settings`: a configuração em vigor e os provedores, um de cada,
+ * na ordem de `SETTINGS_PROVIDERS`. Nunca leva chave de provedor.
+ */
+export const SettingsResponseSchema = z.object({
+  current: CurrentSettingsSchema,
+  providers: z
+    .array(ProviderStatusSchema)
+    .length(SETTINGS_PROVIDERS.length)
+    .refine(
+      (providers) => providers.every((provider, i) => provider.id === SETTINGS_PROVIDERS[i]),
+      'um provedor de cada, na ordem de SETTINGS_PROVIDERS',
+    ),
+});
+export type SettingsResponse = z.infer<typeof SettingsResponseSchema>;
+
+/**
+ * Pedido de `PUT /v1/settings`: a escolha inteira (substitui a anterior) e quem salvou. O motor
+ * recusa com `bad_request` provedor indisponível, modelo fora do catálogo do provedor escolhido e
+ * receita fora do registro.
+ */
+export const SaveSettingsRequestSchema = z.object({
+  provider: SettingsProviderSchema,
+  ...settingsChoice,
+  savedBy,
+});
+export type SaveSettingsRequest = z.infer<typeof SaveSettingsRequestSchema>;

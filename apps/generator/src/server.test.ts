@@ -34,6 +34,13 @@ import { memoryUploadStore } from './testing/memory-uploads.ts';
 import { TITLES_RECIPE_ID } from './testing/titles-recipe.ts';
 import type { ReadPublished } from './backoffice/published.ts';
 import type { ReadSnapshot } from '@orakel/content-client/v1';
+import { Writable } from 'node:stream';
+import pino from 'pino';
+import { SettingsResponseSchema } from '@orakel/generator-contract';
+import { DEFAULT_LLM_MODEL } from './env.ts';
+import { providerAvailability } from './llm/catalog.ts';
+import { SETTINGS_PATH } from './routes/settings.ts';
+import { memorySettingsStore } from './testing/memory-settings.ts';
 import {
   createGeneratorServer,
   hasBearer,
@@ -936,5 +943,174 @@ describe('POST /v1/regenerate-image', () => {
 
     expect(res.status).toBe(500);
     expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('internal');
+  });
+});
+
+describe('GET e PUT /v1/settings', () => {
+  const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
+  const ENV = {
+    GENERATOR_VERSION: '1.2.3',
+    GENERATOR_SERVICE_TOKEN: TOKEN,
+    GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+    PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+  };
+  const choice = {
+    provider: 'anthropic',
+    defaultModel: 'anthropic:claude-sonnet-5-5',
+    recipeModels: { [EXAMPLE_RECIPE_ID]: DEFAULT_LLM_MODEL },
+    savedBy: 'admin@exemplo.com',
+  };
+
+  type Call = (method: 'GET' | 'PUT', body?: unknown, authorization?: string) => Promise<Response>;
+
+  async function withServer(
+    options: Parameters<typeof createGeneratorServer>[4],
+    test: (call: Call) => Promise<void>,
+    logger?: pino.Logger,
+  ): Promise<void> {
+    const srv = createGeneratorServer(
+      ENV,
+      singleModel(resolveModel('fixture')),
+      db,
+      logger,
+      options,
+    );
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}${SETTINGS_PATH}`;
+    try {
+      await test((method, body, authorization = `Bearer ${TOKEN}`) =>
+        fetch(url, {
+          method,
+          headers: authorization === '' ? {} : { authorization },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      );
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+  }
+
+  const settings = (apiKey: string | undefined = API_KEY) => ({
+    installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {} },
+    availability: providerAvailability({ anthropic: apiKey }),
+    store: memorySettingsStore(),
+  });
+
+  it('as duas rotas recusam pedido sem o Bearer com 401, sem gravar', async () => {
+    const options = settings();
+    await withServer({ settings: options }, async (call) => {
+      for (const authorization of ['', `Bearer ${TOKEN}x`]) {
+        const read = await call('GET', undefined, authorization);
+        expect(read.status).toBe(401);
+        expect(ErrorResponseSchema.parse(await read.json()).error.code).toBe('unauthorized');
+        const save = await call('PUT', choice, authorization);
+        expect(save.status).toBe(401);
+        expect(ErrorResponseSchema.parse(await save.json()).error.code).toBe('unauthorized');
+      }
+    });
+    expect(options.store.saves).toBe(0);
+  });
+
+  it('lê a instalação, salva uma escolha e a leitura seguinte a devolve como salva', async () => {
+    await withServer({ settings: settings() }, async (call) => {
+      const before = await call('GET');
+      expect(before.status).toBe(200);
+      const installation = SettingsResponseSchema.parse(await before.json());
+      expect(installation.current).toEqual({
+        origin: 'installation',
+        provider: 'anthropic',
+        defaultModel: DEFAULT_LLM_MODEL,
+        recipeModels: {},
+      });
+      expect(installation.providers.map((provider) => provider.available)).toEqual([
+        true,
+        false,
+        false,
+      ]);
+
+      const save = await call('PUT', choice);
+      expect(save.status).toBe(200);
+      const saved = SettingsResponseSchema.parse(await save.json());
+      expect(saved.current).toMatchObject({ origin: 'saved', ...choice });
+
+      const after = await call('GET');
+      expect(SettingsResponseSchema.parse(await after.json()).current).toEqual(saved.current);
+    });
+  });
+
+  it('sem LLM_API_KEY, a Anthropic sai indisponível e a gravação é recusada com 400', async () => {
+    const options = { ...settings(), availability: providerAvailability({}) };
+    await withServer({ settings: options }, async (call) => {
+      const read = SettingsResponseSchema.parse(await (await call('GET')).json());
+      expect(read.providers.map((provider) => provider.available)).toEqual([false, false, false]);
+      const save = await call('PUT', choice);
+      expect(save.status).toBe(400);
+      expect(ErrorResponseSchema.parse(await save.json()).error.code).toBe('bad_request');
+    });
+    expect(options.store.saves).toBe(0);
+  });
+
+  it('corpo que não é JSON responde 400, e outro método na rota, 404', async () => {
+    await withServer({ settings: settings() }, async (call) => {
+      const url = (await call('GET')).url;
+      const invalid = await fetch(url, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${TOKEN}` },
+        body: '{',
+      });
+      expect(invalid.status).toBe(400);
+      const post = await fetch(url, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify(choice),
+      });
+      expect(post.status).toBe(404);
+    });
+  });
+
+  it('sem a configuração vinda do boot, as duas rotas respondem internal', async () => {
+    await withServer({}, async (call) => {
+      for (const res of [await call('GET'), await call('PUT', choice)]) {
+        expect(res.status).toBe(500);
+        expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('internal');
+      }
+    });
+  });
+
+  it('nenhuma resposta, linha de log ou linha gravada tem a chave do provedor nem o token', async () => {
+    let log = '';
+    const stream = new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        log += chunk.toString();
+        done();
+      },
+    });
+    const options = settings();
+    const responses: string[] = [];
+    await withServer(
+      { settings: options },
+      async (call) => {
+        const calls = [
+          await call('GET'),
+          await call('PUT', choice),
+          await call('GET'),
+          await call('PUT', { ...choice, provider: 'openai' }),
+          await call('PUT', { ...choice, defaultModel: API_KEY }),
+          await call('PUT', { ...choice, recipeModels: { [API_KEY]: DEFAULT_LLM_MODEL } }),
+          await call('PUT', 'texto'),
+          await call('GET', undefined, ''),
+        ];
+        expect(calls.map((res) => res.status)).toEqual([200, 200, 200, 400, 400, 400, 400, 401]);
+        for (const res of calls) responses.push(await res.text());
+      },
+      pino({ level: 'trace' }, stream),
+    );
+
+    expect(options.store.saves).toBe(1);
+    expect(log).toContain('configuração do provedor de IA salva');
+    for (const text of [...responses, log, JSON.stringify(options.store.saved)]) {
+      expect(text).not.toContain(API_KEY);
+      expect(text).not.toContain(TOKEN);
+    }
   });
 });

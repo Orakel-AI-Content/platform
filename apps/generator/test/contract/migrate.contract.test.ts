@@ -33,6 +33,7 @@ describe('comando de migração do motor (src/bin/migrate.ts)', () => {
       'executions',
       'production_steps',
       'productions',
+      'settings',
     ]);
     expect(await migrationRows(db.pool, 'generator')).toHaveLength(generatorMigrationCount());
     expect(await describeSchema(db.pool, 'public')).toEqual([]);

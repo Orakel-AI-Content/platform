@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CurrentSettingsSchema,
+  SaveSettingsRequestSchema,
+  SETTINGS_PROVIDERS,
+  SettingsResponseSchema,
   ArticleAssessmentSchema,
   ASSESS_RECIPE_ID,
   ArticleCostSchema,
@@ -1547,5 +1551,94 @@ describe('fontes e sugestões do conteúdo', () => {
         suggestions: [{ kind: 'series', name: 'Série' }],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('configuração do provedor de IA', () => {
+  const providers = [
+    {
+      id: 'anthropic',
+      available: true,
+      models: [
+        {
+          id: 'anthropic:claude-haiku-5-5',
+          price: { inputUsdPerMillion: 0.1, outputUsdPerMillion: 0.5 },
+        },
+        { id: 'anthropic:claude-sonnet-5-5', price: null },
+      ],
+    },
+    { id: 'openai', available: false, models: [] },
+    { id: 'openrouter', available: false, models: [] },
+  ];
+  const choice = {
+    provider: 'anthropic',
+    defaultModel: 'anthropic:claude-haiku-5-5',
+    recipeModels: { 'article-write': 'anthropic:claude-sonnet-5-5' },
+  };
+  const saved = {
+    origin: 'saved',
+    ...choice,
+    savedBy: 'admin@exemplo.com',
+    savedAt: '2026-12-08T12:00:00.000Z',
+  };
+
+  it('a rota nova é aditiva: a versão do contrato continua 1', () => {
+    expect(CONTRACT_VERSION).toBe(1);
+  });
+
+  it('aceita a configuração salva, com autor e data, e os três provedores', () => {
+    const response = { current: saved, providers };
+    expect(SettingsResponseSchema.parse(response)).toEqual(response);
+  });
+
+  it('aceita a configuração da instalação, inclusive fixture e modelo fora do catálogo', () => {
+    const installation = {
+      origin: 'installation',
+      provider: 'fixture',
+      defaultModel: 'fixture',
+      recipeModels: {},
+    };
+    expect(CurrentSettingsSchema.parse(installation)).toEqual(installation);
+    expect(
+      CurrentSettingsSchema.safeParse({
+        origin: 'installation',
+        provider: 'anthropic',
+        defaultModel: 'anthropic:modelo-fora-do-catalogo',
+        recipeModels: {},
+      }).success,
+    ).toBe(true);
+  });
+
+  it('recusa configuração salva sem autor, sem data ou com fixture como provedor', () => {
+    expect(CurrentSettingsSchema.safeParse({ ...saved, savedBy: undefined }).success).toBe(false);
+    expect(CurrentSettingsSchema.safeParse({ ...saved, savedAt: undefined }).success).toBe(false);
+    expect(CurrentSettingsSchema.safeParse({ ...saved, provider: 'fixture' }).success).toBe(false);
+  });
+
+  it('recusa a resposta sem um dos provedores ou fora da ordem', () => {
+    expect(
+      SettingsResponseSchema.safeParse({ current: saved, providers: providers.slice(0, 2) })
+        .success,
+    ).toBe(false);
+    expect(
+      SettingsResponseSchema.safeParse({ current: saved, providers: providers.toReversed() })
+        .success,
+    ).toBe(false);
+    expect(providers.map((provider) => provider.id)).toEqual([...SETTINGS_PROVIDERS]);
+  });
+
+  it('o pedido de gravação exige provedor escolhível e e-mail de quem salvou', () => {
+    const request = { ...choice, savedBy: 'admin@exemplo.com' };
+    expect(SaveSettingsRequestSchema.parse(request)).toEqual(request);
+    expect(SaveSettingsRequestSchema.safeParse(choice).success).toBe(false);
+    expect(SaveSettingsRequestSchema.safeParse({ ...request, savedBy: 'admin' }).success).toBe(
+      false,
+    );
+    expect(SaveSettingsRequestSchema.safeParse({ ...request, provider: 'fixture' }).success).toBe(
+      false,
+    );
+    expect(SaveSettingsRequestSchema.safeParse({ ...request, defaultModel: '' }).success).toBe(
+      false,
+    );
   });
 });

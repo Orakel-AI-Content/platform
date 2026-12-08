@@ -15,6 +15,8 @@
 //                        gera, grava e registra o envio, com as execuções registradas
 //   POST /v1/productions, GET /v1/productions/:id
 //                        produzir artigo e consultar o andamento (routes/productions.ts)
+//   GET /v1/settings, PUT /v1/settings
+//                        ler e salvar a configuração do provedor de IA (routes/settings.ts)
 //
 // O banco chega como Db já criado (bin/serve.ts abre o pool); nada aqui conecta sozinho. O
 // registro de execuções usa esse mesmo Db, e os testes podem trocá-lo por um em memória.
@@ -24,6 +26,8 @@
 // os títulos publicados; os testes o trocam por um falso.
 // O modelo de imagem e a gravação do envio (backoffice/media-uploads.ts) também chegam do boot,
 // para a rota de outra imagem; sem eles, ela responde internal.
+// A configuração do provedor (routes/settings.ts) recebe do boot o que vale na instalação e a
+// disponibilidade de cada provedor, já como booleano: a chave do provedor não chega ao servidor.
 // Toda resposta segue o @orakel/generator-contract, inclusive as de erro.
 // Erro inesperado (o 500 internal) vai ao Sentry pelo `report` (platform#1091), com o método e a
 // rota sem query; as respostas de erro previstas (400, 401, 404, 422, 503) não vão.
@@ -59,7 +63,16 @@ import {
   produceArticle,
 } from './routes/productions.ts';
 import { matchQueryRoute, runQuery } from './routes/runs.ts';
+import {
+  readSettings,
+  saveSettings,
+  SETTINGS_PATH,
+  type InstallationSettings,
+  type SettingsContext,
+} from './routes/settings.ts';
 import { TEST_CALL_PATH, testCall } from './routes/test-call.ts';
+import type { ProviderAvailability } from './llm/catalog.ts';
+import { createSettingsStore, type SettingsStore } from './settings.ts';
 
 export type ServerEnv = Pick<
   Env,
@@ -172,11 +185,22 @@ type Context = {
   readPublished: ReadPublished | undefined;
   imageModel: ResolvedImageModel | undefined;
   uploadImage: UploadImage | undefined;
+  settings: SettingsContext | undefined;
   logger: Logger | undefined;
 };
 
 async function route(
-  { env, models, db, executions, readPublished, imageModel, uploadImage, logger }: Context,
+  {
+    env,
+    models,
+    db,
+    executions,
+    readPublished,
+    imageModel,
+    uploadImage,
+    settings,
+    logger,
+  }: Context,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
@@ -229,6 +253,23 @@ async function route(
     else sendRunRecipeError(res, result);
     return;
   }
+  if (pathname === SETTINGS_PATH && (req.method === 'GET' || req.method === 'PUT')) {
+    if (settings === undefined) {
+      sendError(res, 'internal', 'Configuração do provedor de IA não disponível');
+      return;
+    }
+    let result;
+    if (req.method === 'GET') {
+      result = await readSettings(settings);
+    } else {
+      const body = await readBody(req, res, MAX_BODY_BYTES);
+      if (body === NO_BODY) return;
+      result = await saveSettings(settings, body, { logger });
+    }
+    if (result.ok) sendJson(res, 200, result.value);
+    else sendError(res, result.code, result.message);
+    return;
+  }
   const production = matchProductionRoute(req.method, pathname);
   if (production === 'bad_request') {
     sendError(res, 'bad_request', 'Caminho com codificação inválida');
@@ -278,6 +319,16 @@ export type ServerOptions = {
   imageModel?: ResolvedImageModel;
   /** Gravação e registro do envio da imagem gerada; sem ela, outra imagem responde internal. */
   uploadImage?: UploadImage;
+  /**
+   * O que a configuração do provedor de IA precisa do boot: o que vale na instalação (LLM_MODEL e
+   * LLM_RECIPE_MODELS) e a disponibilidade de cada provedor, já como booleano. O armazenamento é,
+   * por padrão, o do Postgres sobre o mesmo Db. Sem ela, as rotas de configuração respondem internal.
+   */
+  settings?: {
+    installation: InstallationSettings;
+    availability: ProviderAvailability;
+    store?: SettingsStore;
+  };
 };
 
 export function createGeneratorServer(
@@ -291,11 +342,30 @@ export function createGeneratorServer(
     readPublished,
     imageModel,
     uploadImage,
+    settings,
   }: ServerOptions = {},
 ): Server {
+  const settingsContext: SettingsContext | undefined =
+    settings === undefined
+      ? undefined
+      : {
+          installation: settings.installation,
+          availability: settings.availability,
+          store: settings.store ?? createSettingsStore(db),
+        };
   return createServer((req, res) => {
     route(
-      { env, models, db, executions, readPublished, imageModel, uploadImage, logger },
+      {
+        env,
+        models,
+        db,
+        executions,
+        readPublished,
+        imageModel,
+        uploadImage,
+        settings: settingsContext,
+        logger,
+      },
       req,
       res,
     ).catch((error: unknown) => {
