@@ -24,6 +24,12 @@ export type StageResult = Readonly<Record<string, unknown>>;
 export type WebRead<Output> = {
   readonly output: Output;
   readonly pages: readonly ConsultedPage[];
+  /**
+   * Se a chamada levou as ferramentas de buscar e ler. PROVISÓRIO (platform#1259; sai na
+   * workspace#202): `false` quando o provedor do modelo não tem busca no motor e a chamada foi sem
+   * ferramentas; as páginas vêm vazias.
+   */
+  readonly searched: boolean;
 };
 
 export type StageContext = {

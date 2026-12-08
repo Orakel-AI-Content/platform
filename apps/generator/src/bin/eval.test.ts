@@ -562,20 +562,74 @@ describe('evaluate', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('receita que lê a web com provedor sem busca no motor: recusa sem chamar ninguém', async () => {
+  // PROVISÓRIO (platform#1259; sai na workspace#202): a API do provedor é simulada no `fetch`.
+  const RESEARCH_CASES = {
+    cases: [
+      { name: 'pauta', check: 'Roteiro.', profile: PROFILE, request: 'Como podar roseiras.' },
+    ],
+  };
+  const RESEARCH_ANSWER = JSON.stringify(FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID]);
+
+  /** Troca a rede bloqueada por uma API de provedor que responde sempre o mesmo e guarda os pedidos. */
+  function providerApi(answer: () => Response) {
+    const bodies: Record<string, unknown>[] = [];
+    const api: typeof fetch = (_input, init) => {
+      bodies.push(
+        JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>,
+      );
+      return Promise.resolve(answer());
+    };
+    vi.stubGlobal('fetch', api);
+    return bodies;
+  }
+
+  async function researchWithoutWeb(env: Record<string, string>, answer: () => Response) {
+    await mkdir(path.join(dir, RESEARCH_RECIPE_ID));
+    await writeFile(path.join(dir, RESEARCH_RECIPE_ID, CASES_FILE), JSON.stringify(RESEARCH_CASES));
+    const bodies = providerApi(answer);
     const out = capture();
     const code = await evaluate({
       recipeId: RESEARCH_RECIPE_ID,
-      env: { LLM_MODEL: 'openai:gpt-x', OPENAI_API_KEY: OPENAI_KEY },
+      env,
       dir,
       log: out.push,
       error: out.push,
     });
+    const written = await readFile(path.join(dir, RESEARCH_RECIPE_ID, RESULT_FILE), 'utf8');
+    const result = JSON.parse(written) as { cases: { steps: Record<string, unknown>[] }[] };
+    return { code, bodies, lines: out.lines.join('\n'), step: result.cases[0]?.steps[0] };
+  }
 
-    expect(code).toBe(EXIT_INVALID);
-    expect(out.lines.join('\n')).toContain('busca na web');
-    expect(out.lines.join('\n')).not.toContain(OPENAI_KEY);
-    expect(fetchSpy).not.toHaveBeenCalled();
+  it('receita que lê a web com a OpenAI: roda sem ferramentas e avisa que foi sem web', async () => {
+    const { code, bodies, lines, step } = await researchWithoutWeb(
+      { LLM_MODEL: 'openai:gpt-x', OPENAI_API_KEY: OPENAI_KEY },
+      () =>
+        Response.json({
+          id: 'resp_teste',
+          object: 'response',
+          created_at: 1_796_000_000,
+          status: 'completed',
+          model: 'gpt-x',
+          output: [
+            {
+              type: 'message',
+              id: 'msg_teste',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: RESEARCH_ANSWER, annotations: [] }],
+            },
+          ],
+          usage: { input_tokens: 30, output_tokens: 12, total_tokens: 42 },
+        }),
+    );
+
+    expect(code).toBe(EXIT_OK);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty('tools');
+    expect(step).toMatchObject({ output: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID] });
+    expect(step).not.toHaveProperty('pages');
+    expect(lines).toContain('sem web');
+    expect(lines).not.toContain(OPENAI_KEY);
   });
 
   it('sem a chave, recusa antes de ler os casos e não grava nada', async () => {
@@ -592,24 +646,37 @@ describe('evaluate', () => {
     await expect(readFile(path.join(dir, EXAMPLE_RECIPE_ID, RESULT_FILE))).rejects.toThrow();
   });
 
-  it('receita que lê a web com o OpenRouter: recusa nomeando o provedor, sem chamar ninguém', async () => {
-    const out = capture();
-    const code = await evaluate({
-      recipeId: articleResearchRecipe.id,
-      env: {
+  it('receita que lê a web com o OpenRouter: roda sem ferramentas e avisa que foi sem web', async () => {
+    const { code, bodies, lines, step } = await researchWithoutWeb(
+      {
         LLM_MODEL: 'openrouter:fornecedor/modelo-x',
         OPENROUTER_API_KEY: 'sk-or-chave-que-nunca-pode-vazar',
       },
-      dir,
-      log: out.push,
-      error: out.push,
-    });
+      () =>
+        Response.json({
+          id: 'gen-1',
+          object: 'chat.completion',
+          created: 1,
+          model: 'fornecedor/modelo-x',
+          choices: [
+            {
+              index: 0,
+              finish_reason: 'stop',
+              message: { role: 'assistant', content: RESEARCH_ANSWER },
+            },
+          ],
+          usage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 },
+        }),
+    );
 
-    expect(code).toBe(EXIT_INVALID);
-    expect(out.lines.join('\n')).toContain('openrouter');
-    expect(out.lines.join('\n')).not.toContain('sk-or-chave');
-    expect(fetchSpy).not.toHaveBeenCalled();
-    await expect(readFile(path.join(dir, articleResearchRecipe.id, RESULT_FILE))).rejects.toThrow();
+    expect(code).toBe(EXIT_OK);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty('tools');
+    expect(step).toMatchObject({ output: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID] });
+    expect(step).not.toHaveProperty('pages');
+    expect(lines).toContain('openrouter');
+    expect(lines).toContain('sem web');
+    expect(lines).not.toContain('sk-or-chave');
   });
 
   it('receita desconhecida ou ausente é erro de uso', async () => {

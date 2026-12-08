@@ -137,10 +137,11 @@ segundo `:` (`openrouter:<fornecedor>/<modelo>:<variante>`). O `resolveModel` se
 primeiro `:`: o resto vai inteiro ao provedor (`@openrouter/ai-sdk-provider`), e a execução
 guarda `openrouter:` mais o modelo que respondeu. A chamada é a mesma das outras
 (`src/recipes/generate.ts`): saída estruturada, uma tentativa só e os mesmos erros do contrato.
-A OpenAI e o OpenRouter ainda não têm busca na web no motor: a etapa de uma produção e a avaliação de uma
-receita que lê a web (`readsWeb`) falham com o erro que nomeia o provedor, antes de abrir
-execução e sem chamá-lo (`SearchUnavailableError`, em `src/llm/search.ts`); nunca caem na busca
-`fixture`.
+A OpenAI e o OpenRouter ainda não têm busca na web no motor. Provisoriamente (platform#1259; sai
+na workspace#202), o `searchFor` de `src/llm/search.ts` devolve "sem busca" para eles, e a etapa
+de uma produção e a avaliação de uma receita que lê a web (`readsWeb`) seguem pela chamada sem
+ferramentas: o modelo responde só com o que sabe e com o que o pedido traz, sem página
+consultada e sem busca cobrada. Nunca caem na busca `fixture`.
 
 O motor lê uma chave por provedor de texto: `LLM_API_KEY` (Anthropic), `OPENAI_API_KEY` e
 `OPENROUTER_API_KEY`. A regra do boot exige a chave do provedor de cada modelo da instalação
@@ -430,8 +431,8 @@ rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com `fixtur
 a chave do provedor do modelo, o comando recusa e diz qual variável (`LLM_API_KEY` para a
 Anthropic, `OPENAI_API_KEY` para a OpenAI, `OPENROUTER_API_KEY` para o OpenRouter, como em
 `LLM_MODEL=openrouter:<fornecedor>/<modelo> OPENROUTER_API_KEY=<sua chave> pnpm eval example`).
-Receita que lê a web ainda não roda com a OpenAI nem com o OpenRouter (o motor não tem a busca
-deles; workspace#202), e o comando recusa. Cada chamada vai ao provedor e tem
+Receita que lê a web roda sem web com a OpenAI e com o OpenRouter (o motor ainda não tem a busca
+deles; provisório até a workspace#202), e o comando avisa. Cada chamada vai ao provedor e tem
 custo; uma rodada da receita de exemplo são 4 chamadas curtas, uma da receita de teste do
 material de consulta, 3, uma da receita do perfil do site, 5, uma da receita de sugestões de
 pauta, 2, e uma da receita de pesquisa do artigo, 2, com as buscas cobradas à parte.
@@ -440,7 +441,8 @@ Receita que lê a web (`readsWeb`, como a de pesquisa do artigo): a avaliação 
 a busca do provedor do modelo, como a etapa do pipeline (até 5 buscas e 10 leituras por
 chamada), e grava em cada passo também as páginas consultadas (`pages`, endereço e título), para
 quem revisa conferir de onde o roteiro saiu. As buscas são cobradas de quem roda. Com um modelo
-da OpenAI ou do OpenRouter, que ainda não têm busca no motor, o comando recusa a receita e sai com 1. A rota de
+da OpenAI ou do OpenRouter, que ainda não têm busca no motor, a receita roda sem ferramentas,
+o passo sai sem `pages` e o comando avisa que foi sem web (provisório, platform#1259). A rota de
 executar receita nunca liga a web; quem passa a busca ao `runRecipe` é só a avaliação.
 
 A receita de teste do material de consulta (`pnpm eval reference-test`) traz páginas e um anexo
@@ -620,6 +622,15 @@ com o motivo, antes de qualquer chamada paga), chama a receita pelo `callRecipeW
 pauta no pedido livre e os anexos no material de consulta, e grava `{ outline, sources }`: o
 roteiro e, como fontes, exatamente as páginas que a leitura externa devolveu. Sem nenhuma página
 consultada, a etapa falha e tenta de novo.
+
+Pesquisa provisória sem web (platform#1259; sai na workspace#202): quando o provedor do modelo da
+receita de pesquisa não tem busca no motor (OpenAI e OpenRouter), a etapa `research` roda sem
+ferramentas e grava `{ outline, sources: [], searched: false }`; o log da etapa (`warn`,
+`reason: provider_without_search`) traz o provedor, o modelo e a receita, nada do pedido. Só com
+`searched: false` o `ResearchResultSchema` aceita a lista de fontes vazia: sem o campo, ou com
+busca, a fonte continua obrigatória. As etapas seguintes aceitam a lista vazia, a consulta das
+fontes do conteúdo responde `sources: []`, e, como todo link do corpo tem de estar entre as
+fontes, o artigo sai sem links. Com a Anthropic e com `fixture`, nada muda.
 
 A etapa `write` (platform#1173) vem depois: com as seções exigidas, escreve só os tipos de
 `blockTypes` do pedido que o motor sabe escrever (`text`, `toc`, `quote` e `faq`; `image` fica de

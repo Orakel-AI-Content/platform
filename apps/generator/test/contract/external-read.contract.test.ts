@@ -106,33 +106,49 @@ async function runWebStage(model: ResolvedModel) {
   return { outcome, step, rows };
 }
 
-describe('leitura externa com provedor sem busca no motor (platform#1257)', () => {
-  it('OpenRouter: a etapa falha nomeando o provedor, sem chamá-lo, sem busca fixture e sem execução', async () => {
+// PROVISÓRIO (platform#1259; sai na workspace#202).
+describe('leitura externa com provedor sem busca no motor (platform#1259)', () => {
+  it('OpenRouter: a etapa conclui sem ferramenta, sem página da busca fixture e com o custo só dos tokens', async () => {
+    let tools: unknown;
     const languageModel = new MockLanguageModelV4({
       provider: 'openrouter.chat',
       modelId: 'fornecedor/modelo-x',
-      doGenerate: () => Promise.reject(new Error('o provedor não pode ser chamado')),
+      doGenerate: (options) => {
+        tools = options.tools;
+        return Promise.resolve({
+          content: [{ type: 'text', text: JSON.stringify(OUTPUT) }],
+          finishReason: { unified: 'stop', raw: undefined },
+          usage: {
+            inputTokens: { total: 50, noCache: 50, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 7, text: 7, reasoning: undefined },
+          },
+          response: { modelId: 'fornecedor/modelo-x' },
+          warnings: [],
+        });
+      },
     });
-    const model: ResolvedModel = {
-      id: 'openrouter:fornecedor/modelo-x',
+    const id = 'openrouter:fornecedor/modelo-x';
+
+    const { outcome, step, rows } = await runWebStage({
+      id,
       provider: 'openrouter',
       languageModel,
-    };
-    const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
-    if (!started.ok) throw new Error('produção não iniciada');
-    const productionId = Number(started.productionId);
+    });
 
-    await expect(runStage(deps(model), { productionId, stage: 'research' })).rejects.toThrow(
-      /openrouter.*busca na web/,
-    );
-
-    expect(languageModel.doGenerateCalls).toHaveLength(0);
-    expect(await db.select().from(executions)).toEqual([]);
-    const [step] = await db
-      .select()
-      .from(productionSteps)
-      .where(eq(productionSteps.productionId, productionId));
-    expect(step).toMatchObject({ step: 'research', result: null, finishedAt: null });
+    expect(outcome).toBe('completed_production');
+    expect(languageModel.doGenerateCalls).toHaveLength(1);
+    expect(tools ?? []).toEqual([]);
+    expect(step?.result).toEqual({ ...(OUTPUT as object), pages: [] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      stepId: step?.id,
+      model: id,
+      outcome: 'succeeded',
+      inputTokens: 50,
+      outputTokens: 7,
+    });
+    // Nenhuma busca cobrada: o custo é o dos tokens (desconhecido enquanto o modelo não tem preço).
+    expect(rows[0]?.costUsd).toEqual(costUsd(id, { inputTokens: 50, outputTokens: 7 }));
   });
 });
 

@@ -7,7 +7,9 @@
 // bloco do pedido e os anexos no material de consulta, nunca no `system`. Grava o roteiro e as
 // fontes, que são exatamente as páginas que as ferramentas consultaram na chamada, nunca as que o
 // modelo cita. Sem nenhuma página, o roteiro não tem em que se apoiar: a etapa falha e tenta de
-// novo.
+// novo. PROVISÓRIO (platform#1259; sai na workspace#202): com provedor sem busca no motor, a
+// leitura externa vai sem ferramentas; a etapa grava o roteiro, a lista de fontes vazia e
+// `searched: false`, e só nesse caso as etapas seguintes aceitam a pesquisa sem fonte.
 //
 // `write`: a receita de escrita, pela chamada sem web (`callRecipe`), com o roteiro, as fontes e os
 // tipos de bloco no bloco do pedido e os anexos no material de consulta. O corpo só tem os tipos
@@ -107,11 +109,23 @@ export const IMAGES_STAGE_ID = 'images';
 export const ASSESS_STAGE_ID = 'assess';
 export const DELIVER_STAGE_ID = 'deliver';
 
-/** O resultado gravado pela etapa `research`, como a `write` o lê. */
-export const ResearchResultSchema = z.object({
-  outline: ResearchRecipeOutputSchema,
-  sources: z.array(z.object({ url: z.string(), title: z.string() })).min(1),
-});
+/**
+ * O resultado gravado pela etapa `research`, como a `write` o lê.
+ *
+ * PROVISÓRIO (platform#1259; sai na workspace#202, que volta ao `sources.min(1)` sem condição):
+ * `searched: false` marca a pesquisa que rodou sem web, e só ela pode vir sem fonte. Sem o campo
+ * (resultado gravado antes dele, ou pesquisa com busca), a fonte continua obrigatória.
+ */
+export const ResearchResultSchema = z
+  .object({
+    outline: ResearchRecipeOutputSchema,
+    sources: z.array(z.object({ url: z.string(), title: z.string() })),
+    searched: z.boolean().optional(),
+  })
+  .refine(({ sources, searched }) => searched === false || sources.length > 0, {
+    path: ['sources'],
+    message: 'Pesquisa com busca na web exige ao menos uma fonte',
+  });
 
 export const researchStage: Stage = {
   id: RESEARCH_STAGE_ID,
@@ -127,7 +141,10 @@ export const researchStage: Stage = {
       request.attachments,
       request.brief,
     );
-    const { output, pages } = await callRecipeWithWeb(articleResearchRecipe, prompt);
+    const { output, pages, searched } = await callRecipeWithWeb(articleResearchRecipe, prompt);
+    // PROVISÓRIO (platform#1259; sai na workspace#202): sem busca no provedor, o roteiro segue
+    // sem fonte, com a marca no resultado. Com busca, a página continua obrigatória.
+    if (!searched) return { outline: output, sources: [], searched: false };
     if (pages.length === 0) throw new StageError('Pesquisa sem nenhuma página consultada');
     return {
       outline: output,

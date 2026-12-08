@@ -50,7 +50,7 @@ import {
   singleModel,
   type ResolvedModel,
 } from '../llm/model.ts';
-import { searchFor, SearchUnavailableError, type ConsultedPage } from '../llm/search.ts';
+import { searchFor, type ConsultedPage } from '../llm/search.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import { getRecipe, RECIPES } from '../recipes/registry.ts';
 import { runRecipe, type ReadPublishedTitles, type RunRecipeResult } from '../routes/run-recipe.ts';
@@ -224,7 +224,10 @@ export async function runCases(
   { timeoutMs, log = () => undefined }: RunCasesOptions = {},
 ): Promise<EvalResult> {
   const models = singleModel(model);
-  const web = recipe.readsWeb === true ? { search: searchFor(model.provider) } : {};
+  // PROVISÓRIO (platform#1259; sai na workspace#202): provedor sem busca no motor roda a receita
+  // que lê a web sem ferramentas, como a etapa da produção.
+  const search = recipe.readsWeb === true ? searchFor(model.provider) : undefined;
+  const web = search === undefined ? {} : { search };
   const results: EvalCaseResult[] = [];
   for (const evalCase of cases) {
     const options = {
@@ -351,15 +354,12 @@ export async function evaluate({
     return EXIT_INVALID;
   }
 
-  // Receita que lê a web com provedor sem busca no motor: recusa antes de qualquer chamada.
-  if (recipe.readsWeb === true) {
-    try {
-      searchFor(resolved.model.provider);
-    } catch (caught) {
-      if (!(caught instanceof SearchUnavailableError)) throw caught;
-      error(`${caught.message}; a receita ${recipe.id} lê a web`);
-      return EXIT_INVALID;
-    }
+  // PROVISÓRIO (platform#1259; sai na workspace#202): receita que lê a web com provedor sem busca
+  // no motor roda sem web, e o comando avisa.
+  if (recipe.readsWeb === true && searchFor(resolved.model.provider) === undefined) {
+    log(
+      `O provedor ${resolved.model.provider} ainda não tem busca na web no motor: a receita ${recipe.id} roda sem web, sem páginas consultadas`,
+    );
   }
 
   const read = await readCases(path.join(dir, recipe.id, CASES_FILE));
