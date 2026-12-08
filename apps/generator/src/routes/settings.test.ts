@@ -1,22 +1,28 @@
 import { Writable } from 'node:stream';
-import { SettingsResponseSchema } from '@orakel/generator-contract';
+import { SettingsResponseSchema, type ImageChoice } from '@orakel/generator-contract';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LLM_MODEL } from '../env.ts';
-import { MODEL_CATALOG, providerAvailability } from '../llm/catalog.ts';
-import { PRICING } from '../pricing.ts';
+import { imageProviderAvailability, MODEL_CATALOG, providerAvailability } from '../llm/catalog.ts';
+import { IMAGE_PRICE_USD, PRICING } from '../pricing.ts';
 import { exampleRecipe } from '../recipes/example.ts';
 import { memorySettingsStore } from '../testing/memory-settings.ts';
 import { readSettings, saveSettings, type SettingsContext } from './settings.ts';
 
 const UNPRICED = 'anthropic:claude-sonnet-5-5';
 const NOW = new Date('2026-12-08T12:00:00.000Z');
+const IMAGE_MODEL = 'google:gemini-nano-banana-2.1';
+const GEMINI = 'openrouter:google/gemini-nano-banana-2.1';
+const FLUX = 'openrouter:black-forest-labs/flux-3-1-image';
+const INSTALLATION_IMAGE = { origin: 'installation', provider: 'google', model: IMAGE_MODEL };
+const image: ImageChoice = { provider: 'openrouter', model: FLUX };
 
 function context(overrides: Partial<SettingsContext> = {}): SettingsContext {
   return {
     store: memorySettingsStore(),
-    installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {} },
+    installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {}, imageModel: IMAGE_MODEL },
     availability: providerAvailability({ anthropic: 'sk-ant-chave' }),
+    imageAvailability: imageProviderAvailability({ openrouter: 'sk-or-chave' }),
     ...overrides,
   };
 }
@@ -46,6 +52,7 @@ describe('readSettings', () => {
         installation: {
           defaultModel: DEFAULT_LLM_MODEL,
           recipeModels: { [exampleRecipe.id]: 'fixture' },
+          imageModel: IMAGE_MODEL,
         },
       }),
     );
@@ -54,13 +61,18 @@ describe('readSettings', () => {
       provider: 'anthropic',
       defaultModel: DEFAULT_LLM_MODEL,
       recipeModels: { [exampleRecipe.id]: 'fixture' },
+      image: INSTALLATION_IMAGE,
     });
   });
 
   it('devolve o modelo da instalação mesmo fora do catálogo', async () => {
     const result = await readSettings(
       context({
-        installation: { defaultModel: 'anthropic:modelo-fora-do-catalogo', recipeModels: {} },
+        installation: {
+          defaultModel: 'anthropic:modelo-fora-do-catalogo',
+          recipeModels: {},
+          imageModel: IMAGE_MODEL,
+        },
       }),
     );
     expect(result.ok && result.value.current).toMatchObject({
@@ -72,7 +84,9 @@ describe('readSettings', () => {
 
   it('em fixture, o provedor da instalação é fixture', async () => {
     const result = await readSettings(
-      context({ installation: { defaultModel: 'fixture', recipeModels: {} } }),
+      context({
+        installation: { defaultModel: 'fixture', recipeModels: {}, imageModel: 'fixture' },
+      }),
     );
     expect(result.ok && result.value.current).toMatchObject({
       origin: 'installation',
@@ -95,9 +109,87 @@ describe('readSettings', () => {
       provider: 'anthropic',
       defaultModel: UNPRICED,
       recipeModels: { [exampleRecipe.id]: DEFAULT_LLM_MODEL },
+      image: INSTALLATION_IMAGE,
       savedBy: 'admin@exemplo.com',
       savedAt: NOW.toISOString(),
     });
+  });
+
+  it('sem escolha de imagem salva, devolve o IMAGE_MODEL da instalação, mesmo sendo fixture', async () => {
+    const result = await readSettings(
+      context({
+        installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {}, imageModel: 'fixture' },
+      }),
+    );
+    expect(result.ok && result.value.current.image).toEqual({
+      origin: 'installation',
+      provider: 'fixture',
+      model: 'fixture',
+    });
+  });
+
+  it('o IMAGE_MODEL do OpenRouter sai com o provedor dele e o modelo inteiro', async () => {
+    const result = await readSettings(
+      context({
+        installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {}, imageModel: GEMINI },
+      }),
+    );
+    expect(result.ok && result.value.current.image).toEqual({
+      origin: 'installation',
+      provider: 'openrouter',
+      model: GEMINI,
+    });
+  });
+
+  it('com a escolha de imagem salva, devolve a salva', async () => {
+    const store = memorySettingsStore({
+      provider: 'anthropic',
+      defaultModel: UNPRICED,
+      recipeModels: {},
+      image,
+      savedBy: 'admin@exemplo.com',
+      savedAt: NOW,
+    });
+    const result = await readSettings(context({ store }));
+    expect(result.ok && result.value.current).toMatchObject({
+      origin: 'saved',
+      image: { origin: 'saved', ...image },
+      savedBy: 'admin@exemplo.com',
+      savedAt: NOW.toISOString(),
+    });
+  });
+
+  it('devolve os dois provedores de imagem, com a disponibilidade e o preço por imagem ou nulo', async () => {
+    const result = await readSettings(context());
+    if (!result.ok) throw new Error('esperava a leitura');
+    expect(result.value.imageProviders).toEqual([
+      {
+        id: 'openrouter',
+        available: true,
+        models: [
+          { id: GEMINI, price: { usdPerImage: IMAGE_PRICE_USD[GEMINI] } },
+          { id: FLUX, price: { usdPerImage: IMAGE_PRICE_USD[FLUX] } },
+        ],
+      },
+      {
+        id: 'google',
+        available: false,
+        models: [{ id: IMAGE_MODEL, price: { usdPerImage: IMAGE_PRICE_USD[IMAGE_MODEL] } }],
+      },
+    ]);
+  });
+
+  it.each([
+    [{}, [false, false]],
+    [{ openrouter: 'sk-or-chave' }, [true, false]],
+    [{ google: 'chave-do-google' }, [false, true]],
+  ])('a disponibilidade de imagem segue a chave de cada provedor: %j', async (keys, expected) => {
+    const result = await readSettings(
+      context({ imageAvailability: imageProviderAvailability(keys) }),
+    );
+    expect(result.ok && result.value.imageProviders.map((provider) => provider.available)).toEqual(
+      expected,
+    );
   });
 
   it('devolve os três provedores, com a disponibilidade e os modelos com preço ou sem', async () => {
@@ -163,11 +255,12 @@ describe('saveSettings', () => {
       provider: 'anthropic',
       defaultModel: UNPRICED,
       recipeModels: { [exampleRecipe.id]: DEFAULT_LLM_MODEL },
+      image: INSTALLATION_IMAGE,
       savedBy: 'admin@exemplo.com',
       savedAt: NOW.toISOString(),
     };
     expect(result.ok && result.value.current).toEqual(saved);
-    expect(store.saved).toEqual({ ...choice, savedAt: NOW });
+    expect(store.saved).toEqual({ ...choice, image: null, savedAt: NOW });
 
     const read = await readSettings(ctx);
     expect(read.ok && read.value.current).toEqual(saved);
@@ -229,6 +322,70 @@ describe('saveSettings', () => {
     expect(store.saves).toBe(2);
   });
 
+  it('grava a escolha de imagem válida e a devolve, com quem salvou e quando', async () => {
+    const store = memorySettingsStore();
+    const ctx = context({ store });
+    const result = await saveSettings(ctx, { ...choice, image }, { now: () => NOW });
+    const saved = {
+      origin: 'saved',
+      image: { origin: 'saved', ...image },
+      savedBy: 'admin@exemplo.com',
+      savedAt: NOW.toISOString(),
+    };
+    expect(result.ok && result.value.current).toMatchObject(saved);
+    expect(store.saved).toEqual({ ...choice, image, savedAt: NOW });
+
+    const read = await readSettings(ctx);
+    expect(read.ok && read.value.current).toMatchObject(saved);
+  });
+
+  it('o pedido sem imagem é aceito e não apaga a escolha de imagem já salva', async () => {
+    const store = memorySettingsStore();
+    const ctx = context({ store });
+    await saveSettings(ctx, { ...choice, image });
+    const result = await saveSettings(ctx, { ...choice, defaultModel: DEFAULT_LLM_MODEL });
+    expect(result.ok && result.value.current).toMatchObject({
+      defaultModel: DEFAULT_LLM_MODEL,
+      image: { origin: 'saved', ...image },
+    });
+    expect(store.saved?.image).toEqual(image);
+    expect(store.saves).toBe(2);
+  });
+
+  it.each([
+    ['provedor de imagem sem chave', { provider: 'google', model: IMAGE_MODEL }, 'indisponível'],
+    [
+      'modelo de imagem fora da lista',
+      { provider: 'openrouter', model: 'sk-or-v1-segredo' },
+      'fora do catálogo',
+    ],
+    [
+      'modelo de imagem de outro provedor',
+      { provider: 'openrouter', model: IMAGE_MODEL },
+      'fora do catálogo',
+    ],
+    [
+      'fixture como modelo de imagem',
+      { provider: 'openrouter', model: 'fixture' },
+      'fora do catálogo',
+    ],
+    [
+      'provedor de imagem desconhecido',
+      { provider: 'anthropic', model: 'sk-or-v1-segredo' },
+      'Corpo inválido',
+    ],
+  ])('recusa %s com bad_request, sem gravar nem repetir o valor', async (_, refused, message) => {
+    const store = memorySettingsStore();
+    const ctx = context({ store });
+    await saveSettings(ctx, { ...choice, image });
+    const result = await saveSettings(ctx, { ...choice, image: refused });
+    expect(result).toMatchObject({ ok: false, code: 'bad_request' });
+    expect(!result.ok && result.message).toContain(message);
+    expect(!result.ok && result.message).not.toContain(refused.model);
+    expect(store.saves).toBe(1);
+    expect(store.saved?.image).toEqual(image);
+  });
+
   it.each([
     ['corpo que não é objeto', 'texto', 'Corpo inválido'],
     ['sem quem salvou', { ...choice, savedBy: undefined }, 'Corpo inválido'],
@@ -278,5 +435,24 @@ describe('saveSettings', () => {
     expect(output()).toContain('configuração do provedor de IA salva');
     expect(output()).toContain(UNPRICED);
     expect(output()).not.toContain('admin@exemplo.com');
+  });
+
+  it('nenhuma chave aparece na resposta, na linha gravada nem no log', async () => {
+    const keys = ['sk-ant-chave-secreta', 'sk-or-chave-secreta', 'chave-secreta-do-google'];
+    const [anthropic, openrouter, google] = keys;
+    const { logger, output } = capture();
+    const store = memorySettingsStore();
+    const result = await saveSettings(
+      context({
+        store,
+        availability: providerAvailability({ anthropic, openrouter }),
+        imageAvailability: imageProviderAvailability({ openrouter, google }),
+      }),
+      { ...choice, image },
+      { logger },
+    );
+    expect(result.ok).toBe(true);
+    const seen = JSON.stringify(result) + JSON.stringify(store.saved) + output();
+    for (const key of keys) expect(seen).not.toContain(key);
   });
 });

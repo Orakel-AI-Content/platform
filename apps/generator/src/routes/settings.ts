@@ -4,6 +4,11 @@
 // LLM_RECIPE_MODELS da instalação como estão, mesmo com modelo fora do catálogo; junto vão a
 // disponibilidade dos provedores e os modelos de cada um, com o preço cadastrado ou nulo.
 //
+// A escolha de imagem (workspace#205) vai junto, com origem própria: a salva ou, enquanto ninguém
+// a salvou (mesmo com a de texto salva), o IMAGE_MODEL da instalação como está. O pedido sem
+// `image` mantém a escolha de imagem já salva; com ela, vale a mesma recusa, pelo catálogo de
+// imagem. Nesta rota a escolha só é guardada: a geração ainda usa o IMAGE_MODEL (platform#1275).
+//
 // Salvar recusa com bad_request, sem gravar: provedor indisponível, modelo fora do catálogo do
 // provedor escolhido (o modelo por receita é sempre desse provedor) e receita fora do registro.
 // A mensagem da recusa diz qual regra falhou e nunca repete o valor recebido: um campo
@@ -16,15 +21,19 @@
 import {
   SaveSettingsRequestSchema,
   SettingsResponseSchema,
+  type CurrentImageSettings,
   type CurrentSettings,
   type ErrorCode,
   type SettingsResponse,
 } from '@orakel/generator-contract';
 import type { Logger } from 'pino';
 import {
+  imageProviderStatuses,
   isCatalogModel,
   providerStatuses,
   refuseChoice,
+  refuseImageChoice,
+  type ImageProviderAvailability,
   type ProviderAvailability,
 } from '../llm/catalog.ts';
 import { getRecipe } from '../recipes/registry.ts';
@@ -32,16 +41,21 @@ import type { SavedSettings, SettingsStore } from '../settings.ts';
 
 export const SETTINGS_PATH = '/v1/settings';
 
-/** O que vale enquanto ninguém salvou: LLM_MODEL e LLM_RECIPE_MODELS, já validados no boot. */
+/**
+ * O que vale enquanto ninguém salvou: LLM_MODEL, LLM_RECIPE_MODELS e IMAGE_MODEL, já validados no
+ * boot.
+ */
 export type InstallationSettings = {
   defaultModel: string;
   recipeModels: Readonly<Record<string, string>>;
+  imageModel: string;
 };
 
 export type SettingsContext = {
   store: SettingsStore;
   installation: InstallationSettings;
   availability: ProviderAvailability;
+  imageAvailability: ImageProviderAvailability;
 };
 
 export type SettingsResult =
@@ -54,13 +68,27 @@ function installationProvider(model: string): string {
   return model === 'fixture' ? 'fixture' : (model.split(':', 1)[0] ?? '');
 }
 
+/** A imagem em vigor: a salva ou, sem ela, o IMAGE_MODEL (o provedor sai do prefixo, como no texto). */
+function currentImage(saved: SavedSettings | null, installation: InstallationSettings): unknown {
+  if (saved?.image != null) {
+    return { origin: 'saved', ...saved.image } satisfies CurrentImageSettings;
+  }
+  return {
+    origin: 'installation',
+    provider: installationProvider(installation.imageModel),
+    model: installation.imageModel,
+  };
+}
+
 function current(saved: SavedSettings | null, installation: InstallationSettings): unknown {
+  const image = currentImage(saved, installation);
   if (saved === null) {
     return {
       origin: 'installation',
       provider: installationProvider(installation.defaultModel),
       defaultModel: installation.defaultModel,
       recipeModels: installation.recipeModels,
+      image,
     };
   }
   return {
@@ -68,9 +96,10 @@ function current(saved: SavedSettings | null, installation: InstallationSettings
     provider: saved.provider,
     defaultModel: saved.defaultModel,
     recipeModels: saved.recipeModels,
+    image,
     savedBy: saved.savedBy,
     savedAt: saved.savedAt.toISOString(),
-  } satisfies CurrentSettings;
+  } satisfies Omit<Extract<CurrentSettings, { origin: 'saved' }>, 'image'> & { image: unknown };
 }
 
 /** Monta a resposta e a confere pelo contrato; fora dele é defeito do motor (500 internal). */
@@ -80,6 +109,7 @@ function respond(saved: SavedSettings | null, context: SettingsContext): Setting
     value: SettingsResponseSchema.parse({
       current: current(saved, context.installation),
       providers: providerStatuses(context.availability),
+      imageProviders: imageProviderStatuses(context.imageAvailability),
     }),
   };
 }
@@ -97,9 +127,11 @@ export async function saveSettings(
 ): Promise<SettingsResult> {
   const request = SaveSettingsRequestSchema.safeParse(body);
   if (!request.success) {
-    return refuse('Corpo inválido: envie { provider, defaultModel, recipeModels, savedBy }');
+    return refuse(
+      'Corpo inválido: envie { provider, defaultModel, recipeModels, savedBy } e, se for o caso, image { provider, model }',
+    );
   }
-  const { provider, defaultModel, recipeModels, savedBy } = request.data;
+  const { provider, defaultModel, recipeModels, image, savedBy } = request.data;
   const refusal = refuseChoice(context.availability, provider, defaultModel);
   if (refusal === 'provider_unavailable') return refuse(`Provedor indisponível: ${provider}`);
   if (refusal === 'model_not_in_catalog') {
@@ -111,14 +143,27 @@ export async function saveSettings(
       return refuse(`Modelo de receita fora do catálogo de ${provider}`);
     }
   }
+  if (image !== undefined) {
+    const imageRefusal = refuseImageChoice(context.imageAvailability, image.provider, image.model);
+    if (imageRefusal === 'provider_unavailable') {
+      return refuse(`Provedor de imagem indisponível: ${image.provider}`);
+    }
+    if (imageRefusal === 'model_not_in_catalog') {
+      return refuse(`Modelo de imagem fora do catálogo de ${image.provider}`);
+    }
+  }
 
   const saved = await context.store.save({
     provider,
     defaultModel,
     recipeModels,
+    image,
     savedBy,
     savedAt: now(),
   });
-  logger?.info({ provider, defaultModel, recipeModels }, 'configuração do provedor de IA salva');
+  logger?.info(
+    { provider, defaultModel, recipeModels, image },
+    'configuração do provedor de IA salva',
+  );
   return respond(saved, context);
 }

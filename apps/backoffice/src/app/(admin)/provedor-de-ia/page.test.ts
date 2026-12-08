@@ -25,11 +25,16 @@ const settings = {
     provider: 'anthropic',
     defaultModel: 'anthropic:claude-sonnet-5-5',
     recipeModels: {},
+    image: { origin: 'installation', provider: 'fixture', model: 'fixture' },
   },
   providers: [
     { id: 'anthropic', available: true, models: [] },
     { id: 'openai', available: false, models: [] },
     { id: 'openrouter', available: false, models: [] },
+  ],
+  imageProviders: [
+    { id: 'openrouter', available: false, models: [] },
+    { id: 'google', available: false, models: [] },
   ],
 };
 

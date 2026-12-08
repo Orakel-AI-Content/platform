@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CurrentImageSettingsSchema,
   CurrentSettingsSchema,
+  IMAGE_SETTINGS_PROVIDERS,
   SaveSettingsRequestSchema,
   SETTINGS_PROVIDERS,
   SettingsResponseSchema,
@@ -1624,9 +1626,27 @@ describe('configuração do provedor de IA', () => {
     defaultModel: 'anthropic:claude-haiku-5-5',
     recipeModels: { 'article-write': 'anthropic:claude-sonnet-5-5' },
   };
+  const imageProviders = [
+    {
+      id: 'openrouter',
+      available: true,
+      models: [
+        { id: 'openrouter:google/gemini-nano-banana-2.1', price: { usdPerImage: 0.0336 } },
+        { id: 'openrouter:black-forest-labs/flux-3-1-image', price: null },
+      ],
+    },
+    {
+      id: 'google',
+      available: false,
+      models: [{ id: 'google:gemini-nano-banana-2.1', price: { usdPerImage: 0.0336 } }],
+    },
+  ];
+  const imageChoice = { provider: 'openrouter', model: 'openrouter:google/gemini-nano-banana-2.1' };
+  const installationImage = { origin: 'installation', provider: 'fixture', model: 'fixture' };
   const saved = {
     origin: 'saved',
     ...choice,
+    image: { origin: 'saved', ...imageChoice },
     savedBy: 'admin@exemplo.com',
     savedAt: '2026-12-08T12:00:00.000Z',
   };
@@ -1636,7 +1656,7 @@ describe('configuração do provedor de IA', () => {
   });
 
   it('aceita a configuração salva, com autor e data, e os três provedores', () => {
-    const response = { current: saved, providers };
+    const response = { current: saved, providers, imageProviders };
     expect(SettingsResponseSchema.parse(response)).toEqual(response);
   });
 
@@ -1646,6 +1666,7 @@ describe('configuração do provedor de IA', () => {
       provider: 'fixture',
       defaultModel: 'fixture',
       recipeModels: {},
+      image: installationImage,
     };
     expect(CurrentSettingsSchema.parse(installation)).toEqual(installation);
     expect(
@@ -1654,6 +1675,7 @@ describe('configuração do provedor de IA', () => {
         provider: 'anthropic',
         defaultModel: 'anthropic:modelo-fora-do-catalogo',
         recipeModels: {},
+        image: installationImage,
       }).success,
     ).toBe(true);
   });
@@ -1666,14 +1688,70 @@ describe('configuração do provedor de IA', () => {
 
   it('recusa a resposta sem um dos provedores ou fora da ordem', () => {
     expect(
-      SettingsResponseSchema.safeParse({ current: saved, providers: providers.slice(0, 2) })
-        .success,
+      SettingsResponseSchema.safeParse({
+        current: saved,
+        providers: providers.slice(0, 2),
+        imageProviders,
+      }).success,
     ).toBe(false);
     expect(
-      SettingsResponseSchema.safeParse({ current: saved, providers: providers.toReversed() })
-        .success,
+      SettingsResponseSchema.safeParse({
+        current: saved,
+        providers: providers.toReversed(),
+        imageProviders,
+      }).success,
     ).toBe(false);
     expect(providers.map((provider) => provider.id)).toEqual([...SETTINGS_PROVIDERS]);
+  });
+
+  it('recusa a resposta sem os provedores de imagem, sem um deles ou fora da ordem', () => {
+    const response = { current: saved, providers, imageProviders };
+    for (const broken of [undefined, imageProviders.slice(0, 1), imageProviders.toReversed()]) {
+      expect(
+        SettingsResponseSchema.safeParse({ ...response, imageProviders: broken }).success,
+      ).toBe(false);
+    }
+    expect(imageProviders.map((provider) => provider.id)).toEqual([...IMAGE_SETTINGS_PROVIDERS]);
+  });
+
+  it('o preço de imagem é por imagem, e não aceita o formato por token', () => {
+    const [openrouter, google] = imageProviders;
+    const perToken = { inputUsdPerMillion: 1, outputUsdPerMillion: 2 };
+    expect(
+      SettingsResponseSchema.safeParse({
+        current: saved,
+        providers,
+        imageProviders: [
+          { ...openrouter, models: [{ id: 'openrouter:a/b', price: perToken }] },
+          google,
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('a imagem em vigor tem origem própria: salva ou da instalação, que pode ser fixture', () => {
+    const fromInstallation = { ...saved, image: installationImage };
+    expect(CurrentSettingsSchema.parse(fromInstallation)).toEqual(fromInstallation);
+    expect(
+      CurrentImageSettingsSchema.safeParse({ ...installationImage, origin: 'saved' }).success,
+    ).toBe(false);
+    expect(
+      CurrentImageSettingsSchema.safeParse({ origin: 'saved', provider: 'anthropic', model: 'x' })
+        .success,
+    ).toBe(false);
+    expect(CurrentSettingsSchema.safeParse({ ...saved, image: undefined }).success).toBe(false);
+  });
+
+  it('sem configuração salva, a imagem só pode ser a da instalação', () => {
+    expect(
+      CurrentSettingsSchema.safeParse({
+        origin: 'installation',
+        provider: 'fixture',
+        defaultModel: 'fixture',
+        recipeModels: {},
+        image: saved.image,
+      }).success,
+    ).toBe(false);
   });
 
   it('o pedido de gravação exige provedor escolhível e e-mail de quem salvou', () => {
@@ -1689,5 +1767,20 @@ describe('configuração do provedor de IA', () => {
     expect(SaveSettingsRequestSchema.safeParse({ ...request, defaultModel: '' }).success).toBe(
       false,
     );
+  });
+
+  it('o pedido de gravação aceita a escolha de imagem, e continua válido sem ela', () => {
+    const request = { ...choice, savedBy: 'admin@exemplo.com' };
+    const withImage = { ...request, image: imageChoice };
+    expect(SaveSettingsRequestSchema.parse(withImage)).toEqual(withImage);
+    expect(SaveSettingsRequestSchema.parse(request)).toEqual(request);
+    for (const image of [
+      { ...imageChoice, provider: 'fixture' },
+      { ...imageChoice, provider: 'anthropic' },
+      { ...imageChoice, model: '' },
+      { provider: 'google' },
+    ]) {
+      expect(SaveSettingsRequestSchema.safeParse({ ...request, image }).success).toBe(false);
+    }
   });
 });

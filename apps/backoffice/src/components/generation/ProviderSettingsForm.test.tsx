@@ -53,10 +53,15 @@ const saved: SettingsResponse = {
     provider: 'anthropic',
     defaultModel: SONNET,
     recipeModels: { 'site-profile': SONNET },
+    image: { origin: 'installation', provider: 'fixture', model: 'fixture' },
     savedBy: 'admin@exemplo.com',
     savedAt: '2026-12-08T12:00:00.000Z',
   },
   providers,
+  imageProviders: [
+    { id: 'openrouter', available: false, models: [] },
+    { id: 'google', available: false, models: [] },
+  ],
 };
 
 const fixture: SettingsResponse = {
@@ -65,8 +70,13 @@ const fixture: SettingsResponse = {
     provider: 'fixture',
     defaultModel: 'fixture',
     recipeModels: {},
+    image: { origin: 'installation', provider: 'fixture', model: 'fixture' },
   },
   providers,
+  imageProviders: [
+    { id: 'openrouter', available: false, models: [] },
+    { id: 'google', available: false, models: [] },
+  ],
 };
 
 const ok: ActionResult = { ok: true, message: 'feito' };

@@ -159,11 +159,18 @@ export const productionSteps = generator.table(
 /** Provedores que a configuração pode gravar; os mesmos `SETTINGS_PROVIDERS` do contrato. */
 export const SETTINGS_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
 
+/** Provedores de imagem que a configuração pode gravar; os `IMAGE_SETTINGS_PROVIDERS` do contrato. */
+export const IMAGE_SETTINGS_PROVIDERS = ['openrouter', 'google'] as const;
+
 /**
  * A configuração do provedor de IA (workspace#200), em linha única: a chave é sempre 1, pelo
  * CHECK, e salvar é um upsert. Sem linha, valem `LLM_MODEL` e `LLM_RECIPE_MODELS`. Não há
  * histórico: `savedBy` (o e-mail vindo do Backoffice, sem chave estrangeira) e `savedAt` são os
  * da última gravação. Nunca guarda chave de provedor.
+ *
+ * A escolha de imagem (workspace#205) são duas colunas anuláveis, nulas ou preenchidas juntas
+ * (pelo CHECK): a linha gravada antes delas, ou por um pedido sem imagem, fica com as duas nulas,
+ * e vale o `IMAGE_MODEL`.
  */
 export const settings = generator.table(
   'settings',
@@ -173,11 +180,19 @@ export const settings = generator.table(
     defaultModel: text().notNull(),
     /** Mapa receita → modelo; a receita fora dele usa o padrão. */
     recipeModels: jsonb().$type<Record<string, string>>().notNull(),
+    imageProvider: text({ enum: IMAGE_SETTINGS_PROVIDERS }),
+    /** No formato do `IMAGE_MODEL` (`<provedor>:<modelo>`). */
+    imageModel: text(),
     savedBy: text().notNull(),
     savedAt: timestamp({ withTimezone: true }).notNull(),
   },
   (t) => [
     check('settings_single_row_check', sql`${t.id} = 1`),
     check('settings_provider_check', sql`${t.provider} in ('anthropic', 'openai', 'openrouter')`),
+    check('settings_image_provider_check', sql`${t.imageProvider} in ('openrouter', 'google')`),
+    check(
+      'settings_image_pair_check',
+      sql`(${t.imageProvider} is null) = (${t.imageModel} is null)`,
+    ),
   ],
 );

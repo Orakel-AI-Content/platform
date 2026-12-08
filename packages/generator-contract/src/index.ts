@@ -1016,20 +1016,56 @@ const settingsChoice = {
 };
 
 /**
+ * Provedores de imagem que a configuração pode escolher (workspace#205), à parte dos de texto: o
+ * Google não gera texto no motor, e a Anthropic e a OpenAI não geram imagem.
+ */
+export const IMAGE_SETTINGS_PROVIDERS = ['openrouter', 'google'] as const;
+export const ImageSettingsProviderSchema = z.enum(IMAGE_SETTINGS_PROVIDERS);
+export type ImageSettingsProvider = z.infer<typeof ImageSettingsProviderSchema>;
+
+/** A escolha de imagem: o provedor e o modelo, no formato do `IMAGE_MODEL` (`<provedor>:<modelo>`). */
+export const ImageChoiceSchema = z.object({
+  provider: ImageSettingsProviderSchema,
+  model: SettingsModelSchema,
+});
+export type ImageChoice = z.infer<typeof ImageChoiceSchema>;
+
+const installationImage = z.object({
+  origin: z.literal('installation'),
+  provider: z.enum([...IMAGE_SETTINGS_PROVIDERS, 'fixture']),
+  model: SettingsModelSchema,
+});
+
+/**
+ * A escolha de imagem em vigor, com origem própria: a configuração pode ter sido salva sem ela.
+ * `installation`: ninguém salvou a de imagem, e vale o `IMAGE_MODEL` do motor como está; o
+ * provedor é o do `IMAGE_MODEL`, e pode ser `fixture`. `saved`: a escolha gravada; quem salvou e
+ * quando são os da configuração (`savedBy` e `savedAt`).
+ */
+export const CurrentImageSettingsSchema = z.discriminatedUnion('origin', [
+  installationImage,
+  z.object({ origin: z.literal('saved'), ...ImageChoiceSchema.shape }),
+]);
+export type CurrentImageSettings = z.infer<typeof CurrentImageSettingsSchema>;
+
+/**
  * A configuração em vigor. `installation`: ninguém salvou, e valem o `LLM_MODEL` e o
  * `LLM_RECIPE_MODELS` do motor como estão, mesmo com modelo fora do catálogo; o provedor é o do
- * `LLM_MODEL`, e pode ser `fixture`. `saved`: a escolha gravada, com quem salvou e quando.
+ * `LLM_MODEL`, e pode ser `fixture`. `saved`: a escolha gravada, com quem salvou e quando. `image`
+ * é a escolha de imagem em vigor; sem configuração salva, só pode ser a da instalação.
  */
 export const CurrentSettingsSchema = z.discriminatedUnion('origin', [
   z.object({
     origin: z.literal('installation'),
     provider: z.enum([...SETTINGS_PROVIDERS, 'fixture']),
     ...settingsChoice,
+    image: installationImage,
   }),
   z.object({
     origin: z.literal('saved'),
     provider: SettingsProviderSchema,
     ...settingsChoice,
+    image: CurrentImageSettingsSchema,
     savedBy,
     savedAt: z.iso.datetime({ offset: true }),
   }),
@@ -1061,9 +1097,32 @@ export const ProviderStatusSchema = z.object({
 });
 export type ProviderStatus = z.infer<typeof ProviderStatusSchema>;
 
+/** Preço cadastrado de um modelo de imagem, em dólares por imagem gerada. */
+export const ImageModelPriceSchema = z.object({ usdPerImage: z.number().nonnegative() });
+export type ImageModelPrice = z.infer<typeof ImageModelPriceSchema>;
+
+/** Um modelo do catálogo de imagem; `price` nulo é "sem preço cadastrado", não custo zero. */
+export const ImageCatalogModelSchema = z.object({
+  id: SettingsModelSchema,
+  price: ImageModelPriceSchema.nullable(),
+});
+export type ImageCatalogModel = z.infer<typeof ImageCatalogModelSchema>;
+
 /**
- * Resposta de `GET` e de `PUT /v1/settings`: a configuração em vigor e os provedores, um de cada,
- * na ordem de `SETTINGS_PROVIDERS`. Nunca leva chave de provedor.
+ * Um provedor de imagem: disponível só com a chave dele no ambiente. `models` é a lista fechada
+ * do que pode ser escolhido nele.
+ */
+export const ImageProviderStatusSchema = z.object({
+  id: ImageSettingsProviderSchema,
+  available: z.boolean(),
+  models: z.array(ImageCatalogModelSchema),
+});
+export type ImageProviderStatus = z.infer<typeof ImageProviderStatusSchema>;
+
+/**
+ * Resposta de `GET` e de `PUT /v1/settings`: a configuração em vigor, os provedores de texto, um
+ * de cada, na ordem de `SETTINGS_PROVIDERS`, e os de imagem, um de cada, na ordem de
+ * `IMAGE_SETTINGS_PROVIDERS`. Nunca leva chave de provedor.
  */
 export const SettingsResponseSchema = z.object({
   current: CurrentSettingsSchema,
@@ -1074,17 +1133,26 @@ export const SettingsResponseSchema = z.object({
       (providers) => providers.every((provider, i) => provider.id === SETTINGS_PROVIDERS[i]),
       'um provedor de cada, na ordem de SETTINGS_PROVIDERS',
     ),
+  imageProviders: z
+    .array(ImageProviderStatusSchema)
+    .length(IMAGE_SETTINGS_PROVIDERS.length)
+    .refine(
+      (providers) => providers.every((provider, i) => provider.id === IMAGE_SETTINGS_PROVIDERS[i]),
+      'um provedor de imagem de cada, na ordem de IMAGE_SETTINGS_PROVIDERS',
+    ),
 });
 export type SettingsResponse = z.infer<typeof SettingsResponseSchema>;
 
 /**
- * Pedido de `PUT /v1/settings`: a escolha inteira (substitui a anterior) e quem salvou. O motor
- * recusa com `bad_request` provedor indisponível, modelo fora do catálogo do provedor escolhido e
- * receita fora do registro.
+ * Pedido de `PUT /v1/settings`: a escolha de texto inteira (substitui a anterior) e quem salvou. O
+ * motor recusa com `bad_request` provedor indisponível, modelo fora do catálogo do provedor
+ * escolhido e receita fora do registro. `image` é a escolha de imagem, com a mesma recusa; sem
+ * ela, a escolha de imagem já salva continua como está.
  */
 export const SaveSettingsRequestSchema = z.object({
   provider: SettingsProviderSchema,
   ...settingsChoice,
+  image: ImageChoiceSchema.optional(),
   savedBy,
 });
 export type SaveSettingsRequest = z.infer<typeof SaveSettingsRequestSchema>;

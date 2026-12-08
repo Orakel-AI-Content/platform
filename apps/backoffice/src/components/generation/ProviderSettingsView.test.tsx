@@ -26,10 +26,15 @@ const saved: SettingsResponse = {
     provider: 'anthropic',
     defaultModel: 'anthropic:claude-sonnet-5-5',
     recipeModels: { 'site-profile': 'anthropic:claude-haiku-5-5', 'article-write': 'anthropic:x' },
+    image: { origin: 'installation', provider: 'fixture', model: 'fixture' },
     savedBy: 'admin@exemplo.com',
     savedAt: '2026-12-08T12:00:00.000Z',
   },
   providers,
+  imageProviders: [
+    { id: 'openrouter', available: false, models: [] },
+    { id: 'google', available: false, models: [] },
+  ],
 };
 
 const installation: SettingsResponse = {
@@ -38,8 +43,13 @@ const installation: SettingsResponse = {
     provider: 'fixture',
     defaultModel: 'fixture',
     recipeModels: {},
+    image: { origin: 'installation', provider: 'fixture', model: 'fixture' },
   },
   providers,
+  imageProviders: [
+    { id: 'openrouter', available: false, models: [] },
+    { id: 'google', available: false, models: [] },
+  ],
 };
 
 const field = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
