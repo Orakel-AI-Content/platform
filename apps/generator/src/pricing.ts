@@ -78,8 +78,16 @@ export const WEB_SEARCH_PRICE_USD = {
   // https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool, consultado em
   // 2026-12-01.
   anthropic: 10 / 1000,
+  // US$ 10 por 1.000 chamadas da ferramenta `web_search` (linha "Web search" da tabela "Tools"),
+  // mais o conteúdo da busca pelo preço de tokens do modelo, já na conta dos tokens. O guia da
+  // ferramenta diz que a ação `search` é cobrada e não fala de abrir página (`open_page`,
+  // `find_in_page`): o motor conta só as ações `search` (search.ts). Nenhuma das duas páginas diz
+  // se a chamada que falha é cobrada; ela não entra na conta, porque o resultado de erro não diz
+  // a ação. https://developers.openai.com/api/docs/pricing e
+  // https://developers.openai.com/api/docs/guides/tools-web-search, consultados em 2026-12-08.
+  openai: 10 / 1000,
   fixture: 0,
-} as const satisfies Readonly<Record<'anthropic' | 'fixture', number>>;
+} as const satisfies Readonly<Record<'anthropic' | 'openai' | 'fixture', number>>;
 
 /** Dólares por imagem gerada, por modelo, no formato do IMAGE_MODEL (`fixture` ou `<provedor>:<modelo>`). */
 export type ImagePricingTable = Readonly<Record<string, number>>;

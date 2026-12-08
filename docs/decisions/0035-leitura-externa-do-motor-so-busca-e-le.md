@@ -92,3 +92,31 @@ trechos das páginas, e a da OpenAI é uma ferramenta só, que busca e abre a p�
   de nenhum provedor previsto, e aceitá-la só alargaria a regra.
 
 Cada provedor de busca novo continua pedindo revisão desta ADR, com o preço e os limites dele.
+
+## Revisão (2026-12-08): a busca da OpenAI
+
+A pesquisa com a OpenAI deixa de rodar sem web (platform#1263; o "sem busca" provisório da
+platform#1259 segue só para o OpenRouter).
+
+- **Ferramenta:** `web_search` do provedor (`openai.tools.webSearch` do `@ai-sdk/openai`),
+  executada na OpenAI. É uma ferramenta só: busca e, **nos modelos de raciocínio**, também abre
+  a página e procura nela (`open_page`, `find_in_page`). Com modelo que não é de raciocínio, a
+  pesquisa fica só com o que a busca devolve. Não a `web_search_preview`, antiga.
+- **Teto único de 15 chamadas da ferramenta por pedido** (`max_tool_calls`), a soma dos 5 + 10
+  da Anthropic: a API da OpenAI não tem tetos separados de buscas e de leituras. O pacote só
+  aceita o teto como opção de provedor da chamada, então a busca o declara em
+  `WebSearch.providerOptions` e o `generateLogged` o repassa; não é parâmetro de ferramenta.
+- **Fontes:** os endereços de `web_search_call.action.sources` (só os do tipo `url`), a lista
+  completa do que a ferramenta consultou, e não as citações do texto (`url_citation`), que só
+  trazem as mais relevantes. A lista não traz título: o título da fonte é o endereço.
+- **Preço:** US$ 10 por 1.000 chamadas, mais o conteúdo da busca pelo preço de tokens do modelo,
+  que já entra na conta dos tokens (https://developers.openai.com/api/docs/pricing, consultado
+  em 2026-12-08).
+- **Buscas cobradas:** os resultados do `web_search` cuja ação é `search`. O guia da ferramenta
+  diz que a ação de busca tem custo de chamada e não fala de abrir ou procurar na página, que
+  não entram na conta. Nenhuma das duas páginas diz se a chamada que falha é cobrada; ela não
+  entra, porque o resultado de erro não diz qual foi a ação
+  (https://developers.openai.com/api/docs/guides/tools-web-search, consultado em 2026-12-08).
+- **Alternativas descartadas:** o teto por passos (`stopWhen`), que não limita as chamadas que
+  o provedor faz dentro de um passo; e as fontes tiradas das citações, que misturam o citado com
+  o consultado.

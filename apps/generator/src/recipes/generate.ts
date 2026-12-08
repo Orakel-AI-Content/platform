@@ -95,7 +95,14 @@ async function generate<Output>(
       abortSignal: signal,
       ...(search === undefined
         ? {}
-        : { tools: search.tools, stopWhen: stepCountIs(READ_MAX_STEPS) }),
+        : {
+            tools: search.tools,
+            stopWhen: stepCountIs(READ_MAX_STEPS),
+            // O teto da busca da OpenAI vai na chamada; o modelo soma as suas (model.ts).
+            ...(search.providerOptions === undefined
+              ? {}
+              : { providerOptions: search.providerOptions }),
+          }),
     });
   } catch (error) {
     if (signal.aborted) {

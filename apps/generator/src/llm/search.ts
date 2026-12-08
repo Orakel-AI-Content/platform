@@ -9,19 +9,28 @@
 // (filtragem dinâmica): isso já é mais que buscar e ler. `fixture`: as mesmas duas ferramentas
 // pelo nome, executadas aqui com páginas fixas, sem rede.
 //
+// OpenAI (platform#1263): a ferramenta de provedor `web_search`, uma só, que busca e, nos modelos
+// de raciocínio, também abre e lê páginas. A API não tem tetos separados de buscas e de leituras:
+// vale um teto único de chamadas da ferramenta por pedido (`maxToolCalls`), que o pacote aceita
+// só como opção de provedor da chamada, não da ferramenta (`WebSearch.providerOptions`).
+//
 // Páginas consultadas (platform#1171): as que as ferramentas de fato devolveram na chamada —
 // resultado de busca ou leitura bem-sucedida —, nunca as que o modelo cita no texto. Leitura que
 // falhou não entra (o AI SDK a põe em `tool-error`, fora de `toolResults`).
 //
 // PROVISÓRIO (platform#1259; sai na workspace#202, pela platform#1264): provedor de texto sem
-// busca no motor (OpenAI e OpenRouter). `searchFor` devolve "sem busca" (`undefined`) e quem chama
+// busca no motor (o OpenRouter). `searchFor` devolve "sem busca" (`undefined`) e quem chama
 // segue pela chamada sem ferramentas: o modelo responde só com o que sabe e com o que o pedido
 // traz, sem página consultada e sem busca cobrada. Nunca cai na busca `fixture`, que devolveria
 // página fixa e custo zero numa chamada paga.
 import { anthropic } from '@ai-sdk/anthropic';
-import { tool, type ToolSet } from 'ai';
+import { openai } from '@ai-sdk/openai';
+import { tool, type generateText, type ToolSet } from 'ai';
 import { z } from 'zod';
 import type { ResolvedModel } from './model.ts';
+
+/** Opções de provedor de uma chamada, como o `generateText` as recebe. */
+type ProviderOptions = NonNullable<Parameters<typeof generateText>[0]['providerOptions']>;
 
 /** Os nomes das únicas ferramentas de uma leitura externa. */
 export const READ_TOOL_NAMES = ['web_search', 'web_fetch'] as const;
@@ -32,6 +41,11 @@ export const MAX_WEB_SEARCHES = 5;
 export const MAX_WEB_FETCHES = 10;
 /** Teto aproximado de tokens de cada página lida (não vale para PDF, segundo o provedor). */
 export const MAX_FETCH_CONTENT_TOKENS = 20_000;
+/**
+ * Chamadas da ferramenta da OpenAI por pedido, buscas e aberturas de página juntas: a API só tem o
+ * teto único. A soma dos dois tetos da Anthropic.
+ */
+export const MAX_OPENAI_TOOL_CALLS = MAX_WEB_SEARCHES + MAX_WEB_FETCHES;
 
 /** Resultado de ferramenta de um passo do AI SDK: o nome dela e o que devolveu. */
 export type SearchToolResult = { readonly toolName: string; readonly output?: unknown };
@@ -47,9 +61,11 @@ export type ConsultedPage = { readonly url: string; readonly title: string };
 
 export type WebSearch = {
   /** O provedor do modelo que faz a leitura; escolhe o preço da busca. */
-  readonly provider: 'fixture' | 'anthropic';
+  readonly provider: 'fixture' | 'anthropic' | 'openai';
   /** As ferramentas do provedor, dentro de READ_TOOL_NAMES: a busca, com ou sem a leitura. */
   readonly tools: ToolSet;
+  /** Opções de provedor da chamada que a busca exige (o teto da OpenAI); somam-se às do modelo. */
+  readonly providerOptions?: ProviderOptions;
   /** Buscas cobradas na chamada, somadas sobre os passos. */
   readonly billableSearches: (steps: readonly SearchStep[]) => number;
   /** Páginas consultadas na chamada, tiradas dos resultados das ferramentas, sem repetição. */
@@ -141,6 +157,43 @@ export function anthropicSearch(): WebSearch {
   };
 }
 
+/**
+ * O resultado do `web_search` da OpenAI no AI SDK: a ação (`search`, `openPage` ou `findInPage`)
+ * e, na busca, `sources`, a lista completa de endereços consultados, sem título.
+ */
+function openaiOutput({ toolName, output }: SearchToolResult) {
+  const result = toolName === 'web_search' ? record(output) : undefined;
+  return { action: record(result?.['action'])?.['type'], sources: result?.['sources'] };
+}
+
+/** Busca cobrada: a ação `search` (a página de preços cobra a busca, não abrir página). */
+function openaiSearches(step: SearchStep): number {
+  return (step.toolResults ?? []).filter((result) => openaiOutput(result).action === 'search')
+    .length;
+}
+
+/** Os endereços de `sources` (só os do tipo `url`); a lista não traz título. */
+function openaiFound(result: SearchToolResult): Found[] {
+  const { sources } = openaiOutput(result);
+  if (!Array.isArray(sources)) return [];
+  return sources.flatMap((item: unknown) => {
+    const source = record(item);
+    const url = source?.['type'] === 'url' ? text(source['url']) : undefined;
+    return url === undefined ? [] : [{ url, title: undefined }];
+  });
+}
+
+export function openaiSearch(): WebSearch {
+  return {
+    provider: 'openai',
+    tools: { web_search: openai.tools.webSearch() },
+    providerOptions: { openai: { maxToolCalls: MAX_OPENAI_TOOL_CALLS } },
+    billableSearches: (steps) => steps.reduce((sum, step) => sum + openaiSearches(step), 0),
+    pages: (steps) =>
+      uniquePages(steps.flatMap((step) => (step.toolResults ?? []).flatMap(openaiFound))),
+  };
+}
+
 /** Página fixa que a busca `fixture` devolve e lê. */
 export const FIXTURE_PAGE = {
   url: 'https://fixture.invalid/pagina',
@@ -173,8 +226,8 @@ export function fixtureSearch(): WebSearch {
 /**
  * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde.
  *
- * PROVISÓRIO (platform#1259; sai na workspace#202): a OpenAI e o OpenRouter ainda não têm busca
- * aqui e recebem "sem busca" (`undefined`); quem chama segue sem ferramentas.
+ * PROVISÓRIO (platform#1259; sai na workspace#202): o OpenRouter ainda não tem busca aqui e
+ * recebe "sem busca" (`undefined`); quem chama segue sem ferramentas.
  */
 export function searchFor(provider: ResolvedModel['provider']): WebSearch | undefined {
   switch (provider) {
@@ -183,6 +236,7 @@ export function searchFor(provider: ResolvedModel['provider']): WebSearch | unde
     case 'fixture':
       return fixtureSearch();
     case 'openai':
+      return openaiSearch();
     case 'openrouter':
       return undefined;
   }

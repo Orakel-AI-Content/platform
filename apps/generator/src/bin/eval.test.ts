@@ -562,7 +562,8 @@ describe('evaluate', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  // PROVISÓRIO (platform#1259; sai na workspace#202): a API do provedor é simulada no `fetch`.
+  // Receita que lê a web com a API do provedor simulada no `fetch`; a do OpenRouter roda sem web,
+  // provisoriamente (platform#1259; sai na workspace#202).
   const RESEARCH_CASES = {
     cases: [
       { name: 'pauta', check: 'Roteiro.', profile: PROFILE, request: 'Como podar roseiras.' },
@@ -600,7 +601,7 @@ describe('evaluate', () => {
     return { code, bodies, lines: out.lines.join('\n'), step: result.cases[0]?.steps[0] };
   }
 
-  it('receita que lê a web com a OpenAI: roda sem ferramentas e avisa que foi sem web', async () => {
+  it('receita que lê a web com a OpenAI: usa a busca da OpenAI e grava as páginas consultadas', async () => {
     const { code, bodies, lines, step } = await researchWithoutWeb(
       { LLM_MODEL: 'openai:gpt-x', OPENAI_API_KEY: OPENAI_KEY },
       () =>
@@ -611,6 +612,16 @@ describe('evaluate', () => {
           status: 'completed',
           model: 'gpt-x',
           output: [
+            {
+              type: 'web_search_call',
+              id: 'ws_1',
+              status: 'completed',
+              action: {
+                type: 'search',
+                queries: ['podar roseiras'],
+                sources: [{ type: 'url', url: 'https://a.example/poda' }],
+              },
+            },
             {
               type: 'message',
               id: 'msg_teste',
@@ -625,10 +636,13 @@ describe('evaluate', () => {
 
     expect(code).toBe(EXIT_OK);
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).not.toHaveProperty('tools');
-    expect(step).toMatchObject({ output: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID] });
-    expect(step).not.toHaveProperty('pages');
-    expect(lines).toContain('sem web');
+    expect(bodies[0]?.['tools']).toEqual([expect.objectContaining({ type: 'web_search' })]);
+    expect(bodies[0]?.['max_tool_calls']).toBe(15);
+    expect(step).toMatchObject({
+      output: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID],
+      pages: [{ url: 'https://a.example/poda', title: 'https://a.example/poda' }],
+    });
+    expect(lines).not.toContain('sem web');
     expect(lines).not.toContain(OPENAI_KEY);
   });
 
