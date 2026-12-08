@@ -180,12 +180,23 @@ prompt longo acima de 272 mil tokens de entrada. No OpenRouter o preço varia co
 atende o modelo: vale o da empresa listada primeiro na página do modelo, e o comentário da
 entrada diz qual foi.
 
+No OpenRouter a tabela é a reserva (platform#1271): a execução grava o custo em dólares que o
+provedor informa na resposta (`usage.cost`), que já inclui o que ele cobra pela busca na web. O
+modelo é criado com `usage: { include: true }`, que pede esse valor em todo pedido, e o
+`reportedCostUsd` do modelo resolvido (`src/llm/model.ts`) o lê dos passos da chamada: a soma de
+todos, ou nada se algum passo vier sem o valor, porque a soma parcial subestimaria. Zero
+informado é zero. Sem o valor informado, vale a tabela (tokens mais buscas); sem tabela, o custo
+fica desconhecido. Anthropic, OpenAI e `fixture` não têm custo informado e seguem só pela
+tabela. O teto de custo por artigo e as consultas de custo leem a mesma coluna, com o valor que
+foi gravado.
+
 A busca na web tem preço por busca, por provedor (`WEB_SEARCH_PRICE_USD`: US$ 10 por 1.000 na
 Anthropic e na OpenAI, US$ 0,007 por busca no OpenRouter, zero no `fixture`). Na OpenAI, a busca
 cobrada é a ação `search` da ferramenta; abrir ou procurar na página não entra na conta. No
 OpenRouter, vale a contagem que a resposta informa. `costWithSearchesUsd(modelo, uso, buscas)` soma esse valor ao
 custo dos tokens, e o resultado continua desconhecido se o custo dos tokens for. A leitura de
-página não tem preço à parte, só os tokens (ADR 0035 da raiz).
+página não tem preço à parte, só os tokens (ADR 0035 da raiz). Na execução do OpenRouter com
+custo informado, o preço de tabela da busca não é somado: o valor informado já a inclui.
 
 A imagem tem preço por imagem, por modelo de imagem (`IMAGE_PRICE_USD`, na chave do
 `IMAGE_MODEL`; zero no `fixture`). `imageCostUsd(modelo, imagens)` multiplica o preço pelas
@@ -506,7 +517,9 @@ chamado), `internal` (erro desconhecido) ou `interrupted` (o processo caiu com a
 em curso; ver "Recuperação depois de queda"). O custo sai do `costUsd` de `src/pricing.ts`
 com o id configurado do modelo (a chave da tabela); modelo fora da tabela fica com custo nulo, e
 falha sem uso informado pelo provedor (prazo, recusa) fica com tokens e custo nulos. A saída fora
-do formato traz o uso, e o custo dele é gravado. Se o fechamento falhar, o erro vai ao log e a
+do formato traz o uso, e o custo dele é gravado. Na execução do OpenRouter que termina com
+sucesso, o custo gravado é o que o provedor informa na resposta, e a tabela só vale quando ele não
+vem (ver "Preços"); na falha, o custo segue pela tabela, como nos outros provedores. Se o fechamento falhar, o erro vai ao log e a
 resposta sai mesmo assim, com o `runId`; a linha fica `running` até a partida seguinte do motor, que a fecha como `interrupted`. O token de serviço, a chave e a mensagem do provedor nunca entram na linha.
 
 ## Consultas de execuções e de custo

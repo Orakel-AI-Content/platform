@@ -19,6 +19,10 @@
 // schema com campo opcional, e as receitas têm campos opcionais e não mudam por provedor. O
 // formato continua conferido aqui, pelo schema da receita, como em todo provedor. A opção fica
 // presa ao modelo, para a chamada (recipes/generate.ts) ser a mesma para todos.
+//
+// OpenRouter (platform#1271): o modelo é criado com `usage: { include: true }`, que pede o custo da
+// chamada na resposta (a biblioteca só o pede assim), e traz o leitor desse custo
+// (`reportedCostUsd`). É o único provedor com custo informado; os demais seguem pela tabela.
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
@@ -33,6 +37,16 @@ export type ResolvedModel = {
   /** `fixture` ou o provedor do modelo: prefixo do modelo devolvido na resposta. */
   provider: 'fixture' | 'anthropic' | 'openai' | 'openrouter';
   languageModel: LanguageModel;
+  /**
+   * O custo em dólares que o provedor informou na chamada, somado sobre os passos; `null` quando
+   * não informou. Só o OpenRouter tem: sem o leitor, o custo sai da tabela de preços (pricing.ts).
+   */
+  reportedCostUsd?: (steps: readonly CostStep[]) => number | null;
+};
+
+/** Passo do AI SDK, só com o que o leitor do custo informado usa. */
+export type CostStep = {
+  readonly providerMetadata?: Readonly<Record<string, unknown>> | undefined;
 };
 
 /** A chave de cada provedor de texto, como veio do ambiente; ausente ou vazia é "sem chave". */
@@ -84,8 +98,35 @@ export function resolveModel(id: string, keys: ProviderKeys = {}): ResolvedModel
     case 'openai':
       return { id, provider, languageModel: openaiModel(model, apiKey) };
     case 'openrouter':
-      return { id, provider, languageModel: createOpenRouter({ apiKey })(model) };
+      return {
+        id,
+        provider,
+        languageModel: createOpenRouter({ apiKey })(model, { usage: { include: true } }),
+        reportedCostUsd: openrouterReportedCostUsd,
+      };
   }
+}
+
+function record(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : undefined;
+}
+
+/**
+ * A soma do `usage.cost` que o OpenRouter informa em cada passo (`providerMetadata.openrouter`).
+ * Tudo ou nada: um passo sem o valor, ou com valor que não é número finito e não negativo, deixa a
+ * chamada inteira sem custo informado, porque a soma parcial subestimaria. Zero é valor.
+ */
+export function openrouterReportedCostUsd(steps: readonly CostStep[]): number | null {
+  if (steps.length === 0) return null;
+  let total = 0;
+  for (const step of steps) {
+    const cost = record(record(step.providerMetadata?.['openrouter'])?.['usage'])?.['cost'];
+    if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0) return null;
+    total += cost;
+  }
+  return total;
 }
 
 /** O modelo da OpenAI com a chave dada, sem o modo estrito da saída estruturada. */

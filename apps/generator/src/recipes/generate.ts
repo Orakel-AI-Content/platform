@@ -3,15 +3,17 @@
 // chamar o LLM e não chama se não abrir; fecha em todo caminho: sucesso, falha conhecida (com o
 // motivo e o uso que o provedor informou) e erro desconhecido. Falha ao fechar só vai para o
 // log: a saída já paga ainda é devolvida, e a linha fica `running` para a recuperação.
-// Custo pela tabela de preços, com o id configurado do modelo; a linha guarda o modelo que
-// respondeu. Uma tentativa só (maxRetries: 0); a mensagem do provedor e a saída inválida do
-// modelo nunca são repassadas, logadas nem gravadas.
+// Custo pela tabela de preços, com o id configurado do modelo; no OpenRouter, vale antes o custo
+// que o provedor informa na resposta, e a tabela fica de reserva (platform#1271). A linha guarda o
+// modelo que respondeu. Uma tentativa só (maxRetries: 0); a mensagem do provedor e a saída inválida
+// do modelo nunca são repassadas, logadas nem gravadas.
 //
 // Leitura externa (platform#1090): a chamada com `search` leva as ferramentas da busca
 // (llm/search.ts) e nenhuma outra; conjunto com ferramenta além de buscar e ler, ou sem a de
-// buscar, é recusado antes de abrir a execução. O custo é o dos tokens mais o das buscas cobradas. A chamada devolve também
-// as páginas que as ferramentas de fato buscaram ou leram (platform#1171), nunca as que o modelo
-// cita no texto.
+// buscar, é recusado antes de abrir a execução. O custo de tabela é o dos tokens mais o das buscas
+// cobradas; o informado pelo provedor já inclui as buscas, e nada é somado a ele. A chamada devolve
+// também as páginas que as ferramentas de fato buscaram ou leram (platform#1171), nunca as que o
+// modelo cita no texto.
 import type { ErrorCode, RecipeRef } from '@orakel/generator-contract';
 import { APICallError, generateText, NoObjectGeneratedError, Output, stepCountIs } from 'ai';
 import type { Logger } from 'pino';
@@ -41,6 +43,8 @@ export type Generated<Output> = {
   output: Output;
   modelId: string;
   usage: TokenUsage;
+  /** Custo em dólares que o provedor informou na resposta; `null` quando não informou. */
+  reportedCostUsd: number | null;
   /** Buscas cobradas; zero sem leitura externa. */
   searches: number;
   /** Páginas consultadas pelas ferramentas, sem repetição; vazia sem leitura externa. */
@@ -154,6 +158,7 @@ async function generate<Output>(
       model.provider === 'fixture' ? 'fixture' : `${model.provider}:${result.response.modelId}`,
     // Total de todos os passos: igual ao do único passo sem leitura externa.
     usage: toUsage(result.totalUsage) ?? { inputTokens: 0, outputTokens: 0 },
+    reportedCostUsd: model.reportedCostUsd?.(result.steps) ?? null,
     searches: search === undefined ? 0 : search.billableSearches(result.steps),
     pages: search === undefined ? [] : search.pages(result.steps),
   };
@@ -262,7 +267,8 @@ export async function generateLogged<Output>(
     outcome: 'succeeded',
     model: generated.modelId,
     usage: generated.usage,
-    costUsd: cost(generated.usage, generated.searches),
+    // O informado já inclui as buscas; a tabela só vale quando o provedor não informa.
+    costUsd: generated.reportedCostUsd ?? cost(generated.usage, generated.searches),
   });
   return { ok: true, runId, generated };
 }

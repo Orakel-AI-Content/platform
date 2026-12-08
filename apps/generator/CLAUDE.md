@@ -57,6 +57,10 @@ gerais no `CLAUDE.md` da raiz.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.
+- Custo de texto pela tabela de `src/pricing.ts`, menos no OpenRouter, que grava o custo informado
+  na resposta (`reportedCostUsd` do modelo resolvido, `src/llm/model.ts`) e deixa a tabela de
+  reserva. Nunca some o preço de tabela da busca ao valor informado, nem use soma parcial dos
+  passos. Provedor novo com custo informado implementa o mesmo leitor; os demais ficam sem ele.
 - Geração (toda chamada paga fora da `/v1/test-call`) passa pelo registro de `src/executions.ts`:
   abre a linha antes de chamar o LLM, não chama se não abrir, e fecha em todo caminho. Vale para
   a imagem: só pelo `generateImageLogged` (`src/llm/generate-image.ts`), e na etapa só pelo
