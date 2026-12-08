@@ -906,16 +906,21 @@ O que cada grupo exige:
   `GENERATOR_LLM_API_KEY`.
 - **`IMAGE_MODEL` (motor):** vazia, `fixture`: a geração de imagem devolve um PNG fixo, sem
   provedor e sem custo. Para gerar com o Google, use `google:gemini-<modelo>` (ADR 0037), com o
-  id do modelo como está na documentação da API do Gemini (`google:gemini-nano-banana-2.1`). Valor fora do formato barra o deploy no
-  `check-env`. Só o modelo que está em `IMAGE_PRICE_USD` (`apps/generator/src/pricing.ts`) tem
-  custo registrado: com outro, a imagem sai, mas o custo fica desconhecido e não conta no teto
-  por artigo.
-- **`GENERATOR_IMAGE_API_KEY` (motor):** a chave do provedor de imagem, só do motor e separada
-  das duas chaves da Anthropic. É uma chave da API do Gemini: [Google AI Studio](https://aistudio.google.com)
+  id do modelo como está na documentação da API do Gemini (`google:gemini-nano-banana-2.1`). Para
+  gerar pelo OpenRouter, use `openrouter:<fornecedor>/<modelo>` (ADR 0042), com o identificador
+  como está na página do modelo (`openrouter:google/gemini-nano-banana-2.1` ou
+  `openrouter:black-forest-labs/flux-3-1-image`); ele usa a `GENERATOR_OPENROUTER_API_KEY`, a
+  mesma dos textos, e sem ela o `check-env` barra o deploy citando `OPENROUTER_API_KEY`. Valor
+  fora do formato barra o deploy no `check-env`. Pelo Google, só o modelo que está em
+  `IMAGE_PRICE_USD` (`apps/generator/src/pricing.ts`) tem custo registrado: com outro, a imagem
+  sai, mas o custo fica desconhecido e não conta no teto por artigo. Pelo OpenRouter, o custo
+  registrado é o que ele informa na resposta, e a tabela só vale quando ele não informa.
+- **`GENERATOR_IMAGE_API_KEY` (motor):** a chave do Google para imagem, só do motor e separada
+  das duas chaves da Anthropic; com `IMAGE_MODEL=openrouter:…` ela não é usada nem exigida. É uma chave da API do Gemini: [Google AI Studio](https://aistudio.google.com)
   → **API keys** → **Create API key**, num projeto com faturamento e orçamento com alerta, e
   restrita à **Generative Language API** (Google Cloud Console → **APIs & Services** →
   **Credentials**). O compose a passa como `IMAGE_API_KEY` do serviço `generator`. Vazia, o
-  motor só sobe com `IMAGE_MODEL` vazio ou `fixture`: com `google:gemini-<modelo>` e sem a chave, o
+  motor só sobe com `IMAGE_MODEL` vazio, `fixture` ou `openrouter:…`: com `google:gemini-<modelo>` e sem a chave, o
   `check-env` barra o deploy citando `IMAGE_API_KEY`. Grave a chave antes de preencher o
   `IMAGE_MODEL`.
 - **`PRODUCTION_STALL_MINUTES` (motor):** vazia, 60. Minutos sem etapa concluída até o motor
