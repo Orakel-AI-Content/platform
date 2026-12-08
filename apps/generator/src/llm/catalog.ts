@@ -5,8 +5,8 @@
 //
 // Um provedor só conta como disponível com chave no ambiente e implementação no motor. Hoje o
 // motor gera com a Anthropic, a OpenAI e o OpenRouter (llm/model.ts; workspace#201). Os modelos
-// da OpenAI e do OpenRouter são um conjunto inicial, ainda sem preço: a lista definitiva e os
-// preços saem das rodadas reais (workspace#203).
+// da OpenAI e do OpenRouter são um conjunto inicial, todos com preço no PRICING (platform#1270): a
+// lista definitiva sai das rodadas reais (workspace#203).
 import {
   SETTINGS_PROVIDERS,
   type ProviderStatus,

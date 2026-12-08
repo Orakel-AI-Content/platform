@@ -21,6 +21,50 @@ export const PRICING = {
     output: 0.5,
     longPrompt: { aboveInputTokens: 100_000, input: 0.5, output: 2.5 },
   },
+  // OpenAI (platform#1270): preços da tabela "Standard". A tabela traz colunas de contexto longo, e
+  // a página define contexto longo como mais de 272 mil tokens de entrada; ela não diz se o preço
+  // maior vale para a chamada inteira, e o motor o aplica à chamada inteira, que é como a faixa
+  // funciona aqui. https://developers.openai.com/api/docs/pricing, consultado em 2026-12-08.
+  'openai:gpt-6.2-astra': {
+    input: 8,
+    output: 40,
+    longPrompt: { aboveInputTokens: 272_000, input: 16, output: 60 },
+  },
+  'openai:gpt-6.2-sol': {
+    input: 2,
+    output: 10,
+    longPrompt: { aboveInputTokens: 272_000, input: 4, output: 15 },
+  },
+  'openai:gpt-6-luna': {
+    input: 0.1,
+    output: 0.5,
+    longPrompt: { aboveInputTokens: 272_000, input: 0.2, output: 0.75 },
+  },
+  // OpenRouter (platform#1270): o preço varia com a empresa que atende o modelo. O adotado é o da
+  // empresa listada primeiro na página do modelo, na data da consulta. É a reserva de quando o
+  // OpenRouter não informa o custo na chamada.
+  //
+  // Adotado: Google Vertex, igual nas cinco empresas da lista; a página cita também US$ 0,11 e
+  // US$ 0,55 em algumas regiões. https://openrouter.ai/anthropic/claude-haiku-5.5, consultado em
+  // 2026-12-08.
+  'openrouter:anthropic/claude-haiku-5.5': {
+    input: 0.1,
+    output: 0.5,
+    longPrompt: { aboveInputTokens: 100_000, input: 0.5, output: 2.5 },
+  },
+  // Adotado: Google Vertex, igual na OpenAI, na Azure e no Bedrock; as variantes rápidas da OpenAI
+  // custam de duas a três vezes mais. https://openrouter.ai/openai/gpt-6.2-sol, consultado em
+  // 2026-12-08.
+  'openrouter:openai/gpt-6.2-sol': {
+    input: 2,
+    output: 10,
+    longPrompt: { aboveInputTokens: 272_000, input: 4, output: 15 },
+  },
+  // Adotado: Google AI Studio na variante flex, a mais barata da página. A variante padrão custa o
+  // dobro (US$ 1,50 e US$ 7,50) e a prioritária, US$ 2,70 e US$ 13,50: o custo de reserva deste
+  // modelo é um piso. Sem faixa de prompt longo. https://openrouter.ai/google/gemini-4-hydrogen,
+  // consultado em 2026-12-08.
+  'openrouter:google/gemini-4-hydrogen': { input: 0.75, output: 3.75 },
   // O modo simulado não chama o provedor: custa zero, que é diferente de desconhecido.
   fixture: { input: 0, output: 0 },
 } as const satisfies PricingTable;
