@@ -93,12 +93,22 @@ describe('página /provedor-de-ia', () => {
       all.findIndex((e) => e.type === ProviderSettingsForm),
     );
     const props = form?.props as {
-      options: { recipes: unknown[]; defaults: { provider: unknown } };
+      options: {
+        recipes: unknown[];
+        imageProviders: { id: string; label: string; available: boolean }[];
+        defaults: { provider: unknown; image: unknown };
+      };
       save: unknown;
       test: unknown;
     };
     expect(props.options.recipes).toHaveLength(10);
     expect(props.options.defaults.provider).toBe('anthropic');
+    // A seção de imagem chega ao formulário: os dois provedores, sem chave, e nada escolhido.
+    expect(props.options.imageProviders.map(({ label, available }) => [label, available])).toEqual([
+      ['OpenRouter', false],
+      ['Google', false],
+    ]);
+    expect(props.options.defaults.image).toEqual({ provider: null, model: '' });
     expect(typeof props.save).toBe('function');
     expect(typeof props.test).toBe('function');
   });

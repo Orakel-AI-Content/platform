@@ -84,6 +84,26 @@ describe('recipeLabel', () => {
 });
 
 const SONNET = 'anthropic:claude-sonnet-5-5';
+const GEMINI = 'openrouter:google/gemini-nano-banana-2.1';
+const FLUX = 'openrouter:black-forest-labs/flux-3-1-image';
+const GOOGLE = 'google:gemini-nano-banana-2.1';
+
+/** A configuração com o OpenRouter disponível para imagem e o Google sem chave. */
+const withImages = (image: SettingsResponse['current']['image']): SettingsResponse => ({
+  current: { ...settings.current, origin: 'saved', image } as SettingsResponse['current'],
+  providers: settings.providers,
+  imageProviders: [
+    {
+      id: 'openrouter',
+      available: true,
+      models: [
+        { id: GEMINI, price: { usdPerImage: 0.04 } },
+        { id: FLUX, price: null },
+      ],
+    },
+    { id: 'google', available: false, models: [{ id: GOOGLE, price: null }] },
+  ],
+});
 
 /** `fetch` que grava cada pedido e responde com o que o teste der. */
 function recorder(respond: () => Response) {
@@ -143,6 +163,31 @@ describe('providerFormOptions', () => {
     });
     expect(noKey.defaults).toMatchObject({ provider: null, defaultModel: '' });
   });
+
+  it('imagem: os provedores com o nome e a disponibilidade, e a escolha em vigor como valor inicial', () => {
+    const { imageProviders, defaults } = providerFormOptions(
+      withImages({ origin: 'saved', provider: 'openrouter', model: FLUX }),
+    );
+    expect(imageProviders.map(({ id, label, available }) => [id, label, available])).toEqual([
+      ['openrouter', 'OpenRouter', true],
+      ['google', 'Google', false],
+    ]);
+    expect(imageProviders[0]?.models.map(({ id }) => id)).toEqual([GEMINI, FLUX]);
+    expect(defaults.image).toEqual({ provider: 'openrouter', model: FLUX });
+  });
+
+  it('imagem em fixture, com o provedor em vigor sem chave ou com modelo fora da lista: abre sem escolha', () => {
+    const empty = { provider: null, model: '' };
+    expect(providerFormOptions(settings).defaults.image).toEqual(empty);
+    for (const image of [
+      { origin: 'installation', provider: 'fixture', model: 'fixture' },
+      { origin: 'installation', provider: 'google', model: GOOGLE },
+      { origin: 'saved', provider: 'google', model: GOOGLE },
+      { origin: 'installation', provider: 'openrouter', model: 'openrouter:outro/modelo' },
+    ] as const) {
+      expect(providerFormOptions(withImages(image)).defaults.image).toEqual(empty);
+    }
+  });
 });
 
 describe('saveProviderSettings', () => {
@@ -181,6 +226,38 @@ describe('saveProviderSettings', () => {
         },
       },
     ]);
+  });
+
+  it('com a escolha de imagem: vai no mesmo pedido, como veio', async () => {
+    const { fetch, calls } = recorder(() => Response.json(settings));
+    const image = { provider: 'openrouter' as const, model: FLUX };
+    expect(await saveProviderSettings(admin, options(fetch), { ...choice, image })).toMatchObject({
+      status: 'ok',
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toEqual({
+      provider: 'anthropic',
+      defaultModel: SONNET,
+      recipeModels: { 'site-profile': SONNET },
+      image,
+      savedBy: 'admin@orakel.local',
+    });
+  });
+
+  it('escolha de imagem recusada pelo motor: refused; fora do formato: refused sem chamar o motor', async () => {
+    const refused = recorder(() => error('bad_request', 400));
+    const image = { provider: 'google' as const, model: GOOGLE };
+    expect(await saveProviderSettings(admin, options(refused.fetch), { ...choice, image })).toEqual(
+      { status: 'refused' },
+    );
+    const { fetch, calls } = recorder(() => Response.json(settings));
+    expect(
+      await saveProviderSettings(admin, options(fetch), {
+        ...choice,
+        image: { provider: 'google', model: '' },
+      }),
+    ).toEqual({ status: 'refused' });
+    expect(calls).toEqual([]);
   });
 
   it('escolha recusada pelo motor (provedor sem chave, modelo fora do catálogo): refused', async () => {

@@ -33,6 +33,7 @@ const actual = await vi.importActual<typeof ProviderSettings>(
 
 const admin = { email: 'admin@orakel.local', roles: ['admin'] };
 const SONNET = 'anthropic:claude-sonnet-5-5';
+const FLUX = 'openrouter:black-forest-labs/flux-3-1-image';
 const choice = { provider: 'anthropic', defaultModel: SONNET, recipeModels: { example: SONNET } };
 const motor = { baseUrl: 'http://motor.local', token: 'segredo' };
 
@@ -53,6 +54,11 @@ describe('saveProviderSettingsAction', () => {
     ['provedor fora da lista', { ...choice, provider: 'fixture' }],
     ['sem modelo padrão', { ...choice, defaultModel: '' }],
     ['modelo que não é texto', { ...choice, recipeModels: { example: 3 } }],
+    [
+      'provedor de imagem fora da lista',
+      { ...choice, image: { provider: 'anthropic', model: 'x' } },
+    ],
+    ['imagem sem modelo', { ...choice, image: { provider: 'openrouter', model: '' } }],
     ['nada', null],
   ])('entrada fora do formato (%s): recusa sem chamar o domínio', async (_, input) => {
     expect(await saveProviderSettingsAction(input)).toMatchObject({ ok: false });
@@ -69,6 +75,14 @@ describe('saveProviderSettingsAction', () => {
     // `savedBy` vindo do navegador é descartado: o domínio usa o e-mail do ator.
     expect(mocks.save).toHaveBeenCalledWith(admin, motor, choice);
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/provedor-de-ia');
+  });
+
+  it('a escolha de imagem vai ao domínio junto com a de texto, numa chamada só', async () => {
+    mocks.save.mockResolvedValue({ status: 'ok', settings: {} });
+    const withImage = { ...choice, image: { provider: 'openrouter', model: FLUX } };
+    expect(await saveProviderSettingsAction(withImage)).toMatchObject({ ok: true });
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(mocks.save).toHaveBeenCalledWith(admin, motor, withImage);
   });
 
   it.each(['forbidden', 'unavailable', 'refused'])('%s: erro, sem revalidar', async (status) => {

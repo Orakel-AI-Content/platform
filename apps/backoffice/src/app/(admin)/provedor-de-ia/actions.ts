@@ -1,6 +1,10 @@
 'use server';
 
-import { SettingsModelSchema, SettingsProviderSchema } from '@orakel/generator-contract';
+import {
+  ImageChoiceSchema,
+  SettingsModelSchema,
+  SettingsProviderSchema,
+} from '@orakel/generator-contract';
 import { revalidatePath } from 'next/cache';
 import * as z from 'zod';
 
@@ -24,11 +28,15 @@ const FORBIDDEN = 'Só o administrador pode configurar o provedor de IA.';
 const UNAVAILABLE = 'O motor de geração não respondeu. Tente de novo em alguns minutos.';
 const INVALID_CHOICE = 'Escolha um provedor com chave e modelos da lista dele.';
 
-/** A escolha como o formulário a envia; receita sem modelo vem ausente ou vazia. */
+/**
+ * A escolha como o formulário a envia; receita sem modelo vem ausente ou vazia, e a escolha de
+ * imagem (workspace#205) vem ausente quando a pessoa não escolheu um provedor de imagem.
+ */
 const SaveInputSchema = z.object({
   provider: SettingsProviderSchema,
   defaultModel: SettingsModelSchema,
   recipeModels: z.record(z.string().min(1).max(100), z.string().max(200).optional()),
+  image: ImageChoiceSchema.optional(),
 });
 
 const TestInputSchema = z.object({ provider: SettingsProviderSchema, model: SettingsModelSchema });
@@ -40,9 +48,9 @@ function generatorOptions() {
 }
 
 /**
- * "Salvar": grava a escolha no motor e revalida a tela, que passa a mostrá-la como em vigor, com
- * quem salvou e a hora. A recusa do motor (provedor sem chave, modelo fora da lista) não grava
- * nada.
+ * "Salvar": grava no motor a escolha de texto e, se veio, a de imagem, numa chamada só, e
+ * revalida a tela, que passa a mostrá-las como em vigor, com quem salvou e a hora. A recusa do
+ * motor (provedor sem chave, modelo fora da lista) não grava nada.
  */
 export async function saveProviderSettingsAction(input: unknown): Promise<ActionResult> {
   const actor = await currentActor();
