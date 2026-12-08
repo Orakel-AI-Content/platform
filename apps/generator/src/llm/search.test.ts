@@ -8,7 +8,6 @@ import {
   fixtureSearch,
   READ_TOOL_NAMES,
   searchFor,
-  SearchUnavailableError,
   ToolNotAllowedError,
 } from './search.ts';
 
@@ -166,22 +165,14 @@ describe('fixtureSearch', () => {
 
 describe('searchFor', () => {
   it('escolhe a busca pelo provedor do modelo', () => {
-    expect(searchFor('anthropic').provider).toBe('anthropic');
-    expect(searchFor('fixture').provider).toBe('fixture');
+    expect(searchFor('anthropic')?.provider).toBe('anthropic');
+    expect(searchFor('fixture')?.provider).toBe('fixture');
   });
 
   it.each(['openai', 'openrouter'] as const)(
-    'provedor sem busca no motor (%s): recusa nomeando-o, sem cair na busca fixture',
+    'provedor sem busca no motor (%s): devolve "sem busca", sem lançar e sem cair na busca fixture',
     (provider) => {
-      let thrown: unknown;
-      try {
-        searchFor(provider);
-      } catch (error) {
-        thrown = error;
-      }
-      expect(thrown).toBeInstanceOf(SearchUnavailableError);
-      expect(thrown).toMatchObject({ provider });
-      expect((thrown as Error).message).toContain(provider);
+      expect(searchFor(provider)).toBeUndefined();
     },
   );
 });

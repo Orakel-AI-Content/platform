@@ -13,9 +13,11 @@
 // resultado de busca ou leitura bem-sucedida —, nunca as que o modelo cita no texto. Leitura que
 // falhou não entra (o AI SDK a põe em `tool-error`, fora de `toolResults`).
 //
-// Provedor de texto sem busca no motor (OpenAI e OpenRouter, até a platform#1259): `searchFor` recusa com
-// `SearchUnavailableError`, e a leitura externa não acontece. Nunca cai na busca `fixture`, que
-// devolveria página fixa e custo zero numa chamada paga.
+// PROVISÓRIO (platform#1259; sai na workspace#202, pela platform#1264): provedor de texto sem
+// busca no motor (OpenAI e OpenRouter). `searchFor` devolve "sem busca" (`undefined`) e quem chama
+// segue pela chamada sem ferramentas: o modelo responde só com o que sabe e com o que o pedido
+// traz, sem página consultada e sem busca cobrada. Nunca cai na busca `fixture`, que devolveria
+// página fixa e custo zero numa chamada paga.
 import { anthropic } from '@ai-sdk/anthropic';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
@@ -169,25 +171,12 @@ export function fixtureSearch(): WebSearch {
 }
 
 /**
- * O provedor do modelo não tem busca no motor: a leitura externa não acontece. Nunca cai na busca
- * `fixture`, que entregaria páginas fixas a um modelo real.
+ * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde.
+ *
+ * PROVISÓRIO (platform#1259; sai na workspace#202): a OpenAI e o OpenRouter ainda não têm busca
+ * aqui e recebem "sem busca" (`undefined`); quem chama segue sem ferramentas.
  */
-export class SearchUnavailableError extends Error {
-  override name = 'SearchUnavailableError';
-  readonly provider: ResolvedModel['provider'];
-
-  constructor(provider: ResolvedModel['provider']) {
-    super(`O provedor ${provider} ainda não tem busca na web no motor`);
-    this.provider = provider;
-  }
-}
-
-/**
- * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. A
- * OpenAI e o OpenRouter ainda não têm busca aqui (workspace#202) e lançam
- * `SearchUnavailableError`, e quem chama falha sem chamar o provedor.
- */
-export function searchFor(provider: ResolvedModel['provider']): WebSearch {
+export function searchFor(provider: ResolvedModel['provider']): WebSearch | undefined {
   switch (provider) {
     case 'anthropic':
       return anthropicSearch();
@@ -195,6 +184,6 @@ export function searchFor(provider: ResolvedModel['provider']): WebSearch {
       return fixtureSearch();
     case 'openai':
     case 'openrouter':
-      throw new SearchUnavailableError(provider);
+      return undefined;
   }
 }
