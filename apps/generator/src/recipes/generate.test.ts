@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_LLM_MODEL } from '../env.ts';
 import { FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE } from '../llm/fixture.ts';
-import { resolveModel, type ResolvedModel } from '../llm/model.ts';
+import { ProviderKeyMissingError, resolveModel, type ResolvedModel } from '../llm/model.ts';
 import { anthropicSearch, FIXTURE_PAGE, fixtureSearch, type WebSearch } from '../llm/search.ts';
 import { costUsd, WEB_SEARCH_PRICE_USD } from '../pricing.ts';
 import { memoryExecutionLog } from '../testing/memory-executions.ts';
@@ -295,5 +295,54 @@ describe('generateLogged com leitura externa', () => {
     expect(log.rows[0]?.close).toMatchObject({ usage: FIXTURE_USAGE, costUsd: 0 });
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
+  });
+});
+
+describe('generateLogged com o provedor em vigor sem chave', () => {
+  it.each(['anthropic', 'openai', 'openrouter'] as const)(
+    '%s: registra a execução como falha, sem custo, e não chama provedor nenhum',
+    async (provider) => {
+      const fetch = vi.spyOn(globalThis, 'fetch');
+      const { log, deps } = logged();
+      const modelId = `${provider}:modelo-x`;
+
+      const result = await generateLogged(
+        deps,
+        new ProviderKeyMissingError(provider, modelId),
+        OPENING,
+        call(),
+      );
+
+      expect(result).toMatchObject({ ok: false, code: 'provider_unavailable' });
+      expect(result.ok ? '' : result.message).toContain(provider);
+      expect(log.rows).toHaveLength(1);
+      expect(log.rows[0]?.open).toMatchObject({ model: modelId, recipe: OPENING.recipe });
+      expect(log.rows[0]?.close).toEqual({
+        outcome: 'failed',
+        reason: 'provider_key_missing',
+        model: modelId,
+        usage: null,
+        costUsd: null,
+        finishedAt: expect.any(Date) as Date,
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      fetch.mockRestore();
+    },
+  );
+
+  it('sem registro aberto, responde internal e não fecha nada', async () => {
+    const { deps } = logged();
+    const close = vi.fn<typeof deps.log.close>();
+    const log = { open: () => Promise.reject(new Error('banco fora')), close };
+
+    const result = await generateLogged(
+      { ...deps, log },
+      new ProviderKeyMissingError('openai', 'openai:modelo-x'),
+      OPENING,
+      call(),
+    );
+
+    expect(result).toMatchObject({ ok: false, code: 'internal' });
+    expect(close).not.toHaveBeenCalled();
   });
 });

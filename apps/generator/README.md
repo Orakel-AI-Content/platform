@@ -46,7 +46,9 @@ de corpo por rota: 64 KiB na chamada de teste e na gravação da configuração,
 | `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem)                |
 | `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede) ou `anthropic:<modelo>`                              |
 | `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                  |
-| `LLM_API_KEY`                       | —                            | Chave do provedor; obrigatória fora de `fixture`                          |
+| `LLM_API_KEY`                       | —                            | Chave da Anthropic; obrigatória fora de `fixture`                         |
+| `OPENAI_API_KEY`                    | —                            | Chave da OpenAI; opcional (`GENERATOR_OPENAI_API_KEY` no compose)         |
+| `OPENROUTER_API_KEY`                | —                            | Chave do OpenRouter; opcional (`GENERATOR_OPENROUTER_API_KEY` no compose) |
 | `IMAGE_MODEL`                       | `fixture`                    | `fixture` (PNG fixo, sem rede) ou `google:gemini-<modelo>`                |
 | `IMAGE_API_KEY`                     | —                            | Chave do provedor de imagem; obrigatória fora de `fixture`                |
 | `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                     |
@@ -109,12 +111,22 @@ a etapa que começa depois da troca usa o modelo novo, e as já concluídas não
 linha salva, a receita usa o modelo dela no mapa salvo ou o padrão salvo, e o `LLM_RECIPE_MODELS`
 não é consultado; sem linha, valem o `LLM_MODEL` e o `LLM_RECIPE_MODELS`.
 
-Quando a configuração não pode ser lida (banco fora) ou o modelo salvo não pode ser criado (a
-`LLM_API_KEY` saiu do ambiente depois de alguém salvar), a geração falha antes de chamar o
-provedor e sem abrir execução: as rotas respondem 500 `internal`, e a etapa da produção falha a
-tentativa, que a fila repete lendo a configuração de novo. Ficam fora disso a chamada de teste
+Quando a configuração não pode ser lida (banco fora) ou o modelo salvo não pode ser criado (um
+provedor que o motor ainda não sabe chamar), a geração falha antes de chamar o provedor e sem
+abrir execução: as rotas respondem 500 `internal`, e a etapa da produção falha a tentativa, que
+a fila repete lendo a configuração de novo. Ficam fora disso a chamada de teste
 (`/v1/test-call`, sempre no `LLM_MODEL`), o modelo de imagem e a avaliação de receitas
 (`pnpm eval`), que lê o ambiente de quem roda.
+
+O motor lê uma chave por provedor de texto: `LLM_API_KEY` (Anthropic), `OPENAI_API_KEY` e
+`OPENROUTER_API_KEY`. Só a da Anthropic entra na regra do boot, e só quando `LLM_MODEL` ou
+`LLM_RECIPE_MODELS` a usam; as outras duas são opcionais. O `resolveModel` escolhe a chave pelo
+provedor do modelo. Quando o provedor em vigor está sem chave (ela saiu do ambiente depois de
+alguém salvar), o modelo é conhecido e a falha fica registrada: a execução é aberta com o modelo
+configurado e fechada como falha, com o motivo `provider_key_missing`, sem uso nem custo, e
+nenhum provedor é chamado. As rotas respondem 503 `provider_unavailable` com o provedor na
+mensagem (e o nome da variável, nunca um valor); a etapa da produção falha a tentativa com a
+mesma mensagem, e a fila a repete.
 
 ## Preços
 
@@ -419,7 +431,8 @@ entradas (as do `RunInputsSchema`, inclusive proposta, comentário e resumo no a
 
 Ao terminar, a mesma linha fecha com o modelo que respondeu, tokens, custo, duração (calculada
 no banco), desfecho e, na falha, o motivo: `provider_timeout`, `provider_error`,
-`invalid_output`, `internal` (erro desconhecido) ou `interrupted` (o processo caiu com a chamada
+`invalid_output`, `provider_key_missing` (o provedor em vigor está sem chave no motor; nada foi
+chamado), `internal` (erro desconhecido) ou `interrupted` (o processo caiu com a chamada
 em curso; ver "Recuperação depois de queda"). O custo sai do `costUsd` de `src/pricing.ts`
 com o id configurado do modelo (a chave da tabela); modelo fora da tabela fica com custo nulo, e
 falha sem uso informado pelo provedor (prazo, recusa) fica com tokens e custo nulos. A saída fora

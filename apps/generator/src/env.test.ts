@@ -351,6 +351,31 @@ describe('parseEnv', () => {
       expect(parseEnv(FIXTURE).LLM_API_KEY).toBeUndefined();
     });
 
+    it('as chaves da OpenAI e do OpenRouter são opcionais, e vazia conta como ausente', () => {
+      const without = parseEnv({ ...FIXTURE, OPENAI_API_KEY: '', OPENROUTER_API_KEY: '' });
+      expect(without.OPENAI_API_KEY).toBeUndefined();
+      expect(without.OPENROUTER_API_KEY).toBeUndefined();
+
+      const env = parseEnv({
+        ...FIXTURE,
+        OPENAI_API_KEY: 'chave-da-openai',
+        OPENROUTER_API_KEY: 'chave-do-openrouter',
+      });
+      expect(env.OPENAI_API_KEY).toBe('chave-da-openai');
+      expect(env.OPENROUTER_API_KEY).toBe('chave-do-openrouter');
+    });
+
+    it('a chave de outro provedor não dispensa a LLM_API_KEY com a Anthropic em LLM_MODEL', () => {
+      expect(() =>
+        parseEnv({
+          ...FIXTURE,
+          LLM_MODEL: 'anthropic:claude-haiku-5-5',
+          OPENAI_API_KEY: 'chave-da-openai',
+          OPENROUTER_API_KEY: 'chave-do-openrouter',
+        }),
+      ).toThrow(/LLM_API_KEY/);
+    });
+
     it('recusa provedor desconhecido sem repetir o valor', () => {
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).toThrow(/LLM_MODEL/);
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).not.toThrow(/gpt-x/);

@@ -6,9 +6,12 @@
 // a cada chamada, sem cache, e só cai no da instalação enquanto ninguém salvou. Assim a escolha
 // salva vale na geração seguinte, sem reiniciar o motor (platform#1252).
 //
-// A chave só vem de quem chama; sem ela o provedor leria ANTHROPIC_API_KEY do processo, e o motor
-// não lê process fora do bin/.
+// As chaves só vêm de quem chama, uma por provedor (`ProviderKeys`); sem elas o provedor leria
+// ANTHROPIC_API_KEY do processo, e o motor não lê process fora do bin/. O provedor do modelo sem
+// chave lança `ProviderKeyMissingError`: quem gera registra a execução como falha e responde o
+// erro que nomeia o provedor, sem chamar ninguém (platform#1256).
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { SettingsProviderSchema, type SettingsProvider } from '@orakel/generator-contract';
 import type { LanguageModel } from 'ai';
 import type { SettingsStore } from '../settings.ts';
 import { fixtureModel } from './fixture.ts';
@@ -21,15 +24,50 @@ export type ResolvedModel = {
   languageModel: LanguageModel;
 };
 
-export function resolveModel(id: string, apiKey?: string): ResolvedModel {
+/** A chave de cada provedor de texto, como veio do ambiente; ausente ou vazia é "sem chave". */
+export type ProviderKeys = Readonly<Partial<Record<SettingsProvider, string | undefined>>>;
+
+/** A variável do motor que guarda a chave de cada provedor (src/env.ts). */
+export const PROVIDER_KEY_VARIABLES = {
+  anthropic: 'LLM_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
+} as const satisfies Record<SettingsProvider, string>;
+
+/**
+ * O provedor do modelo não tem chave no ambiente do motor. Leva o provedor e o id do modelo, para
+ * a execução ficar registrada como falha; a mensagem cita o provedor e o nome da variável, nunca
+ * um valor.
+ */
+export class ProviderKeyMissingError extends Error {
+  override name = 'ProviderKeyMissingError';
+  readonly provider: SettingsProvider;
+  /** Como em LLM_MODEL: o modelo que a geração usaria. */
+  readonly modelId: string;
+
+  constructor(provider: SettingsProvider, modelId: string) {
+    super(`O provedor ${provider} está sem chave no motor (${PROVIDER_KEY_VARIABLES[provider]})`);
+    this.provider = provider;
+    this.modelId = modelId;
+  }
+}
+
+/**
+ * Do id ao modelo, com a chave do provedor dele. A chave é conferida antes da implementação: o
+ * provedor do contrato sem chave lança `ProviderKeyMissingError`, mesmo o que o motor ainda não
+ * sabe chamar; com chave e sem implementação, o modelo é "não suportado".
+ */
+export function resolveModel(id: string, keys: ProviderKeys = {}): ResolvedModel {
   if (id === 'fixture') return { id, provider: 'fixture', languageModel: fixtureModel() };
-  const [provider, model] = id.split(':', 2);
-  if (provider !== 'anthropic' || model === undefined || model === '') {
+  const [prefix, model] = id.split(':', 2);
+  const parsed = SettingsProviderSchema.safeParse(prefix);
+  if (!parsed.success || model === undefined || model === '') {
     throw new Error(`Modelo não suportado: ${id}`);
   }
-  if (apiKey === undefined || apiKey === '') {
-    throw new Error(`Defina LLM_API_KEY para usar ${id}`);
-  }
+  const provider = parsed.data;
+  const apiKey = keys[provider];
+  if (apiKey === undefined || apiKey === '') throw new ProviderKeyMissingError(provider, id);
+  if (provider !== 'anthropic') throw new Error(`Modelo não suportado: ${id}`);
   return { id, provider, languageModel: createAnthropic({ apiKey })(model) };
 }
 
@@ -56,13 +94,13 @@ export function singleModel(model: ResolvedModel): ModelSet {
 export function resolveModels(
   defaultId: string,
   recipeModels: Readonly<Record<string, string>>,
-  apiKey?: string,
+  keys: ProviderKeys = {},
 ): ModelSet {
   const byId = new Map<string, ResolvedModel>();
   const resolve = (id: string): ResolvedModel => {
     let model = byId.get(id);
     if (model === undefined) {
-      model = resolveModel(id, apiKey);
+      model = resolveModel(id, keys);
       byId.set(id, model);
     }
     return model;
@@ -80,7 +118,7 @@ export function resolveModels(
 /** Falha ao saber o modelo em vigor; quem gera responde com ela, sem chamar o provedor. */
 export const MODEL_UNAVAILABLE_MESSAGE = 'Não foi possível ler a configuração do provedor de IA';
 
-/** Do id (`anthropic:<modelo>`) ao modelo; o boot prende a chave do provedor nesta função. */
+/** Do id (`anthropic:<modelo>`) ao modelo; o boot prende as chaves dos provedores nesta função. */
 export type ResolveModelId = (id: string) => ResolvedModel;
 
 /**
@@ -114,4 +152,21 @@ export function settingsModels(
       return model;
     },
   };
+}
+
+/**
+ * O modelo em vigor para a receita ou, quando o provedor dele está sem chave, o erro que diz qual:
+ * quem gera o entrega ao `generateLogged`, que registra a execução como falha sem chamar o
+ * provedor. Qualquer outra falha (configuração ilegível, modelo não suportado) rejeita.
+ */
+export async function modelOrMissingKey(
+  models: ModelSet,
+  recipeId: string,
+): Promise<ResolvedModel | ProviderKeyMissingError> {
+  try {
+    return await models.forRecipe(recipeId);
+  } catch (error) {
+    if (error instanceof ProviderKeyMissingError) return error;
+    throw error;
+  }
 }

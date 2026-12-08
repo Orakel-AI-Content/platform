@@ -8,8 +8,10 @@
 // instalação (LLM_MODEL e LLM_RECIPE_MODELS) e o de imagem (IMAGE_MODEL) são resolvidos aqui, uma
 // vez: modelo inválido derruba a subida. O modelo de cada geração, porém, é o da configuração do
 // provedor de IA em vigor, lida a cada chamada paga (llm/model.ts, `settingsModels`), com os da
-// instalação valendo enquanto ninguém salvou; o HTTP e a fila leem do mesmo armazenamento. A
-// LLM_API_KEY fica presa na função que cria o modelo salvo e não sai daqui.
+// instalação valendo enquanto ninguém salvou; o HTTP e a fila leem do mesmo armazenamento. As
+// chaves dos provedores de texto (LLM_API_KEY, da Anthropic, OPENAI_API_KEY e OPENROUTER_API_KEY)
+// ficam presas na função que cria o modelo salvo e não saem daqui; só a da Anthropic é exigida na
+// subida, e o provedor em vigor sem chave falha a geração, com a execução registrada (platform#1256).
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
 // os mesmos modelos e o mesmo registro de execuções do HTTP, e leem o publicado no Backoffice
@@ -45,7 +47,7 @@ import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
 import { resolveImageModel } from '../llm/image.ts';
 import { providerAvailability } from '../llm/catalog.ts';
-import { resolveModel, resolveModels, settingsModels } from '../llm/model.ts';
+import { resolveModel, resolveModels, settingsModels, type ProviderKeys } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
 import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
 import { recoverInterruptedProductions } from '../productions/recover.ts';
@@ -114,18 +116,20 @@ export async function serve(
     return 1;
   }
   const sentry = initSentry('generator', parsed.SENTRY_DSN, { filter: generatorEventFilter });
-  const installation = resolveModels(
-    parsed.LLM_MODEL,
-    parsed.LLM_RECIPE_MODELS,
-    parsed.LLM_API_KEY,
-  );
+  // Uma chave por provedor de texto; a resolução do modelo escolhe a do provedor dele.
+  const providerKeys: ProviderKeys = {
+    anthropic: parsed.LLM_API_KEY,
+    openai: parsed.OPENAI_API_KEY,
+    openrouter: parsed.OPENROUTER_API_KEY,
+  };
+  const installation = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, providerKeys);
   const imageModel = resolveImageModel(parsed.IMAGE_MODEL, parsed.IMAGE_API_KEY);
   const pool = createPool(parsed.DATABASE_URL, logger);
   const db = createDb(pool);
   // Um armazenamento só: o que a rota de configuração grava é o que a próxima geração lê.
   const settingsStore = createSettingsStore(db);
   const models = settingsModels(settingsStore, installation, (id) =>
-    resolveModel(id, parsed.LLM_API_KEY),
+    resolveModel(id, providerKeys),
   );
   const readPublished = createPublishedReader({
     baseUrl: parsed.BACKOFFICE_URL,
@@ -143,10 +147,10 @@ export async function serve(
     // A configuração do provedor recebe só se há chave, nunca a chave.
     settings: {
       installation: { defaultModel: parsed.LLM_MODEL, recipeModels: parsed.LLM_RECIPE_MODELS },
-      availability: providerAvailability({ anthropic: parsed.LLM_API_KEY }),
+      availability: providerAvailability(providerKeys),
       store: settingsStore,
       // O teste de uma escolha recebe o modelo já resolvido, com a chave dentro.
-      resolveModel: (modelId) => resolveModel(modelId, parsed.LLM_API_KEY),
+      resolveModel: (modelId) => resolveModel(modelId, providerKeys),
     },
   });
   // Sinal antes de a fila subir: não há o que parar.

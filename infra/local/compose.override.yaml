@@ -157,7 +157,9 @@ services:
 
   # Motor (ADR 0034): fixture por padrão, como os processos do Backoffice (ver
   # backoffice-migrate). A rodada com o LLM real: LOCAL_LLM_MODEL=anthropic:<modelo> e a
-  # GENERATOR_LLM_API_KEY no .env.local. Sem porta no host, como na VPS. O modelo por receita
+  # GENERATOR_LLM_API_KEY no .env.local; as chaves dos outros provedores de texto
+  # (GENERATOR_OPENAI_API_KEY e GENERATOR_OPENROUTER_API_KEY) também vêm de lá e são opcionais.
+  # Sem porta no host, como na VPS. O modelo por receita
   # também só vem do shell (LOCAL_LLM_RECIPE_MODELS): o LLM_RECIPE_MODELS do .env.local não liga
   # o provedor real no E2E.
   # A leitura do publicado segue o Caddy: com BACKOFFICE_UPSTREAM=host.docker.internal:3000, o

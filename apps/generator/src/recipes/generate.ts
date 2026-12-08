@@ -17,7 +17,7 @@ import { APICallError, generateText, NoObjectGeneratedError, Output, stepCountIs
 import type { Logger } from 'pino';
 import type { z } from 'zod';
 import type { ExecutionEnd, ExecutionLog, FailureReason, OpenExecution } from '../executions.ts';
-import type { ResolvedModel } from '../llm/model.ts';
+import { ProviderKeyMissingError, type ResolvedModel } from '../llm/model.ts';
 import {
   assertReadOnlyTools,
   ToolNotAllowedError,
@@ -163,10 +163,14 @@ export type GenerateLoggedFailure = { ok: false; code: ErrorCode; message: strin
 /**
  * Abre a execução, chama o LLM e fecha a execução com o desfecho. Sem registro aberto não há
  * chamada: a falha ao abrir vira internal.
+ *
+ * Com o provedor do modelo em vigor sem chave (`ProviderKeyMissingError`, do `modelOrMissingKey`),
+ * a execução é aberta com o modelo configurado e fechada como falha, sem uso nem custo, e o
+ * provedor não é chamado. O erro nomeia o provedor.
  */
 export async function generateLogged<Output>(
   { log, now, timeoutMs, logger }: Logged,
-  model: ResolvedModel,
+  model: ResolvedModel | ProviderKeyMissingError,
   opening: Omit<OpenExecution, 'prompt' | 'model' | 'startedAt'>,
   call: GenerateCall<Output>,
 ): Promise<{ ok: true; runId: string; generated: Generated<Output> } | GenerateLoggedFailure> {
@@ -185,7 +189,7 @@ export async function generateLogged<Output>(
     runId = await log.open({
       ...opening,
       prompt: { system: call.system, prompt: call.prompt },
-      model: model.id,
+      model: model instanceof ProviderKeyMissingError ? model.modelId : model.id,
       startedAt: now(),
     });
   } catch (error) {
@@ -200,6 +204,20 @@ export async function generateLogged<Output>(
       logger?.error({ err: error, runId }, 'falha ao fechar o registro da execução');
     }
   };
+  if (model instanceof ProviderKeyMissingError) {
+    logger?.error(
+      { provider: model.provider, model: model.modelId, recipe: call.ref },
+      'provedor em vigor sem chave no motor',
+    );
+    await close({
+      outcome: 'failed',
+      reason: 'provider_key_missing',
+      model: model.modelId,
+      usage: null,
+      costUsd: null,
+    });
+    return { ok: false, code: 'provider_unavailable', message: model.message };
+  }
   const { search } = call;
   const cost = (usage: TokenUsage | null, searches = 0) => {
     if (usage === null) return null;
