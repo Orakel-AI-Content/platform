@@ -18,6 +18,7 @@
     "@ai-sdk/anthropic": "catalog:",
     "@ai-sdk/google": "catalog:",
     "@aws-sdk/client-s3": "catalog:",
+    "@openrouter/ai-sdk-provider": "catalog:",
     "@orakel/content-client": "workspace:*",
     "@orakel/content-model": "workspace:*",
     "@orakel/core": "workspace:*",
