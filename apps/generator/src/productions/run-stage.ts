@@ -248,7 +248,10 @@ export async function runStage(
         search = searchFor(model.provider);
       } catch (error) {
         if (!(error instanceof SearchUnavailableError)) throw error;
-        logger.error({ provider: model.provider, recipe: recipe.id }, error.message);
+        logger.error(
+          { provider: model.provider, model: model.id, recipe: recipe.id },
+          error.message,
+        );
         throw new StageError(`Receita ${recipe.id}: ${error.message}`);
       }
     }

@@ -111,7 +111,11 @@ describe('readSettings', () => {
       available: false,
       models: MODEL_CATALOG.openai.map((id) => ({ id, price: null })),
     });
-    expect(openrouter).toEqual({ id: 'openrouter', available: false, models: [] });
+    expect(openrouter).toEqual({
+      id: 'openrouter',
+      available: false,
+      models: MODEL_CATALOG.openrouter.map((id) => ({ id, price: null })),
+    });
     expect(anthropic?.models).toContainEqual({
       id: DEFAULT_LLM_MODEL,
       price: {
@@ -120,6 +124,17 @@ describe('readSettings', () => {
       },
     });
     expect(anthropic?.models).toContainEqual({ id: UNPRICED, price: null });
+  });
+
+  it('o OpenRouter sai disponível com OPENROUTER_API_KEY e indisponível sem ela', async () => {
+    const available = async (keys: Parameters<typeof providerAvailability>[0]) => {
+      const result = await readSettings(context({ availability: providerAvailability(keys) }));
+      if (!result.ok) throw new Error('esperava a leitura');
+      return result.value.providers.find((provider) => provider.id === 'openrouter')?.available;
+    };
+    expect(await available({ openrouter: 'sk-or-chave' })).toBe(true);
+    expect(await available({ anthropic: 'sk-ant-chave' })).toBe(false);
+    expect(await available({ openrouter: '' })).toBe(false);
   });
 
   it('sem LLM_API_KEY, nenhum provedor sai disponível', async () => {
@@ -150,6 +165,44 @@ describe('saveSettings', () => {
 
     const read = await readSettings(ctx);
     expect(read.ok && read.value.current).toEqual(saved);
+  });
+
+  it('grava o OpenRouter com modelos do catálogo dele', async () => {
+    const [first, second] = MODEL_CATALOG.openrouter;
+    const store = memorySettingsStore();
+    const ctx = context({
+      store,
+      availability: providerAvailability({ openrouter: 'sk-or-chave' }),
+    });
+    const result = await saveSettings(ctx, {
+      provider: 'openrouter',
+      defaultModel: first,
+      recipeModels: { [exampleRecipe.id]: second },
+      savedBy: 'admin@exemplo.com',
+    });
+    expect(result.ok && result.value.current).toMatchObject({
+      origin: 'saved',
+      provider: 'openrouter',
+      defaultModel: first,
+      recipeModels: { [exampleRecipe.id]: second },
+    });
+    expect(store.saves).toBe(1);
+  });
+
+  it('sem OPENROUTER_API_KEY, recusa o OpenRouter como indisponível, sem gravar', async () => {
+    const store = memorySettingsStore();
+    const result = await saveSettings(context({ store }), {
+      provider: 'openrouter',
+      defaultModel: MODEL_CATALOG.openrouter[0],
+      recipeModels: {},
+      savedBy: 'admin@exemplo.com',
+    });
+    expect(result).toEqual({
+      ok: false,
+      code: 'bad_request',
+      message: 'Provedor indisponível: openrouter',
+    });
+    expect(store.saves).toBe(0);
   });
 
   it('a segunda gravação substitui a primeira inteira', async () => {

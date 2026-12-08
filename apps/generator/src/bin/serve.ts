@@ -10,8 +10,9 @@
 // provedor de IA em vigor, lida a cada chamada paga (llm/model.ts, `settingsModels`), com os da
 // instalação valendo enquanto ninguém salvou; o HTTP e a fila leem do mesmo armazenamento. As
 // chaves dos provedores de texto (LLM_API_KEY, da Anthropic, OPENAI_API_KEY e OPENROUTER_API_KEY)
-// ficam presas na função que cria o modelo salvo e não saem daqui; só a da Anthropic é exigida na
-// subida, e o provedor em vigor sem chave falha a geração, com a execução registrada (platform#1256).
+// ficam presas na função que cria o modelo salvo e não saem daqui; a subida só exige a do
+// provedor de cada modelo da instalação, e o provedor em vigor sem chave falha a geração, com a
+// execução registrada (platform#1256).
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
 // os mesmos modelos e o mesmo registro de execuções do HTTP, e leem o publicado no Backoffice

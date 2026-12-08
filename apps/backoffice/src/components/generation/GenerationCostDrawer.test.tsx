@@ -181,6 +181,18 @@ describe('GenerationCostDrawer', () => {
     expect(values.Custo).toBe('custo desconhecido');
   });
 
+  it('execução pelo OpenRouter: o provedor e o modelo aparecem inteiros, com barra e variante (platform#1257)', async () => {
+    const model = 'openrouter:fornecedor/modelo-x.1:variante';
+    const load = vi.fn().mockResolvedValue({ state: 'run', run: { ...run, model, costUsd: null } });
+    const { dialog } = await open(load, '01/12/2026, 00:30 UTC');
+
+    await within(dialog).findByText(model);
+    const values = fields(dialog);
+    expect(values.Modelo).toBe(model);
+    // Sem preço cadastrado para o modelo: desconhecido, não zero.
+    expect(values.Custo).toBe('custo desconhecido');
+  });
+
   it('artigo: estado, instrução extra do pedido, total e as etapas com o custo de cada uma', async () => {
     const load = vi.fn().mockResolvedValue({ state: 'article', production });
     const { dialog } = await open(load, '02/12/2026, 10:00 UTC');

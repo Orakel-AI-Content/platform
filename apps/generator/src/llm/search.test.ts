@@ -170,8 +170,18 @@ describe('searchFor', () => {
     expect(searchFor('fixture').provider).toBe('fixture');
   });
 
-  it('provedor sem busca no motor lança, e nunca recebe a busca fixture', () => {
-    expect(() => searchFor('openai')).toThrow(SearchUnavailableError);
-    expect(() => searchFor('openai')).toThrow(/openai/);
-  });
+  it.each(['openai', 'openrouter'] as const)(
+    'provedor sem busca no motor (%s): recusa nomeando-o, sem cair na busca fixture',
+    (provider) => {
+      let thrown: unknown;
+      try {
+        searchFor(provider);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(SearchUnavailableError);
+      expect(thrown).toMatchObject({ provider });
+      expect((thrown as Error).message).toContain(provider);
+    },
+  );
 });

@@ -1,5 +1,7 @@
 // Modelos de texto do motor, no formato do LLM_MODEL: `fixture`, `anthropic:<modelo>` ou
-// `openai:<modelo>`.
+// `openai:<modelo>` ou `openrouter:<fornecedor>/<modelo>` (workspace#201). O id é separado no
+// primeiro `:`: o modelo do OpenRouter tem `/` e pode ter um segundo `:`
+// (`fornecedor/modelo:variante`), e vai inteiro ao provedor.
 //
 // O boot (bin/serve.ts) resolve LLM_MODEL e LLM_RECIPE_MODELS uma vez (resolveModels): é o que
 // vale na instalação, e modelo inválido ali derruba a subida. Cada geração, porém, pergunta ao
@@ -19,6 +21,7 @@
 // presa ao modelo, para a chamada (recipes/generate.ts) ser a mesma para todos.
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
+import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { SettingsProviderSchema, type SettingsProvider } from '@orakel/generator-contract';
 import { defaultSettingsMiddleware, wrapLanguageModel, type LanguageModel } from 'ai';
 import type { SettingsStore } from '../settings.ts';
@@ -27,8 +30,8 @@ import { fixtureModel } from './fixture.ts';
 export type ResolvedModel = {
   /** Como em LLM_MODEL. */
   id: string;
-  /** `fixture`, `anthropic` ou `openai`: prefixo do modelo devolvido na resposta. */
-  provider: 'fixture' | 'anthropic' | 'openai';
+  /** `fixture` ou o provedor do modelo: prefixo do modelo devolvido na resposta. */
+  provider: 'fixture' | 'anthropic' | 'openai' | 'openrouter';
   languageModel: LanguageModel;
 };
 
@@ -67,19 +70,22 @@ export class ProviderKeyMissingError extends Error {
  */
 export function resolveModel(id: string, keys: ProviderKeys = {}): ResolvedModel {
   if (id === 'fixture') return { id, provider: 'fixture', languageModel: fixtureModel() };
-  const [prefix, model] = id.split(':', 2);
-  const parsed = SettingsProviderSchema.safeParse(prefix);
-  if (!parsed.success || model === undefined || model === '') {
-    throw new Error(`Modelo não suportado: ${id}`);
-  }
+  // No primeiro `:` só: o resto é o modelo, como o provedor o chama.
+  const separator = id.indexOf(':');
+  const parsed = SettingsProviderSchema.safeParse(separator === -1 ? id : id.slice(0, separator));
+  const model = separator === -1 ? '' : id.slice(separator + 1);
+  if (!parsed.success || model === '') throw new Error(`Modelo não suportado: ${id}`);
   const provider = parsed.data;
   const apiKey = keys[provider];
   if (apiKey === undefined || apiKey === '') throw new ProviderKeyMissingError(provider, id);
-  if (provider === 'anthropic') {
-    return { id, provider, languageModel: createAnthropic({ apiKey })(model) };
+  switch (provider) {
+    case 'anthropic':
+      return { id, provider, languageModel: createAnthropic({ apiKey })(model) };
+    case 'openai':
+      return { id, provider, languageModel: openaiModel(model, apiKey) };
+    case 'openrouter':
+      return { id, provider, languageModel: createOpenRouter({ apiKey })(model) };
   }
-  if (provider === 'openai') return { id, provider, languageModel: openaiModel(model, apiKey) };
-  throw new Error(`Modelo não suportado: ${id}`);
 }
 
 /** O modelo da OpenAI com a chave dada, sem o modo estrito da saída estruturada. */

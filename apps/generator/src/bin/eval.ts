@@ -164,12 +164,16 @@ export function resolveEvalModel(
     const variable = fromMap === undefined ? 'LLM_MODEL' : 'LLM_RECIPE_MODELS';
     return {
       ok: false,
-      message: `${variable} usa fixture para a receita ${recipeId}; a avaliação só roda com o modelo real (anthropic:<modelo> ou openai:<modelo>)`,
+      message: `${variable} usa fixture para a receita ${recipeId}; a avaliação só roda com o modelo real (anthropic:<modelo>, openai:<modelo> ou openrouter:<fornecedor>/<modelo>)`,
     };
   }
   // A chave é a do provedor do modelo: sem ela, a recusa cita a variável dele.
   try {
-    const keys = { anthropic: env.LLM_API_KEY, openai: env.OPENAI_API_KEY };
+    const keys = {
+      anthropic: env.LLM_API_KEY,
+      openai: env.OPENAI_API_KEY,
+      openrouter: env.OPENROUTER_API_KEY,
+    };
     return { ok: true, model: resolveModel(id, keys) };
   } catch (error) {
     if (!(error instanceof ProviderKeyMissingError)) throw error;

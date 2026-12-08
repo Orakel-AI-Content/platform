@@ -12,7 +12,7 @@ gerais no `CLAUDE.md` da raiz.
 - Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
 - Banco: `pnpm db:generate` (migração nova) · `pnpm db:migrate` · `pnpm test:contract` (exige `DATABASE_URL`)
-- Avaliar uma receita com o modelo real: `pnpm eval <receita>` (à mão, com `LLM_MODEL=anthropic:<modelo>` e `LLM_API_KEY`, ou `LLM_MODEL=openai:<modelo>` e `OPENAI_API_KEY`, de quem roda; nunca no CI)
+- Avaliar uma receita com o modelo real: `pnpm eval <receita>` (à mão, com `LLM_MODEL=anthropic:<modelo>` e `LLM_API_KEY`, `LLM_MODEL=openai:<modelo>` e `OPENAI_API_KEY`, ou `LLM_MODEL=openrouter:<fornecedor>/<modelo>` e `OPENROUTER_API_KEY`, de quem roda; nunca no CI)
 
 ## Regras invioláveis
 
@@ -48,6 +48,10 @@ gerais no `CLAUDE.md` da raiz.
   provedores de texto (`LLM_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`) ficam na função de
   resolução criada no `bin/serve.ts`, fora do contexto das rotas; o `resolveModel` escolhe a do
   provedor do modelo.
+- Id de modelo: separe só no primeiro `:` (`openrouter:<fornecedor>/<modelo>:<variante>` tem `/`
+  e um segundo `:`); nunca `split(':', 2)`. Provedor de texto novo entra como ramo do
+  `resolveModel`, no `IMPLEMENTED` e no `MODEL_CATALOG` de `llm/catalog.ts`, no formato de
+  `LLM_MODEL` do `env.ts` e no `searchFor` de `llm/search.ts`, que recusa o provedor sem busca.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.

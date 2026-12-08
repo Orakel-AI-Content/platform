@@ -9,12 +9,18 @@ const blankAsUndefined = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema);
 
 /**
- * Modelo do LLM: `fixture` (sem rede, para os testes), `anthropic:<modelo>` ou `openai:<modelo>`
- * (platform#1258). Cada provedor de texto que o motor sabe chamar acrescenta aqui o prefixo dele.
+ * Modelo do LLM: `fixture` (sem rede, para os testes), `anthropic:<modelo>`, `openai:<modelo>`
+ * (platform#1258) ou `openrouter:<fornecedor>/<modelo>`, com a variante opcional do OpenRouter
+ * depois de um segundo `:` (`openrouter:<fornecedor>/<modelo>:<variante>`). Cada provedor de texto
+ * que o motor sabe chamar acrescenta aqui o formato dele.
  */
 export const DEFAULT_LLM_MODEL = 'anthropic:claude-haiku-5-5';
-const LLM_MODEL_FORMAT = /^(fixture|(anthropic|openai):[a-z0-9][a-z0-9.-]*)$/;
-const LLM_MODEL_HINT = 'fixture, anthropic:<modelo> ou openai:<modelo>';
+const MODEL_NAME = '[a-z0-9][a-z0-9._-]*';
+const LLM_MODEL_FORMAT = new RegExp(
+  `^(fixture|(anthropic|openai):[a-z0-9][a-z0-9.-]*|openrouter:${MODEL_NAME}/${MODEL_NAME}(:${MODEL_NAME})?)$`,
+);
+const LLM_MODEL_HINT =
+  'fixture, anthropic:<modelo>, openai:<modelo> ou openrouter:<fornecedor>/<modelo>';
 const llmModel = z.string().regex(LLM_MODEL_FORMAT, `Use ${LLM_MODEL_HINT}`);
 
 /**
@@ -262,6 +268,11 @@ export const EnvSchema = EnvObjectSchema.refine(
     path: ['OPENAI_API_KEY'],
     when: whenValid('LLM_MODEL', 'LLM_RECIPE_MODELS'),
   })
+  .refine((env) => env.OPENROUTER_API_KEY !== undefined || !usesProvider(env, 'openrouter'), {
+    message: 'Defina OPENROUTER_API_KEY: LLM_MODEL ou LLM_RECIPE_MODELS usam o OpenRouter',
+    path: ['OPENROUTER_API_KEY'],
+    when: whenValid('LLM_MODEL', 'LLM_RECIPE_MODELS'),
+  })
   /** A chave de imagem do Google só é exigida quando o modelo de imagem é do Google. */
   .refine((env) => env.IMAGE_API_KEY !== undefined || !env.IMAGE_MODEL.startsWith('google:'), {
     message: 'Defina IMAGE_API_KEY, ou use fixture em IMAGE_MODEL para gerar imagem sem provedor',
@@ -295,6 +306,7 @@ export const EvalEnvSchema = EnvObjectSchema.pick({
   LLM_RECIPE_MODELS: true,
   LLM_API_KEY: true,
   OPENAI_API_KEY: true,
+  OPENROUTER_API_KEY: true,
 });
 export type EvalEnv = z.infer<typeof EvalEnvSchema>;
 

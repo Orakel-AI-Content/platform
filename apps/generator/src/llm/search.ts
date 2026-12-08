@@ -12,6 +12,10 @@
 // Páginas consultadas (platform#1171): as que as ferramentas de fato devolveram na chamada —
 // resultado de busca ou leitura bem-sucedida —, nunca as que o modelo cita no texto. Leitura que
 // falhou não entra (o AI SDK a põe em `tool-error`, fora de `toolResults`).
+//
+// Provedor de texto sem busca no motor (OpenAI e OpenRouter, até a platform#1259): `searchFor` recusa com
+// `SearchUnavailableError`, e a leitura externa não acontece. Nunca cai na busca `fixture`, que
+// devolveria página fixa e custo zero numa chamada paga.
 import { anthropic } from '@ai-sdk/anthropic';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
@@ -170,18 +174,27 @@ export function fixtureSearch(): WebSearch {
  */
 export class SearchUnavailableError extends Error {
   override name = 'SearchUnavailableError';
+  readonly provider: ResolvedModel['provider'];
 
-  constructor(provider: string) {
+  constructor(provider: ResolvedModel['provider']) {
     super(`O provedor ${provider} ainda não tem busca na web no motor`);
+    this.provider = provider;
   }
 }
 
 /**
  * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. A
- * OpenAI ainda não tem busca aqui (workspace#202) e lança `SearchUnavailableError`.
+ * OpenAI e o OpenRouter ainda não têm busca aqui (workspace#202) e lançam
+ * `SearchUnavailableError`, e quem chama falha sem chamar o provedor.
  */
 export function searchFor(provider: ResolvedModel['provider']): WebSearch {
-  if (provider === 'anthropic') return anthropicSearch();
-  if (provider === 'fixture') return fixtureSearch();
-  throw new SearchUnavailableError(provider);
+  switch (provider) {
+    case 'anthropic':
+      return anthropicSearch();
+    case 'fixture':
+      return fixtureSearch();
+    case 'openai':
+    case 'openrouter':
+      throw new SearchUnavailableError(provider);
+  }
 }
