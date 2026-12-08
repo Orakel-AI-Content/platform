@@ -26,8 +26,9 @@
 // chamada, e a resposta vem da configuração do provedor de IA em vigor. Os testes injetam o fixture.
 // O leitor do publicado (backoffice/published.ts) também chega do boot, para a receita que declara
 // os títulos publicados; os testes o trocam por um falso.
-// O modelo de imagem e a gravação do envio (backoffice/media-uploads.ts) também chegam do boot,
-// para a rota de outra imagem; sem eles, ela responde internal.
+// O modelo de imagem em vigor (llm/image.ts, lido a cada pedido) e a gravação do envio
+// (backoffice/media-uploads.ts) também chegam do boot, para a rota de outra imagem; sem eles, ela
+// responde internal.
 // A configuração do provedor (routes/settings.ts) recebe do boot o que vale na instalação e a
 // disponibilidade de cada provedor, já como booleano: a chave do provedor não chega ao servidor.
 // A chamada de teste com escolha usa essa mesma disponibilidade e um resolvedor de modelo que o
@@ -52,7 +53,7 @@ import type { Env } from './env.ts';
 import type { UploadImage } from './backoffice/media-uploads.ts';
 import type { ReadPublished } from './backoffice/published.ts';
 import { createExecutionLog, type ExecutionLog } from './executions.ts';
-import type { ResolvedImageModel } from './llm/image.ts';
+import type { ImageModelSource } from './llm/image.ts';
 import type { ModelSet, ResolvedModel } from './llm/model.ts';
 import { REGENERATE_IMAGE_PATH, regenerateImage } from './routes/regenerate-image.ts';
 import {
@@ -215,7 +216,7 @@ type Context = {
   db: Db;
   executions: ExecutionLog;
   readPublished: ReadPublished | undefined;
-  imageModel: ResolvedImageModel | undefined;
+  imageModels: ImageModelSource | undefined;
   uploadImage: UploadImage | undefined;
   settings: SettingsContext | undefined;
   testChoice: TestCallChoiceContext | undefined;
@@ -229,7 +230,7 @@ async function route(
     db,
     executions,
     readPublished,
-    imageModel,
+    imageModels,
     uploadImage,
     settings,
     testChoice,
@@ -279,12 +280,12 @@ async function route(
   if (pathname === REGENERATE_IMAGE_PATH && req.method === 'POST') {
     const body = await readBody(req, res, RUN_MAX_BODY_BYTES);
     if (body === NO_BODY) return;
-    if (imageModel === undefined || uploadImage === undefined) {
+    if (imageModels === undefined || uploadImage === undefined) {
       sendError(res, 'internal', 'Geração de imagem não configurada');
       return;
     }
     const result = await regenerateImage(
-      { models, imageModel, log: executions, uploadImage },
+      { models, imageModels, log: executions, uploadImage },
       body,
       { logger },
     );
@@ -354,8 +355,8 @@ export type ServerOptions = {
    * Sem ele, essa receita responde internal.
    */
   readPublished?: ReadPublished;
-  /** Modelo de imagem (IMAGE_MODEL), já resolvido no boot; sem ele, outra imagem responde internal. */
-  imageModel?: ResolvedImageModel;
+  /** O modelo de imagem em vigor, lido a cada pedido; sem ele, outra imagem responde internal. */
+  imageModels?: ImageModelSource;
   /** Gravação e registro do envio da imagem gerada; sem ela, outra imagem responde internal. */
   uploadImage?: UploadImage;
   /**
@@ -386,7 +387,7 @@ export function createGeneratorServer(
     executions = createExecutionLog(db),
     report = reportToSentry,
     readPublished,
-    imageModel,
+    imageModels,
     uploadImage,
     settings,
   }: ServerOptions = {},
@@ -412,7 +413,7 @@ export function createGeneratorServer(
         db,
         executions,
         readPublished,
-        imageModel,
+        imageModels,
         uploadImage,
         settings: settingsContext,
         testChoice,

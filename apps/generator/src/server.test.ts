@@ -24,6 +24,7 @@ import {
   fixtureText,
 } from './llm/fixture.ts';
 import { fixtureImageModel } from './llm/image-fixture.ts';
+import { singleImageModel } from './llm/image.ts';
 import {
   resolveModel,
   settingsModels,
@@ -887,7 +888,7 @@ describe('POST /v1/regenerate-image', () => {
       {
         executions: runs,
         report,
-        imageModel: fixtureImageModel(),
+        imageModels: singleImageModel(fixtureImageModel()),
         uploadImage: createImageUploader(uploads, {
           baseUrl: 'http://backoffice-web:3000',
           token: 'token-do-motor-para-o-backoffice-0001',
