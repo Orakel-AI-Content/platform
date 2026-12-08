@@ -15,6 +15,7 @@
 import { anthropic } from '@ai-sdk/anthropic';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
+import type { ResolvedModel } from './model.ts';
 
 /** Os nomes das únicas ferramentas de uma leitura externa. */
 export const READ_TOOL_NAMES = ['web_search', 'web_fetch'] as const;
@@ -163,7 +164,24 @@ export function fixtureSearch(): WebSearch {
   };
 }
 
-/** A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. */
-export function searchFor(provider: WebSearch['provider']): WebSearch {
-  return provider === 'anthropic' ? anthropicSearch() : fixtureSearch();
+/**
+ * O provedor do modelo não tem busca no motor: a leitura externa não acontece. Nunca cai na busca
+ * `fixture`, que entregaria páginas fixas a um modelo real.
+ */
+export class SearchUnavailableError extends Error {
+  override name = 'SearchUnavailableError';
+
+  constructor(provider: string) {
+    super(`O provedor ${provider} ainda não tem busca na web no motor`);
+  }
+}
+
+/**
+ * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. A
+ * OpenAI ainda não tem busca aqui (workspace#202) e lança `SearchUnavailableError`.
+ */
+export function searchFor(provider: ResolvedModel['provider']): WebSearch {
+  if (provider === 'anthropic') return anthropicSearch();
+  if (provider === 'fixture') return fixtureSearch();
+  throw new SearchUnavailableError(provider);
 }
