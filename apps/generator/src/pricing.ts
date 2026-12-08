@@ -51,6 +51,17 @@ export const IMAGE_PRICE_USD = {
   // do pedido e os de raciocínio do modelo, cobrados à parte: o custo registrado é um piso.
   // https://aistudio.google.com/docs/pricing, consultado em 2026-12-05.
   'google:gemini-nano-banana-2.1': 0.0336,
+  // OpenRouter (ADR 0042 da raiz): estes dois preços só valem quando a resposta não traz o
+  // `usage.cost`; quando traz, a execução grava o valor informado (generate-image.ts).
+  // O mesmo modelo do Google, ao mesmo preço por token de saída de imagem (US$ 30 por milhão). A
+  // página não publica preço por imagem: vale o equivalente da imagem de 1K (1.120 tokens) da
+  // ADR 0037, que é o tamanho padrão e o único que o motor pede. É um piso, como no Google direto.
+  // https://openrouter.ai/google/gemini-nano-banana-2.1, consultado em 2026-12-08.
+  'openrouter:google/gemini-nano-banana-2.1': 0.0336,
+  // "A partir de US$ 0,0075 por imagem": o menor preço da página, que varia com a qualidade e o
+  // tamanho. O motor não escolhe nenhum dos dois, então o valor é um piso.
+  // https://openrouter.ai/black-forest-labs/flux-3-1-image, consultado em 2026-12-08.
+  'openrouter:black-forest-labs/flux-3-1-image': 0.0075,
   // O modo simulado não chama o provedor: custa zero, que é diferente de desconhecido.
   fixture: 0,
 } as const satisfies ImagePricingTable;

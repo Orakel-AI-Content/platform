@@ -14,14 +14,21 @@ const LLM_MODEL_FORMAT = /^(fixture|anthropic:[a-z0-9][a-z0-9.-]*)$/;
 const llmModel = z.string().regex(LLM_MODEL_FORMAT, 'Use fixture ou anthropic:<modelo>');
 
 /**
- * Modelo de imagem do motor (platform#1195): `fixture` (sem rede) ou `google:gemini-<modelo>`
- * (ADR 0037 da raiz). Do Google, só os modelos Gemini de imagem: o `@ai-sdk/google` recusa os
- * demais na primeira chamada, e aqui a recusa fica no boot. Cada provedor acrescenta aqui o
- * formato `<provedor>:<modelo>` dele.
+ * Modelo de imagem do motor (platform#1195): `fixture` (sem rede), `google:gemini-<modelo>`
+ * (ADR 0037 da raiz) ou `openrouter:<fornecedor>/<modelo>` (ADR 0042 da raiz). Do Google, só os
+ * modelos Gemini de imagem: o `@ai-sdk/google` recusa os demais na primeira chamada, e aqui a
+ * recusa fica no boot. Do OpenRouter, o identificador vai inteiro, com a barra, como está na
+ * página do modelo. Cada provedor acrescenta aqui o formato `<provedor>:<modelo>` dele.
  */
 export const DEFAULT_IMAGE_MODEL = 'fixture';
-const IMAGE_MODEL_FORMAT = /^(fixture|google:gemini-[a-z0-9][a-z0-9.-]*)$/;
-const imageModel = z.string().regex(IMAGE_MODEL_FORMAT, 'Use fixture ou google:gemini-<modelo>');
+const IMAGE_MODEL_FORMAT =
+  /^(fixture|google:gemini-[a-z0-9][a-z0-9.-]*|openrouter:[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*)$/;
+const imageModel = z
+  .string()
+  .regex(
+    IMAGE_MODEL_FORMAT,
+    'Use fixture, google:gemini-<modelo> ou openrouter:<fornecedor>/<modelo>',
+  );
 
 /** Modelo de cada receita, pelo id dela; a receita fora do mapa usa o LLM_MODEL. */
 export type RecipeModels = Readonly<Record<string, string>>;
@@ -128,8 +135,9 @@ const EnvObjectSchema = z.object({
    */
   IMAGE_MODEL: blankAsUndefined(imageModel.default(DEFAULT_IMAGE_MODEL)),
   /**
-   * Chave do provedor de imagem (ADR 0037 da raiz), à parte da LLM_API_KEY: outro provedor, outra
-   * rotação. Obrigatória fora de `fixture`; o compose de produção a monta a partir de
+   * Chave do Google para imagem (ADR 0037 da raiz), à parte da LLM_API_KEY: outro provedor, outra
+   * rotação. Obrigatória com `google:` no IMAGE_MODEL; com `openrouter:`, a imagem usa a
+   * OPENROUTER_API_KEY dos textos (ADR 0042 da raiz) e esta fica dispensada. O compose de produção a monta a partir de
    * GENERATOR_IMAGE_API_KEY. Nunca vai para log, erro, resposta nem banco.
    */
   IMAGE_API_KEY: blankAsUndefined(z.string().min(1).optional()),
@@ -234,12 +242,22 @@ export const EnvSchema = EnvObjectSchema.refine(
     when: whenValid('LLM_MODEL', 'LLM_RECIPE_MODELS'),
   },
 )
-  /** A chave de imagem só é dispensada quando o modelo de imagem é `fixture`. */
-  .refine((env) => env.IMAGE_API_KEY !== undefined || env.IMAGE_MODEL === 'fixture', {
+  /** A chave de imagem do Google só é exigida quando o modelo de imagem é do Google. */
+  .refine((env) => env.IMAGE_API_KEY !== undefined || !env.IMAGE_MODEL.startsWith('google:'), {
     message: 'Defina IMAGE_API_KEY, ou use fixture em IMAGE_MODEL para gerar imagem sem provedor',
     path: ['IMAGE_API_KEY'],
     when: whenValid('IMAGE_MODEL'),
-  });
+  })
+  /** A imagem pelo OpenRouter usa a chave dos textos; sem ela, o boot para aqui. */
+  .refine(
+    (env) => env.OPENROUTER_API_KEY !== undefined || !env.IMAGE_MODEL.startsWith('openrouter:'),
+    {
+      message:
+        'Defina OPENROUTER_API_KEY para gerar imagem pelo OpenRouter, ou use fixture em IMAGE_MODEL',
+      path: ['OPENROUTER_API_KEY'],
+      when: whenValid('IMAGE_MODEL'),
+    },
+  );
 export type Env = z.infer<typeof EnvSchema>;
 
 /**
