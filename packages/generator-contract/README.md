@@ -247,17 +247,27 @@ A resposta de `GET` e de `PUT /v1/settings` e o pedido de gravação (workspace#
 configuração fica no motor; o Backoffice só a lê e a salva, mandando o e-mail de quem salvou.
 Nenhum dos schemas leva chave de provedor.
 
-| Schema                      | Sentido            | Conteúdo                                                                                                                                               |
-| --------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `SettingsResponseSchema`    | motor → Backoffice | `current` (a configuração em vigor) e `providers` (um de cada, na ordem de `SETTINGS_PROVIDERS`)                                                       |
-| `CurrentSettingsSchema`     | dentro da resposta | `origin: 'installation'` ou `'saved'`, `provider`, `defaultModel` e `recipeModels` (receita → modelo); na salva, também `savedBy` (e-mail) e `savedAt` |
-| `ProviderStatusSchema`      | dentro da resposta | `id`, `available` (chave no ambiente e implementação no motor) e `models`, a lista fechada do provedor                                                 |
-| `CatalogModelSchema`        | dentro do provedor | `id` (`<provedor>:<modelo>`) e `price` (`inputUsdPerMillion` e `outputUsdPerMillion`), ou `price: null` quando o modelo não tem preço cadastrado       |
-| `SaveSettingsRequestSchema` | Backoffice → motor | `provider` (um de `SETTINGS_PROVIDERS`), `defaultModel`, `recipeModels` e `savedBy`; substitui a configuração inteira                                  |
+| Schema                       | Sentido             | Conteúdo                                                                                                                                                                                           |
+| ---------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SettingsResponseSchema`     | motor → Backoffice  | `current` (a configuração em vigor), `providers` (os de texto, um de cada, na ordem de `SETTINGS_PROVIDERS`) e `imageProviders` (os de imagem, um de cada, na ordem de `IMAGE_SETTINGS_PROVIDERS`) |
+| `CurrentSettingsSchema`      | dentro da resposta  | `origin: 'installation'` ou `'saved'`, `provider`, `defaultModel`, `recipeModels` (receita → modelo) e `image` (a escolha de imagem em vigor); na salva, também `savedBy` (e-mail) e `savedAt`     |
+| `CurrentImageSettingsSchema` | dentro de `current` | `origin: 'installation'` ou `'saved'`, `provider` e `model` (`<provedor>:<modelo>`, como no `IMAGE_MODEL`)                                                                                         |
+| `ProviderStatusSchema`       | dentro da resposta  | `id`, `available` (chave no ambiente e implementação no motor) e `models`, a lista fechada do provedor                                                                                             |
+| `CatalogModelSchema`         | dentro do provedor  | `id` (`<provedor>:<modelo>`) e `price` (`inputUsdPerMillion` e `outputUsdPerMillion`), ou `price: null` quando o modelo não tem preço cadastrado                                                   |
+| `ImageProviderStatusSchema`  | dentro da resposta  | `id` (um de `IMAGE_SETTINGS_PROVIDERS`), `available` (a chave do provedor no ambiente) e `models`, a lista fechada do provedor                                                                     |
+| `ImageCatalogModelSchema`    | dentro do provedor  | `id` (`<provedor>:<modelo>`) e `price` (`usdPerImage`), ou `price: null` quando o modelo não tem preço cadastrado                                                                                  |
+| `SaveSettingsRequestSchema`  | Backoffice → motor  | `provider` (um de `SETTINGS_PROVIDERS`), `defaultModel`, `recipeModels`, `savedBy` e, opcional, `image` (`ImageChoiceSchema`: `provider` e `model`); substitui a escolha de texto inteira          |
 
 Na origem `installation` ninguém salvou: valem o `LLM_MODEL` e o `LLM_RECIPE_MODELS` do motor
 como estão, mesmo com modelo fora do catálogo, e o provedor pode ser `fixture`. Na gravação, o
 motor responde `bad_request` (`ErrorResponseSchema`) a provedor indisponível, a modelo fora do
 catálogo do provedor escolhido e a receita fora do registro.
+
+A escolha de imagem (workspace#205) tem origem própria, porque a configuração pode ter sido salva
+sem ela: em `installation` vale o `IMAGE_MODEL` do motor como está, e o provedor pode ser
+`fixture`; em `saved`, quem salvou e quando são os da configuração. Sem configuração salva, a
+imagem só pode ser a da instalação. O pedido de gravação sem `image` mantém a escolha de imagem
+já salva; com ela, o motor responde `bad_request` a provedor de imagem sem chave e a modelo fora
+da lista do provedor.
 
 Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`.
