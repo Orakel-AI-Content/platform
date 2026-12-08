@@ -38,7 +38,7 @@ import { executions, productionSteps, productions } from '../db/schema.ts';
 import type { ExecutionLog } from '../executions.ts';
 import { generateImageLogged } from '../llm/generate-image.ts';
 import type { ResolvedImageModel } from '../llm/image.ts';
-import type { ModelSet } from '../llm/model.ts';
+import { MODEL_UNAVAILABLE_MESSAGE, type ModelSet, type ResolvedModel } from '../llm/model.ts';
 import { searchFor, type WebSearch } from '../llm/search.ts';
 import type { RecipePrompt } from '../recipes/prompt.ts';
 import type { Recipe } from '../recipes/recipe.ts';
@@ -222,7 +222,16 @@ export async function runStage(
     web: boolean,
   ): Promise<WebRead<Output>> => {
     const ref = { id: recipe.id, version: recipe.version };
-    const model = deps.models.forRecipe(recipe.id);
+    // O modelo em vigor, lido a cada chamada paga (platform#1252): a etapa que começa depois de
+    // uma troca já usa o novo. Sem saber qual é, a tentativa falha antes de abrir a execução e a
+    // fila a repete, lendo a configuração de novo.
+    let model: ResolvedModel;
+    try {
+      model = await deps.models.forRecipe(recipe.id);
+    } catch (error) {
+      logger.error({ err: error, recipe: recipe.id }, 'modelo em vigor indisponível');
+      throw new StageError(`Receita ${recipe.id}: ${MODEL_UNAVAILABLE_MESSAGE}`);
+    }
     const search: WebSearch | undefined = web ? searchFor(model.provider) : undefined;
     const result = await generateLogged(
       { log: deps.log, now, timeoutMs, logger },

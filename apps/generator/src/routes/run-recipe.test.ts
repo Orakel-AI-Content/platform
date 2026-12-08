@@ -21,7 +21,14 @@ import { MockLanguageModelV4 } from 'ai/test';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_ADJUST_SUMMARY, FIXTURE_RECIPE_OUTPUTS, FIXTURE_USAGE } from '../llm/fixture.ts';
-import { resolveModel, singleModel, type ModelSet, type ResolvedModel } from '../llm/model.ts';
+import {
+  resolveModel,
+  settingsModels,
+  singleModel,
+  type ModelSet,
+  type ResolvedModel,
+} from '../llm/model.ts';
+import { memorySettingsStore } from '../testing/memory-settings.ts';
 import { FIXTURE_PAGE, fixtureSearch } from '../llm/search.ts';
 import { briefSuggestionsRecipe } from '../recipes/brief-suggestions.ts';
 import { exampleRecipe } from '../recipes/example.ts';
@@ -130,6 +137,55 @@ afterEach(() => {
 });
 
 describe('runRecipe', () => {
+  describe('modelo em vigor indisponível', () => {
+    const SAVED = {
+      provider: 'anthropic' as const,
+      defaultModel: 'anthropic:claude-sonnet-5-5',
+      recipeModels: {},
+      savedBy: 'admin@orakel.test',
+      savedAt: new Date('2026-12-08T12:00:00Z'),
+    };
+    const UNAVAILABLE = {
+      ok: false,
+      code: 'internal',
+      message: 'Não foi possível ler a configuração do provedor de IA',
+    };
+
+    it('configuração ilegível: internal, sem chamar o provedor nem abrir execução', async () => {
+      const doGenerate = vi.fn<DoGenerate>();
+      const installation = singleModel(anthropicLike(doGenerate));
+      const store = { read: () => Promise.reject(new Error('connect ECONNREFUSED')) };
+      const models = settingsModels(store, installation, () => anthropicLike(doGenerate));
+
+      const result = await run(models, GENERATE);
+
+      expect(result).toEqual(UNAVAILABLE);
+      expect(doGenerate).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(log.rows).toHaveLength(0);
+    });
+
+    it('modelo salvo que não resolve: o mesmo erro, sem a chave na resposta nem no log', async () => {
+      const doGenerate = vi.fn<DoGenerate>();
+      const { logger, output } = captureLogger();
+      // Modelo da Anthropic salvo e o motor sem LLM_API_KEY: não há como resolver.
+      const models = settingsModels(
+        memorySettingsStore(SAVED),
+        singleModel(anthropicLike(doGenerate)),
+        (id) => resolveModel(id, undefined),
+      );
+
+      const result = await run(models, GENERATE, { logger });
+
+      expect(result).toEqual(UNAVAILABLE);
+      expect(doGenerate).not.toHaveBeenCalled();
+      expect(log.rows).toHaveLength(0);
+      expect(JSON.stringify(result)).not.toContain(API_KEY);
+      expect(output()).not.toContain(API_KEY);
+      expect(output()).toContain('modelo em vigor indisponível');
+    });
+  });
+
   it('em fixture, devolve sempre a mesma saída da receita, sem chamada de rede', async () => {
     const first = await run(singleModel(resolveModel('fixture')), GENERATE);
     const second = await run(singleModel(resolveModel('fixture')), GENERATE);
@@ -189,7 +245,7 @@ describe('runRecipe', () => {
     const fixture = resolveModel('fixture');
     const byRecipe = anthropicLike(doGenerate);
     const forRecipe = vi.fn((recipeId: string) =>
-      recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture,
+      Promise.resolve(recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture),
     );
 
     const result = await run({ default: fixture, forRecipe }, GENERATE);
@@ -207,7 +263,7 @@ describe('runRecipe', () => {
     const fixture = resolveModel('fixture');
 
     const result = await run(
-      { default: anthropicLike(doGenerate), forRecipe: () => fixture },
+      { default: anthropicLike(doGenerate), forRecipe: () => Promise.resolve(fixture) },
       GENERATE,
     );
 

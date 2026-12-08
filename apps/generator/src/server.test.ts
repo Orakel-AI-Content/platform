@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import {
   EXAMPLE_RECIPE_ID,
+  SITE_PROFILE_RECIPE_ID,
   ErrorResponseSchema,
   HealthSchema,
   MissingSectionsErrorSchema,
@@ -23,7 +24,7 @@ import {
   fixtureText,
 } from './llm/fixture.ts';
 import { fixtureImageModel } from './llm/image-fixture.ts';
-import { resolveModel, singleModel } from './llm/model.ts';
+import { resolveModel, settingsModels, singleModel, type ModelSet } from './llm/model.ts';
 import pg from 'pg';
 import { exampleRecipe } from './recipes/example.ts';
 import { PRODUCE_MAX_BODY_BYTES } from './routes/productions.ts';
@@ -578,7 +579,8 @@ describe('modelo por receita', () => {
       },
       {
         default: fixture,
-        forRecipe: (recipeId) => (recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture),
+        forRecipe: (recipeId) =>
+          Promise.resolve(recipeId === EXAMPLE_RECIPE_ID ? byRecipe : fixture),
       },
       db,
       undefined,
@@ -1112,5 +1114,150 @@ describe('GET e PUT /v1/settings', () => {
       expect(text).not.toContain(API_KEY);
       expect(text).not.toContain(TOKEN);
     }
+  });
+});
+
+describe('a configuração salva vale na geração seguinte (platform#1252)', () => {
+  const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
+  const ENV = {
+    GENERATOR_VERSION: '1.2.3',
+    GENERATOR_SERVICE_TOKEN: TOKEN,
+    GENERATOR_MAX_RUNNING_PRODUCTIONS: 2,
+    PRODUCTION_STAGE_MAX_ATTEMPTS: 3,
+  };
+  const SONNET = 'anthropic:claude-sonnet-5-5';
+  const OPUS = 'anthropic:claude-opus-5-5';
+  // A instalação: um padrão (LLM_MODEL) e um modelo só para a receita de exemplo
+  // (LLM_RECIPE_MODELS), com ids que o catálogo não tem, para não se confundirem com os salvos.
+  const INSTALLATION_DEFAULT = 'anthropic:instalacao-padrao';
+  const INSTALLATION_EXAMPLE = 'anthropic:instalacao-exemplo';
+  const PROFILE = { theme_audience: 'Receitas veganas.', editorial_style: 'Direto.' };
+
+  /** O id pedido com o modelo de teste por baixo: nenhuma chamada sai para a rede. */
+  const fake = (id: string) => ({ ...resolveModel('fixture'), id, provider: 'anthropic' as const });
+  const installation: ModelSet = {
+    default: fake(INSTALLATION_DEFAULT),
+    forRecipe: (recipeId) =>
+      Promise.resolve(
+        fake(recipeId === EXAMPLE_RECIPE_ID ? INSTALLATION_EXAMPLE : INSTALLATION_DEFAULT),
+      ),
+  };
+
+  type Calls = {
+    save: (choice: {
+      defaultModel: string;
+      recipeModels: Record<string, string>;
+    }) => Promise<Response>;
+    run: (recipeId: string) => Promise<Response>;
+    /** O modelo gravado na execução mais recente. */
+    lastModel: () => string | undefined;
+    rows: () => number;
+  };
+
+  /** Um servidor com o armazenamento em memória servindo as rotas de configuração e os modelos. */
+  async function withServer(
+    test: (calls: Calls) => Promise<void>,
+    read?: () => Promise<never>,
+  ): Promise<void> {
+    const log = memoryExecutionLog();
+    const store = memorySettingsStore();
+    const models = settingsModels(read === undefined ? store : { read }, installation, fake);
+    const srv = createGeneratorServer(ENV, models, db, undefined, {
+      executions: log,
+      settings: {
+        installation: {
+          defaultModel: INSTALLATION_DEFAULT,
+          recipeModels: { [EXAMPLE_RECIPE_ID]: INSTALLATION_EXAMPLE },
+        },
+        availability: providerAvailability({ anthropic: API_KEY }),
+        store,
+      },
+    });
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    const headers = { authorization: `Bearer ${TOKEN}` };
+    try {
+      await test({
+        save: (choice) =>
+          fetch(`${origin}${SETTINGS_PATH}`, {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({
+              provider: 'anthropic',
+              savedBy: 'admin@exemplo.com',
+              ...choice,
+            }),
+          }),
+        run: (recipeId) =>
+          fetch(`${origin}/v1/run-recipe`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ mode: 'generate', recipeId, profile: PROFILE }),
+          }),
+        lastModel: () => log.rows.at(-1)?.open.model,
+        rows: () => log.rows.length,
+      });
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+  }
+
+  it('sem configuração salva, as execuções registram os modelos da instalação', async () => {
+    await withServer(async ({ run, lastModel }) => {
+      expect((await run(EXAMPLE_RECIPE_ID)).status).toBe(200);
+      expect(lastModel()).toBe(INSTALLATION_EXAMPLE);
+      expect((await run(SITE_PROFILE_RECIPE_ID)).status).toBe(200);
+      expect(lastModel()).toBe(INSTALLATION_DEFAULT);
+    });
+  });
+
+  it('depois de salvar outro modelo padrão, a execução seguinte o registra, no mesmo servidor', async () => {
+    await withServer(async ({ save, run, lastModel }) => {
+      expect((await run(SITE_PROFILE_RECIPE_ID)).status).toBe(200);
+      expect(lastModel()).toBe(INSTALLATION_DEFAULT);
+
+      expect((await save({ defaultModel: SONNET, recipeModels: {} })).status).toBe(200);
+      const res = await run(SITE_PROFILE_RECIPE_ID);
+      expect(res.status).toBe(200);
+      expect(lastModel()).toBe(SONNET);
+      // Com linha salva, o mapa da instalação deixa de valer: o exemplo também usa o padrão salvo.
+      expect((await run(EXAMPLE_RECIPE_ID)).status).toBe(200);
+      expect(lastModel()).toBe(SONNET);
+
+      expect((await save({ defaultModel: OPUS, recipeModels: {} })).status).toBe(200);
+      expect((await run(SITE_PROFILE_RECIPE_ID)).status).toBe(200);
+      expect(lastModel()).toBe(OPUS);
+    });
+  });
+
+  it('o modelo definido para uma receita vale só para ela', async () => {
+    await withServer(async ({ save, run, lastModel }) => {
+      const saved = await save({
+        defaultModel: SONNET,
+        recipeModels: { [EXAMPLE_RECIPE_ID]: OPUS },
+      });
+      expect(saved.status).toBe(200);
+
+      expect((await run(EXAMPLE_RECIPE_ID)).status).toBe(200);
+      expect(lastModel()).toBe(OPUS);
+      expect((await run(SITE_PROFILE_RECIPE_ID)).status).toBe(200);
+      expect(lastModel()).toBe(SONNET);
+    });
+  });
+
+  it('configuração ilegível: 500 internal do contrato, sem execução aberta', async () => {
+    await withServer(
+      async ({ run, rows }) => {
+        const res = await run(EXAMPLE_RECIPE_ID);
+
+        expect(res.status).toBe(500);
+        expect(ErrorResponseSchema.parse(await res.json()).error).toEqual({
+          code: 'internal',
+          message: 'Não foi possível ler a configuração do provedor de IA',
+        });
+        expect(rows()).toBe(0);
+      },
+      () => Promise.reject(new Error('connect ECONNREFUSED')),
+    );
   });
 });

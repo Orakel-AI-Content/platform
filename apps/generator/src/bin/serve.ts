@@ -4,8 +4,12 @@
 // Ambiente inválido (inclusive LLM_API_KEY ausente fora de fixture, ou DATABASE_URL ausente):
 // sai com 1 e uma linha no log que cita a variável, nunca o valor. O pool do banco abre aqui e
 // só conecta na primeira consulta (o boot não espera o Postgres); serve as consultas, o registro
-// de execuções e a fila, e as migrações rodam antes, no generator-migrate. Os modelos do LLM (o
-// padrão e o de cada receita) e o de imagem (IMAGE_MODEL) são resolvidos aqui, uma vez.
+// de execuções e a fila, e as migrações rodam antes, no generator-migrate. Os modelos do LLM da
+// instalação (LLM_MODEL e LLM_RECIPE_MODELS) e o de imagem (IMAGE_MODEL) são resolvidos aqui, uma
+// vez: modelo inválido derruba a subida. O modelo de cada geração, porém, é o da configuração do
+// provedor de IA em vigor, lida a cada chamada paga (llm/model.ts, `settingsModels`), com os da
+// instalação valendo enquanto ninguém salvou; o HTTP e a fila leem do mesmo armazenamento. A
+// LLM_API_KEY fica presa na função que cria o modelo salvo e não sai daqui.
 // Fila (src/jobs/runner.ts): o runner do Graphile sobe depois do HTTP, no mesmo pool, e tenta de
 // novo em segundo plano enquanto o Postgres estiver fora. As etapas das produções rodam nele, com
 // os mesmos modelos e o mesmo registro de execuções do HTTP, e leem o publicado no Backoffice
@@ -41,13 +45,14 @@ import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
 import { resolveImageModel } from '../llm/image.ts';
 import { providerAvailability } from '../llm/catalog.ts';
-import { resolveModels } from '../llm/model.ts';
+import { resolveModel, resolveModels, settingsModels } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
 import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
 import { recoverInterruptedProductions } from '../productions/recover.ts';
 import { stopProductionsOnExhaustion } from '../productions/stop.ts';
 import { generatorEventFilter } from '../sentry.ts';
 import { createGeneratorServer } from '../server.ts';
+import { createSettingsStore } from '../settings.ts';
 import { createS3Client, s3UploadStore } from '../storage/s3.ts';
 
 interface SignalSource {
@@ -109,10 +114,19 @@ export async function serve(
     return 1;
   }
   const sentry = initSentry('generator', parsed.SENTRY_DSN, { filter: generatorEventFilter });
-  const models = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, parsed.LLM_API_KEY);
+  const installation = resolveModels(
+    parsed.LLM_MODEL,
+    parsed.LLM_RECIPE_MODELS,
+    parsed.LLM_API_KEY,
+  );
   const imageModel = resolveImageModel(parsed.IMAGE_MODEL, parsed.IMAGE_API_KEY);
   const pool = createPool(parsed.DATABASE_URL, logger);
   const db = createDb(pool);
+  // Um armazenamento só: o que a rota de configuração grava é o que a próxima geração lê.
+  const settingsStore = createSettingsStore(db);
+  const models = settingsModels(settingsStore, installation, (id) =>
+    resolveModel(id, parsed.LLM_API_KEY),
+  );
   const readPublished = createPublishedReader({
     baseUrl: parsed.BACKOFFICE_URL,
     token: parsed.GENERATOR_TOKEN,
@@ -130,6 +144,7 @@ export async function serve(
     settings: {
       installation: { defaultModel: parsed.LLM_MODEL, recipeModels: parsed.LLM_RECIPE_MODELS },
       availability: providerAvailability({ anthropic: parsed.LLM_API_KEY }),
+      store: settingsStore,
     },
   });
   // Sinal antes de a fila subir: não há o que parar.

@@ -29,7 +29,7 @@ import type { UploadImage } from '../backoffice/media-uploads.ts';
 import type { ExecutionLog } from '../executions.ts';
 import { generateImageLogged } from '../llm/generate-image.ts';
 import type { ResolvedImageModel } from '../llm/image.ts';
-import type { ModelSet } from '../llm/model.ts';
+import { MODEL_UNAVAILABLE_MESSAGE, type ModelSet, type ResolvedModel } from '../llm/model.ts';
 import { StageError } from '../pipelines/pipeline.ts';
 import {
   anotherImageRequest,
@@ -121,9 +121,18 @@ export async function regenerateImage(
   // As entradas das duas execuções: o perfil e o pedido livre, como numa geração.
   const inputs: RunInputs = { mode: 'generate', profile, request: asked };
 
+  // O modelo em vigor, lido agora (platform#1252) e antes de abrir a execução.
+  let model: ResolvedModel;
+  try {
+    model = await models.forRecipe(recipe.id);
+  } catch (error) {
+    logger?.error({ err: error, recipe: recipe.id }, 'modelo em vigor indisponível');
+    return { ok: false, code: 'internal', message: MODEL_UNAVAILABLE_MESSAGE };
+  }
+
   const planned = await generateLogged(
     { log, now, timeoutMs: recipeTimeoutMs, logger },
-    models.forRecipe(recipe.id),
+    model,
     { source, recipe: ref, inputs },
     {
       ...buildRecipePrompt(recipe, profile, undefined, undefined, asked),
