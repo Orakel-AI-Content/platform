@@ -66,7 +66,10 @@ gerais no `CLAUDE.md` da raiz.
 - Modelo novo na configuração do provedor de IA: só no `MODEL_CATALOG` de `src/llm/catalog.ts`
   (lista fechada, no formato do `LLM_MODEL`); o preço continua só no `PRICING`. As rotas de
   configuração (`src/routes/settings.ts`) recebem do boot a disponibilidade como booleano, nunca
-  a chave, e a mensagem de recusa não repete o valor recebido.
+  a chave, e a mensagem de recusa não repete o valor recebido. Modelo de imagem novo na
+  configuração: só no `IMAGE_MODEL_CATALOG` do mesmo arquivo (no formato do `IMAGE_MODEL`, de um
+  provedor que o `resolveImageModel` saiba chamar), com o preço só no `IMAGE_PRICE_USD`. Gravar
+  sem `image` nunca apaga a escolha de imagem já salva.
 - Receita nova: módulo em `src/recipes/`, acrescentado a `RECIPES` no `registry.ts`; o schema
   de saída e o id ficam no `@orakel/generator-contract` (o Backoffice também valida a saída).
   Mudou instruções ou formato → suba a `version`. A montagem do pedido continua pura.
