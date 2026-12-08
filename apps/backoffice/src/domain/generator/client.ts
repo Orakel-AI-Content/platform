@@ -19,6 +19,7 @@ import {
   SettingsResponseSchema,
   SiteCostSchema,
   SiteGenerationsSchema,
+  TestCallFailureSchema,
   TestCallRequestSchema,
   TestCallResponseSchema,
   type ArticleCost,
@@ -37,6 +38,8 @@ import {
   type SettingsResponse,
   type SiteCost,
   type SiteGenerations,
+  type TestCallFailureCode,
+  type TestCallRequest,
   type TestCallResponse,
 } from '@orakel/generator-contract';
 import { z } from 'zod';
@@ -111,13 +114,23 @@ export type GeneratorClientOptions = {
  * - `contract`: a resposta não segue o contrato (inclusive em 2xx);
  * - `generator`: o motor respondeu com um erro do contrato (provedor fora do ar, interno…);
  * - `missing_sections`: a receita exige seções do perfil ausentes ou vazias, listadas em
- *   `missingSections` (em "executar receita" e em "outra imagem").
+ *   `missingSections` (em "executar receita" e em "outra imagem");
+ * - `provider`: a chamada de teste de uma escolha de provedor e modelo falhou no provedor. O
+ *   `reason` diz qual foi (`provider_not_available`, `provider_rejected` ou `provider_timeout`)
+ *   e `providerStatus` leva o status HTTP do provedor na recusa (nulo nos outros casos e na
+ *   recusa sem status).
  */
 export type GeneratorFailureKind = 'unreachable' | 'unauthorized' | 'contract' | 'generator';
 
 export type GeneratorFailure =
   | { kind: GeneratorFailureKind; message: string }
-  | { kind: 'missing_sections'; message: string; missingSections: ProfileSectionId[] };
+  | { kind: 'missing_sections'; message: string; missingSections: ProfileSectionId[] }
+  | {
+      kind: 'provider';
+      message: string;
+      reason: TestCallFailureCode;
+      providerStatus: number | null;
+    };
 
 export type GeneratorResult<T> = { ok: true; value: T } | { ok: false; error: GeneratorFailure };
 
@@ -224,16 +237,46 @@ function missingSectionsError(status: string, payload: unknown): GeneratorResult
   };
 }
 
-/** Pede ao motor a chamada de teste ao LLM e devolve texto, modelo e uso já validados. */
+/** Falha da escolha testada vira `provider`, com a razão; o resto segue o `commonError`. */
+function testCallError(status: string, payload: unknown): GeneratorResult<never> {
+  const failure = TestCallFailureSchema.safeParse(payload);
+  if (!failure.success) return commonError(status, payload);
+  const { error } = failure.data;
+  return {
+    ok: false,
+    error: {
+      kind: 'provider',
+      message: `o teste da escolha falhou com ${error.code} (${status}): ${error.message}`,
+      reason: error.code,
+      providerStatus: error.code === 'provider_rejected' ? error.providerStatus : null,
+    },
+  };
+}
+
+/** Provedor e modelo a testar antes de salvar; o modelo vai no formato do catálogo do motor. */
+export type TestCallChoice = Required<Pick<TestCallRequest, 'provider' | 'model'>>;
+
+/**
+ * Pede ao motor a chamada de teste ao LLM e devolve texto, modelo e uso já validados. Sem
+ * `choice`, o motor usa o modelo padrão dele. Com `choice`, testa essa escolha de provedor e
+ * modelo sem gravá-la (workspace#200): a falha no provedor volta como `provider`, com a razão,
+ * e o modelo fora do catálogo como `generator` (bad_request).
+ */
 export async function testCall(
   options: GeneratorClientOptions,
   prompt: string,
+  choice?: TestCallChoice,
 ): Promise<GeneratorResult<TestCallResponse>> {
   return send(options, {
     path: TEST_CALL_PATH,
-    body: TestCallRequestSchema.parse({ prompt }),
+    body: TestCallRequestSchema.parse(
+      choice === undefined
+        ? { prompt }
+        : { prompt, provider: choice.provider, model: choice.model },
+    ),
     defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
     success: TestCallResponseSchema,
+    onError: testCallError,
   });
 }
 
