@@ -43,8 +43,14 @@ import {
 import { z } from 'zod';
 import { EvalEnvSchema } from '../env.ts';
 import type { ExecutionLog } from '../executions.ts';
-import { resolveModel, singleModel, type ResolvedModel } from '../llm/model.ts';
-import { searchFor, type ConsultedPage } from '../llm/search.ts';
+import {
+  PROVIDER_KEY_VARIABLES,
+  ProviderKeyMissingError,
+  resolveModel,
+  singleModel,
+  type ResolvedModel,
+} from '../llm/model.ts';
+import { SearchNotAvailableError, searchFor, type ConsultedPage } from '../llm/search.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import { getRecipe, RECIPES } from '../recipes/registry.ts';
 import { runRecipe, type ReadPublishedTitles, type RunRecipeResult } from '../routes/run-recipe.ts';
@@ -158,13 +164,18 @@ export function resolveEvalModel(
     const variable = fromMap === undefined ? 'LLM_MODEL' : 'LLM_RECIPE_MODELS';
     return {
       ok: false,
-      message: `${variable} usa fixture para a receita ${recipeId}; a avaliação só roda com o modelo real (anthropic:<modelo>)`,
+      message: `${variable} usa fixture para a receita ${recipeId}; a avaliação só roda com o modelo real (anthropic:<modelo> ou openrouter:<fornecedor>/<modelo>)`,
     };
   }
-  if (env.LLM_API_KEY === undefined) {
-    return { ok: false, message: `Defina LLM_API_KEY: a avaliação roda com o modelo real (${id})` };
+  // A chave é a do provedor do modelo; sem ela, a recusa cita a variável desse provedor.
+  try {
+    const keys = { anthropic: env.LLM_API_KEY, openrouter: env.OPENROUTER_API_KEY };
+    return { ok: true, model: resolveModel(id, keys) };
+  } catch (error) {
+    if (!(error instanceof ProviderKeyMissingError)) throw error;
+    const variable = PROVIDER_KEY_VARIABLES[error.provider];
+    return { ok: false, message: `Defina ${variable}: a avaliação roda com o modelo real (${id})` };
   }
-  return { ok: true, model: resolveModel(id, { anthropic: env.LLM_API_KEY }) };
 }
 
 function toStep(comment: string | undefined, result: RunRecipeResult): EvalStep {
@@ -334,6 +345,17 @@ export async function evaluate({
   if (!resolved.ok) {
     error(resolved.message);
     return EXIT_INVALID;
+  }
+
+  // Receita que lê a web com provedor sem busca no motor: recusa antes de qualquer chamada.
+  if (recipe.readsWeb === true) {
+    try {
+      searchFor(resolved.model.provider);
+    } catch (cause) {
+      if (!(cause instanceof SearchNotAvailableError)) throw cause;
+      error(`A receita ${recipe.id} lê a web. ${cause.message}`);
+      return EXIT_INVALID;
+    }
   }
 
   const read = await readCases(path.join(dir, recipe.id, CASES_FILE));

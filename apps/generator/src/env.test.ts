@@ -376,6 +376,64 @@ describe('parseEnv', () => {
       ).toThrow(/LLM_API_KEY/);
     });
 
+    describe('OpenRouter', () => {
+      const MODEL = 'openrouter:fornecedor/modelo-x';
+      const KEY = 'sk-or-chave-do-openrouter';
+
+      it.each([MODEL, 'openrouter:fornecedor/modelo-x.1:variante', 'openrouter:forn_1/modelo_x'])(
+        'aceita %s só com a chave do OpenRouter, sem a LLM_API_KEY',
+        (model) => {
+          const env = parseEnv({ ...FIXTURE, LLM_MODEL: model, OPENROUTER_API_KEY: KEY });
+          expect(env.LLM_MODEL).toBe(model);
+          expect(env.LLM_API_KEY).toBeUndefined();
+        },
+      );
+
+      it.each([undefined, ''])(
+        'sem a chave (%s), acusa OPENROUTER_API_KEY e não a LLM_API_KEY',
+        (key) => {
+          const parse = () => parseEnv({ ...FIXTURE, LLM_MODEL: MODEL, OPENROUTER_API_KEY: key });
+          expect(parse).toThrow(/OPENROUTER_API_KEY/);
+          expect(parse).not.toThrow(/LLM_API_KEY/);
+          expect(parse).not.toThrow(/modelo-x/);
+        },
+      );
+
+      it('a LLM_API_KEY não vale como chave do OpenRouter', () => {
+        expect(() =>
+          parseEnv({ ...FIXTURE, LLM_MODEL: MODEL, LLM_API_KEY: 'chave-do-provedor' }),
+        ).toThrow(/OPENROUTER_API_KEY/);
+      });
+
+      it('com uma receita no OpenRouter, exige a chave dele; com outra na Anthropic, as duas', () => {
+        const recipes = (models: Record<string, string>) => ({
+          ...FIXTURE,
+          LLM_RECIPE_MODELS: JSON.stringify(models),
+        });
+        expect(() => parseEnv(recipes({ example: MODEL }))).toThrow(/OPENROUTER_API_KEY/);
+        expect(
+          parseEnv({ ...recipes({ example: MODEL }), OPENROUTER_API_KEY: KEY }).LLM_RECIPE_MODELS,
+        ).toEqual({ example: MODEL });
+
+        const both = { ...FIXTURE, LLM_MODEL: 'anthropic:claude-haiku-5-5' };
+        const mixed = { ...both, LLM_RECIPE_MODELS: JSON.stringify({ example: MODEL }) };
+        expect(() => parseEnv(mixed)).toThrow(/LLM_API_KEY.*OPENROUTER_API_KEY/s);
+      });
+
+      it.each([
+        'openrouter:modelo-sem-fornecedor',
+        'openrouter:/modelo',
+        'openrouter:fornecedor/',
+        'openrouter:fornecedor/modelo:',
+        'openrouter:fornecedor/modelo:a:b',
+        'openrouter:Fornecedor/Modelo',
+      ])('recusa %s citando LLM_MODEL', (model) => {
+        expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: model, OPENROUTER_API_KEY: KEY })).toThrow(
+          /LLM_MODEL/,
+        );
+      });
+    });
+
     it('recusa provedor desconhecido sem repetir o valor', () => {
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).toThrow(/LLM_MODEL/);
       expect(() => parseEnv({ ...FIXTURE, LLM_MODEL: 'openai:gpt-x' })).not.toThrow(/gpt-x/);

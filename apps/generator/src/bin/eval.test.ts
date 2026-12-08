@@ -156,6 +156,51 @@ describe('resolveEvalModel: só o modelo real', () => {
     expect(result.ok && result.model.id).toBe('anthropic:claude-haiku-5-5');
   });
 
+  describe('OpenRouter', () => {
+    const MODEL = 'openrouter:fornecedor/modelo-x:variante';
+    const KEY = 'sk-or-chave-que-nunca-pode-vazar';
+
+    it('aceita o modelo com a chave do provedor, sem a LLM_API_KEY', () => {
+      const result = resolveEvalModel(
+        { LLM_MODEL: MODEL, OPENROUTER_API_KEY: KEY },
+        EXAMPLE_RECIPE_ID,
+      );
+      expect(result.ok && result.model).toMatchObject({ id: MODEL, provider: 'openrouter' });
+    });
+
+    it.each([
+      ['ausente', { LLM_MODEL: MODEL }],
+      ['vazia', { LLM_MODEL: MODEL, OPENROUTER_API_KEY: '' }],
+      ['só a da Anthropic', { LLM_MODEL: MODEL, LLM_API_KEY: API_KEY }],
+    ])('chave %s: recusa citando OPENROUTER_API_KEY, nunca um valor', (_, env) => {
+      const message = refusal(resolveEvalModel(env, EXAMPLE_RECIPE_ID));
+      expect(message).toContain('OPENROUTER_API_KEY');
+      expect(message).not.toContain('LLM_API_KEY');
+      expect(message).not.toContain(API_KEY);
+    });
+
+    it('a chave do OpenRouter não serve ao modelo da Anthropic', () => {
+      const result = resolveEvalModel(
+        { LLM_MODEL: REAL.LLM_MODEL, OPENROUTER_API_KEY: KEY },
+        EXAMPLE_RECIPE_ID,
+      );
+      expect(refusal(result)).toContain('LLM_API_KEY');
+      expect(refusal(result)).not.toContain(KEY);
+    });
+
+    it('usa o modelo da receita no LLM_RECIPE_MODELS', () => {
+      const result = resolveEvalModel(
+        {
+          ...REAL,
+          OPENROUTER_API_KEY: KEY,
+          LLM_RECIPE_MODELS: JSON.stringify({ [EXAMPLE_RECIPE_ID]: MODEL }),
+        },
+        EXAMPLE_RECIPE_ID,
+      );
+      expect(result.ok && result.model.id).toBe(MODEL);
+    });
+  });
+
   it('variável inválida cita o nome e nunca o valor nem a chave', () => {
     const result = resolveEvalModel({ ...REAL, LLM_MODEL: 'openai:segredo' }, EXAMPLE_RECIPE_ID);
     expect(result.ok).toBe(false);
@@ -512,6 +557,26 @@ describe('evaluate', () => {
     expect(code).toBe(EXIT_INVALID);
     expect(out.lines.join('\n')).toContain('LLM_MODEL');
     await expect(readFile(path.join(dir, EXAMPLE_RECIPE_ID, RESULT_FILE))).rejects.toThrow();
+  });
+
+  it('receita que lê a web com o OpenRouter: recusa nomeando o provedor, sem chamar ninguém', async () => {
+    const out = capture();
+    const code = await evaluate({
+      recipeId: articleResearchRecipe.id,
+      env: {
+        LLM_MODEL: 'openrouter:fornecedor/modelo-x',
+        OPENROUTER_API_KEY: 'sk-or-chave-que-nunca-pode-vazar',
+      },
+      dir,
+      log: out.push,
+      error: out.push,
+    });
+
+    expect(code).toBe(EXIT_INVALID);
+    expect(out.lines.join('\n')).toContain('openrouter');
+    expect(out.lines.join('\n')).not.toContain('sk-or-chave');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await expect(readFile(path.join(dir, articleResearchRecipe.id, RESULT_FILE))).rejects.toThrow();
   });
 
   it('receita desconhecida ou ausente é erro de uso', async () => {
