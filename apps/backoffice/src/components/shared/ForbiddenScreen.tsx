@@ -18,6 +18,7 @@ export const ACTION_LABEL: Record<Action, string> = {
   'content.publish': 'Publicar conteúdo',
   'operations.run': 'Rodar operações',
   'release.promote': 'Promover releases',
+  'generation.configure': 'Configurar o provedor de IA',
 };
 
 const OR = new Intl.ListFormat('pt-BR', { type: 'disjunction' });
