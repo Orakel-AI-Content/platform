@@ -1,7 +1,9 @@
 // Configuração do provedor de IA em vigor (workspace#200), só leitura: a escolha e a origem, o
 // modelo de cada tipo de texto e a disponibilidade de cada provedor, nos cartões e na lista de
-// dados (`InfoList`) já portados do Ecme. Sem estado: serve ao Server Component da página. A
-// resposta do motor nunca leva chave de provedor; aqui só aparecem nomes e modelos.
+// dados (`InfoList`) já portados do Ecme. O cartão "Imagem" (workspace#205) tem origem própria: a
+// configuração pode estar salva com a imagem ainda na da instalação. Sem estado: serve ao Server
+// Component da página. A resposta do motor nunca leva chave de provedor; aqui só aparecem nomes
+// e modelos.
 import { InfoField, InfoList } from '@/components/shared/InfoList';
 import { formatDateTime } from '@/components/shared/siteLabels.ts';
 import { StateTag } from '@/components/sites/SiteStatus';
@@ -16,7 +18,8 @@ import type { SettingsResponse } from '@orakel/generator-contract';
 export const PROVIDER_SETTINGS_TIME_ZONE = 'America/Sao_Paulo';
 
 export function ProviderSettingsView({ settings }: { settings: SettingsResponse }) {
-  const { current, providers } = settings;
+  const { current, providers, imageProviders } = settings;
+  const { image } = current;
   const recipes = Object.entries(current.recipeModels).sort(([a], [b]) => a.localeCompare(b));
   return (
     <div className="flex flex-col gap-4">
@@ -69,6 +72,37 @@ export function ProviderSettingsView({ settings }: { settings: SettingsResponse 
         </h2>
         <ul aria-labelledby="provider-settings-providers" className="space-y-2">
           {providers.map((provider) => (
+            <li key={provider.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span>{PROVIDER_LABEL[provider.id]}</span>
+              <StateTag color={provider.available ? 'bg-success' : 'bg-gray-400'}>
+                {provider.available ? 'Disponível' : 'Sem chave'}
+              </StateTag>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <Card>
+        <h2 id="provider-settings-image" className="mb-4 text-lg font-semibold">
+          Imagem
+        </h2>
+        <InfoList className="sm:grid-cols-2">
+          <InfoField label="Origem da imagem">
+            {image.origin === 'saved' ? 'Configuração salva' : 'Configuração da instalação'}
+          </InfoField>
+          <InfoField label="Provedor de imagem">{PROVIDER_LABEL[image.provider]}</InfoField>
+          <InfoField label="Modelo de imagem">{image.model}</InfoField>
+        </InfoList>
+        {image.origin === 'installation' && (
+          <p className="mt-4 text-sm">
+            Ninguém salvou uma escolha de imagem ainda: valem o provedor e o modelo definidos na
+            instalação do motor.
+          </p>
+        )}
+        <h3 id="provider-settings-image-providers" className="mt-6 mb-2 font-semibold">
+          Provedores de imagem
+        </h3>
+        <ul aria-labelledby="provider-settings-image-providers" className="space-y-2">
+          {imageProviders.map((provider) => (
             <li key={provider.id} className="flex flex-wrap items-center justify-between gap-2">
               <span>{PROVIDER_LABEL[provider.id]}</span>
               <StateTag color={provider.available ? 'bg-success' : 'bg-gray-400'}>

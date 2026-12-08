@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ProviderSettingsView } from './ProviderSettingsView.tsx';
 
 // Tela do provedor de IA (workspace#200), só leitura: a configuração em vigor, a origem, quem
-// alterou e quando, o modelo por tipo de texto e cada provedor como disponível ou sem chave.
+// alterou e quando, o modelo por tipo de texto e cada provedor como disponível ou sem chave. O
+// cartão "Imagem" (workspace#205) mostra a escolha de imagem em vigor, com origem própria.
 
 afterEach(cleanup);
 
@@ -88,5 +89,51 @@ describe('ProviderSettingsView', () => {
       'OpenAISem chave',
       'OpenRouterSem chave',
     ]);
+  });
+
+  it('imagem da instalação: marcada como tal, mesmo com a configuração de texto salva', () => {
+    render(<ProviderSettingsView settings={saved} />);
+    expect(field('Origem')?.textContent).toBe('Configuração salva');
+    expect(field('Origem da imagem')?.textContent).toBe('Configuração da instalação');
+    expect(field('Provedor de imagem')?.textContent).toBe('Simulado (fixture)');
+    expect(field('Modelo de imagem')?.textContent).toBe('fixture');
+    expect(screen.getByText(/Ninguém salvou uma escolha de imagem ainda/)).toBeTruthy();
+  });
+
+  it('imagem salva: o provedor e o modelo escolhidos, ao lado de quem alterou e quando', () => {
+    const model = 'openrouter:black-forest-labs/flux-3-1-image';
+    render(
+      <ProviderSettingsView
+        settings={{
+          ...saved,
+          current: { ...saved.current, image: { origin: 'saved', provider: 'openrouter', model } },
+        }}
+      />,
+    );
+    expect(field('Origem da imagem')?.textContent).toBe('Configuração salva');
+    expect(field('Provedor de imagem')?.textContent).toBe('OpenRouter');
+    expect(field('Modelo de imagem')?.textContent).toBe(model);
+    expect(screen.queryByText(/Ninguém salvou uma escolha de imagem ainda/)).toBeNull();
+    expect(field('Alterado por último')?.textContent).toContain('admin@exemplo.com em 08/12/2026');
+  });
+
+  it('cada provedor de imagem como disponível ou sem chave', () => {
+    render(
+      <ProviderSettingsView
+        settings={{
+          ...saved,
+          imageProviders: [
+            { id: 'openrouter', available: true, models: [] },
+            { id: 'google', available: false, models: [] },
+          ],
+        }}
+      />,
+    );
+    const list = screen.getByRole('list', { name: 'Provedores de imagem' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['OpenRouterDisponível', 'GoogleSem chave']);
   });
 });
