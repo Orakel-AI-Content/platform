@@ -5,6 +5,7 @@
 //   saúde           motor → Backoffice   HealthSchema
 //   chamada de teste Backoffice → motor  TestCallRequestSchema
 //                    motor → Backoffice  TestCallResponseSchema
+//                    falha               TestCallErrorResponseSchema (com escolha no pedido)
 //   executar receita Backoffice → motor  RunRecipeRequestSchema (geração ou ajuste)
 //                    motor → Backoffice  RunRecipeResponseSchema
 //                    falha               RunRecipeErrorResponseSchema
@@ -31,9 +32,32 @@ export const HealthSchema = z.object({
 });
 export type Health = z.infer<typeof HealthSchema>;
 
-export const TestCallRequestSchema = z.object({
-  prompt: z.string().trim().min(1).max(4000),
-});
+/**
+ * Provedores de IA que a configuração pode escolher (workspace#200). `fixture` não entra: é o
+ * modo simulado da instalação, nunca uma escolha.
+ */
+export const SETTINGS_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
+export const SettingsProviderSchema = z.enum(SETTINGS_PROVIDERS);
+export type SettingsProvider = z.infer<typeof SettingsProviderSchema>;
+
+/** Modelo no formato do `LLM_MODEL` do motor: `<provedor>:<modelo>` ou `fixture`. */
+export const SETTINGS_MODEL_MAX_LENGTH = 200;
+export const SettingsModelSchema = z.string().min(1).max(SETTINGS_MODEL_MAX_LENGTH);
+
+/**
+ * Pedido da chamada de teste. `provider` e `model` são a escolha a testar antes de salvar
+ * (workspace#200) e vão sempre juntos; sem eles, o motor usa o modelo padrão dele.
+ */
+export const TestCallRequestSchema = z
+  .object({
+    prompt: z.string().trim().min(1).max(4000),
+    provider: SettingsProviderSchema.optional(),
+    model: SettingsModelSchema.optional(),
+  })
+  .refine(
+    ({ provider, model }) => (provider === undefined) === (model === undefined),
+    'provider e model vão juntos',
+  );
 export type TestCallRequest = z.infer<typeof TestCallRequestSchema>;
 
 /** Uso em tokens, separado por tipo porque o provedor cobra cada um por um preço. */
@@ -422,6 +446,37 @@ export const ErrorResponseSchema = z.object({
   }),
 });
 export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
+
+/**
+ * Falha da chamada de teste feita com uma escolha (`provider` e `model` no pedido), para a tela
+ * dizer a razão sem ler texto: o provedor não está disponível no motor (sem chave ou sem
+ * implementação), o provedor recusou a chamada (`providerStatus` é o status HTTP dele, ou nulo
+ * quando não houve) ou o provedor não respondeu no prazo. Schema próprio, fora de ERROR_CODES:
+ * a chamada sem escolha e as outras rotas seguem com o erro comum.
+ */
+export const TEST_CALL_FAILURE_CODES = [
+  'provider_not_available',
+  'provider_rejected',
+  'provider_timeout',
+] as const;
+export type TestCallFailureCode = (typeof TEST_CALL_FAILURE_CODES)[number];
+
+export const TestCallFailureSchema = z.object({
+  error: z.discriminatedUnion('code', [
+    z.object({ code: z.literal('provider_not_available'), message: z.string().min(1) }),
+    z.object({
+      code: z.literal('provider_rejected'),
+      message: z.string().min(1),
+      providerStatus: z.number().int().nullable(),
+    }),
+    z.object({ code: z.literal('provider_timeout'), message: z.string().min(1) }),
+  ]),
+});
+export type TestCallFailure = z.infer<typeof TestCallFailureSchema>;
+
+/** Qualquer falha da chamada de teste: a da escolha testada ou um erro comum. */
+export const TestCallErrorResponseSchema = z.union([TestCallFailureSchema, ErrorResponseSchema]);
+export type TestCallErrorResponse = z.infer<typeof TestCallErrorResponseSchema>;
 
 /**
  * Seção do perfil exigida pela receita e ausente ou vazia: a geração não roda e a tela mostra
@@ -946,18 +1001,6 @@ export const SiteGenerationsSchema = z
   )
   .refine(groupsMatchLines, 'totais por grupo diferentes das linhas');
 export type SiteGenerations = z.infer<typeof SiteGenerationsSchema>;
-
-/**
- * Provedores de IA que a configuração pode escolher (workspace#200). `fixture` não entra: é o
- * modo simulado da instalação, nunca uma escolha.
- */
-export const SETTINGS_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
-export const SettingsProviderSchema = z.enum(SETTINGS_PROVIDERS);
-export type SettingsProvider = z.infer<typeof SettingsProviderSchema>;
-
-/** Modelo no formato do `LLM_MODEL` do motor: `<provedor>:<modelo>` ou `fixture`. */
-export const SETTINGS_MODEL_MAX_LENGTH = 200;
-export const SettingsModelSchema = z.string().min(1).max(SETTINGS_MODEL_MAX_LENGTH);
 
 /** Modelo por receita, pelo id dela; a receita fora do mapa usa o modelo padrão. */
 export const SettingsRecipeModelsSchema = z.record(z.string().min(1).max(100), SettingsModelSchema);

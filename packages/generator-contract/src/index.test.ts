@@ -73,6 +73,9 @@ import {
   SiteProfileRecipeOutputSchema,
   SUGGESTIONS_MAX_COUNT,
   SUMMARY_MAX_LENGTH,
+  TEST_CALL_FAILURE_CODES,
+  TestCallErrorResponseSchema,
+  TestCallFailureSchema,
   TestCallRequestSchema,
   TestCallResponseSchema,
   REGENERATE_IMAGE_ALT_MAX_LENGTH,
@@ -113,6 +116,52 @@ describe('pedido da chamada de teste', () => {
     expect(TestCallRequestSchema.safeParse({ prompt: '' }).success).toBe(false);
     expect(TestCallRequestSchema.safeParse({ prompt: '   ' }).success).toBe(false);
     expect(TestCallRequestSchema.safeParse({ prompt: 'a'.repeat(4001) }).success).toBe(false);
+  });
+});
+
+describe('escolha a testar na chamada de teste', () => {
+  const choice = { provider: 'anthropic', model: 'anthropic:claude-haiku-5-5' };
+
+  it('aceita o prompt com provedor e modelo', () => {
+    expect(TestCallRequestSchema.parse({ prompt: 'oi', ...choice })).toEqual({
+      prompt: 'oi',
+      ...choice,
+    });
+  });
+
+  it('recusa só o provedor, só o modelo e provedor fora da lista', () => {
+    const only = (extra: object) => TestCallRequestSchema.safeParse({ prompt: 'oi', ...extra });
+    expect(only({ provider: 'anthropic' }).success).toBe(false);
+    expect(only({ model: choice.model }).success).toBe(false);
+    expect(only({ ...choice, provider: 'fixture' }).success).toBe(false);
+    expect(only({ ...choice, model: '' }).success).toBe(false);
+  });
+});
+
+describe('falha da chamada de teste com escolha', () => {
+  const failure = (error: object) => TestCallFailureSchema.safeParse({ error });
+
+  it('aceita os três códigos, e o status do provedor só na recusa', () => {
+    expect(failure({ code: 'provider_not_available', message: 'x' }).success).toBe(true);
+    expect(failure({ code: 'provider_timeout', message: 'x' }).success).toBe(true);
+    expect(failure({ code: 'provider_rejected', message: 'x', providerStatus: 401 }).success).toBe(
+      true,
+    );
+    expect(failure({ code: 'provider_rejected', message: 'x', providerStatus: null }).success).toBe(
+      true,
+    );
+    expect(failure({ code: 'provider_rejected', message: 'x' }).success).toBe(false);
+  });
+
+  it('não se confunde com o erro comum, que segue sem os códigos novos', () => {
+    for (const code of TEST_CALL_FAILURE_CODES) {
+      expect(ErrorResponseSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(false);
+    }
+    expect(failure({ code: 'provider_unavailable', message: 'x' }).success).toBe(false);
+    expect(
+      TestCallErrorResponseSchema.parse({ error: { code: 'bad_request', message: 'x' } }).error
+        .code,
+    ).toBe('bad_request');
   });
 });
 
