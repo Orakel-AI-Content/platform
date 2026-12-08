@@ -124,7 +124,11 @@ export async function serve(
     openrouter: parsed.OPENROUTER_API_KEY,
   };
   const installation = resolveModels(parsed.LLM_MODEL, parsed.LLM_RECIPE_MODELS, providerKeys);
-  const imageModel = resolveImageModel(parsed.IMAGE_MODEL, parsed.IMAGE_API_KEY);
+  // A imagem pelo OpenRouter usa a chave dos textos; a do Google tem a dela (ADR 0037 e 0042).
+  const imageModel = resolveImageModel(parsed.IMAGE_MODEL, {
+    google: parsed.IMAGE_API_KEY,
+    openrouter: parsed.OPENROUTER_API_KEY,
+  });
   const pool = createPool(parsed.DATABASE_URL, logger);
   const db = createDb(pool);
   // Um armazenamento só: o que a rota de configuração grava é o que a próxima geração lê.

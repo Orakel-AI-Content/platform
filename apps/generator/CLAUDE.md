@@ -7,7 +7,7 @@ gerais no `CLAUDE.md` da raiz.
 
 ## Comandos (rodar nesta pasta)
 
-- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN`, `BACKOFFICE_URL`, `GENERATOR_TOKEN`, `DATABASE_URL`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, fora de `LLM_MODEL=fixture`, `LLM_API_KEY` e, fora de `IMAGE_MODEL=fixture`, `IMAGE_API_KEY`; ver `.env.example` da raiz)
+- Subir: `pnpm start` (exige `GENERATOR_SERVICE_TOKEN`, `BACKOFFICE_URL`, `GENERATOR_TOKEN`, `DATABASE_URL`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, fora de `LLM_MODEL=fixture`, `LLM_API_KEY`, com `IMAGE_MODEL=google:…`, `IMAGE_API_KEY` e, com `IMAGE_MODEL=openrouter:…`, `OPENROUTER_API_KEY`; ver `.env.example` da raiz)
 - Conferir o ambiente (o que o deploy roda): `node src/bin/check-env.ts generator`
 - Imagem (pela raiz): `docker buildx bake --file docker/docker-bake.hcl generator`
 - Testar: `pnpm test` · lint / tipos: `pnpm lint` · `pnpm typecheck`
@@ -62,7 +62,11 @@ gerais no `CLAUDE.md` da raiz.
   (`src/llm/image.ts`) e entra com o preço por imagem em `IMAGE_PRICE_USD`. O do Google
   (`src/llm/image-google.ts`, ADR 0037 da raiz) recebe a `IMAGE_API_KEY` só por parâmetro e chama
   com `maxRetries: 0`; modelo ou preço novo do Google muda a tabela e, se mudar a forma de
-  cobrar, a ADR.
+  cobrar, a ADR. O do OpenRouter (`src/llm/image-openrouter.ts`, ADR 0042 da raiz) recebe a
+  `OPENROUTER_API_KEY` dos textos só por parâmetro, chama o endpoint de imagens por `fetch`, uma
+  vez, e devolve o custo informado (`usage.cost`) em `costUsd`: a chamada registrada grava esse
+  valor e só cai no preço de tabela quando ele não vem. Não leia o corpo de uma recusa: só o
+  status sai do provedor.
 - Modelo novo na configuração do provedor de IA: só no `MODEL_CATALOG` de `src/llm/catalog.ts`
   (lista fechada, no formato do `LLM_MODEL`); o preço continua só no `PRICING`. As rotas de
   configuração (`src/routes/settings.ts`) recebem do boot a disponibilidade como booleano, nunca

@@ -254,6 +254,21 @@ describe('node src/bin/serve.ts', { timeout: 20_000 }, () => {
     expect(motor.output()).not.toContain('motor no ar');
     expect(motor.output()).not.toContain('chave-do-processo-ignorada');
   });
+
+  it('com imagem pelo OpenRouter e sem OPENROUTER_API_KEY não sobe, e a IMAGE_API_KEY não a substitui', async () => {
+    const motor = start({
+      GENERATOR_SERVICE_TOKEN: TOKEN,
+      DATABASE_URL,
+      ...BACKOFFICE,
+      LLM_MODEL: 'fixture',
+      IMAGE_MODEL: 'openrouter:google/gemini-imagem-de-teste-1.0',
+      IMAGE_API_KEY: 'chave-do-google-que-nao-serve-aqui',
+    });
+    expect(await motor.exited).not.toBe(0);
+    expect(motor.output()).toContain('OPENROUTER_API_KEY');
+    expect(motor.output()).not.toContain('motor no ar');
+    expect(motor.output()).not.toContain('chave-do-google-que-nao-serve-aqui');
+  });
 });
 
 describe('closeOnSignal', () => {
