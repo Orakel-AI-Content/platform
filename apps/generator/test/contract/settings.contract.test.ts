@@ -7,7 +7,7 @@ import { migrateGenerator } from '../../src/bin/migrate.ts';
 import { createDb, type Db } from '../../src/db/client.ts';
 import { settings } from '../../src/db/schema.ts';
 import { DEFAULT_LLM_MODEL } from '../../src/env.ts';
-import { providerAvailability } from '../../src/llm/catalog.ts';
+import { imageProviderAvailability, providerAvailability } from '../../src/llm/catalog.ts';
 import { resolveModel, singleModel } from '../../src/llm/model.ts';
 import { exampleRecipe } from '../../src/recipes/example.ts';
 import { SETTINGS_PATH } from '../../src/routes/settings.ts';
@@ -20,7 +20,11 @@ import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
 const TOKEN = 'token-do-backoffice-para-o-motor-0001';
 const API_KEY = 'sk-ant-chave-que-nunca-pode-vazar';
+const OPENROUTER_KEY = 'sk-or-chave-que-nunca-pode-vazar';
 const UNPRICED = 'anthropic:claude-sonnet-5-5';
+const IMAGE_MODEL = 'google:gemini-nano-banana-2.1';
+const INSTALLATION_IMAGE = { origin: 'installation', provider: 'google', model: IMAGE_MODEL };
+const image = { provider: 'openrouter', model: 'openrouter:black-forest-labs/flux-3-1-image' };
 
 let temp: TempDatabase;
 let db: Db;
@@ -43,8 +47,14 @@ beforeAll(async () => {
     undefined,
     {
       settings: {
-        installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {} },
+        installation: {
+          defaultModel: DEFAULT_LLM_MODEL,
+          recipeModels: {},
+          imageModel: IMAGE_MODEL,
+        },
         availability: providerAvailability({ anthropic: API_KEY }),
+        // Só o OpenRouter tem chave de imagem: o Google fica indisponível.
+        imageAvailability: imageProviderAvailability({ openrouter: OPENROUTER_KEY }),
       },
     },
   );
@@ -110,7 +120,81 @@ describe('generator.settings', () => {
       provider: 'anthropic',
       defaultModel: DEFAULT_LLM_MODEL,
       recipeModels: {},
+      image: INSTALLATION_IMAGE,
     });
+  });
+
+  it('grava a escolha de imagem nas colunas dela e a devolve como salva', async () => {
+    const saved = await call('PUT', { ...first, image });
+    expect(saved.status).toBe(200);
+    expect(SettingsResponseSchema.parse(saved.body).current).toMatchObject({
+      origin: 'saved',
+      image: { origin: 'saved', ...image },
+      savedBy: first.savedBy,
+    });
+    const rows = await db.select().from(settings);
+    expect(rows[0]).toMatchObject({ imageProvider: image.provider, imageModel: image.model });
+    expect(await createSettingsStore(db).read()).toMatchObject({ image });
+  });
+
+  it('o pedido sem imagem não apaga a escolha de imagem já salva', async () => {
+    await call('PUT', { ...first, image });
+    const again = await call('PUT', second);
+    expect(again.status).toBe(200);
+    expect(SettingsResponseSchema.parse(again.body).current).toMatchObject({
+      ...second,
+      image: { origin: 'saved', ...image },
+    });
+    const rows = await db.select().from(settings);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ imageProvider: image.provider, imageModel: image.model });
+  });
+
+  it('a linha gravada antes da escolha de imagem é lida e cai no IMAGE_MODEL da instalação', async () => {
+    // Como a migração 0003 a deixava: sem as colunas de imagem no INSERT.
+    await temp.pool.query(
+      `insert into generator.settings (provider, default_model, recipe_models, saved_by, saved_at)
+       values ('anthropic', $1, '{}', 'antiga@exemplo.com', now())`,
+      [DEFAULT_LLM_MODEL],
+    );
+    expect(await createSettingsStore(db).read()).toMatchObject({ image: null });
+    const read = await call('GET');
+    expect(read.status).toBe(200);
+    expect(SettingsResponseSchema.parse(read.body).current).toMatchObject({
+      origin: 'saved',
+      savedBy: 'antiga@exemplo.com',
+      image: INSTALLATION_IMAGE,
+    });
+  });
+
+  it('as colunas de imagem só aceitam provedor da lista e as duas juntas', async () => {
+    const insert = (provider: string | null, model: string | null) =>
+      temp.pool.query(
+        `insert into generator.settings
+           (provider, default_model, recipe_models, image_provider, image_model, saved_by, saved_at)
+         values ('anthropic', 'anthropic:x', '{}', $1, $2, 'a@exemplo.com', now())`,
+        [provider, model],
+      );
+    await expect(insert('fixture', 'fixture')).rejects.toThrow(/settings_image_provider_check/);
+    await expect(insert('google', null)).rejects.toThrow(/settings_image_pair_check/);
+    await expect(insert(null, IMAGE_MODEL)).rejects.toThrow(/settings_image_pair_check/);
+  });
+
+  it('escolha de imagem recusada não grava nem altera a linha existente', async () => {
+    await call('PUT', { ...first, image });
+    for (const refusedImage of [
+      { provider: 'google', model: IMAGE_MODEL },
+      { provider: 'openrouter', model: 'openrouter:modelo/fora-da-lista' },
+    ]) {
+      const refused = await call('PUT', { ...second, image: refusedImage });
+      expect(refused.status).toBe(400);
+      const { error } = ErrorResponseSchema.parse(refused.body);
+      expect(error.code).toBe('bad_request');
+      expect(error.message).not.toContain(refusedImage.model);
+    }
+    const rows = await db.select().from(settings);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ...first, imageModel: image.model });
   });
 
   it('duas gravações deixam uma linha só, com a escolha, o autor e a data da segunda', async () => {
@@ -150,10 +234,11 @@ describe('generator.settings', () => {
   });
 
   it('a linha gravada não tem a chave do provedor nem o token de serviço', async () => {
-    await call('PUT', second);
+    await call('PUT', { ...second, image });
     const { rows } = await temp.pool.query('select * from generator.settings');
     const stored = JSON.stringify(rows);
     expect(stored).not.toContain(API_KEY);
+    expect(stored).not.toContain(OPENROUTER_KEY);
     expect(stored).not.toContain(TOKEN);
   });
 });

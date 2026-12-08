@@ -46,7 +46,7 @@ import { createExecutionLog } from '../executions.ts';
 import { startQueueRunner } from '../jobs/runner.ts';
 import { GENERATOR_CRONTAB, generatorTasks } from '../jobs/task-list.ts';
 import { resolveImageModel } from '../llm/image.ts';
-import { providerAvailability } from '../llm/catalog.ts';
+import { imageProviderAvailability, providerAvailability } from '../llm/catalog.ts';
 import { resolveModel, resolveModels, settingsModels, type ProviderKeys } from '../llm/model.ts';
 import { admitQueued } from '../productions/admission.ts';
 import { createStopNotifier, noStopNotice } from '../productions/notify-stop.ts';
@@ -150,8 +150,17 @@ export async function serve(
     uploadImage: createImageUploader(uploadStore, mediaUploads),
     // A configuração do provedor recebe só se há chave, nunca a chave.
     settings: {
-      installation: { defaultModel: parsed.LLM_MODEL, recipeModels: parsed.LLM_RECIPE_MODELS },
+      installation: {
+        defaultModel: parsed.LLM_MODEL,
+        recipeModels: parsed.LLM_RECIPE_MODELS,
+        imageModel: parsed.IMAGE_MODEL,
+      },
       availability: providerAvailability(providerKeys),
+      // As mesmas chaves do `imageModel` acima: a dos textos no OpenRouter, a IMAGE_API_KEY no Google.
+      imageAvailability: imageProviderAvailability({
+        openrouter: parsed.OPENROUTER_API_KEY,
+        google: parsed.IMAGE_API_KEY,
+      }),
       store: settingsStore,
       // O teste de uma escolha recebe o modelo já resolvido, com a chave dentro.
       resolveModel: (modelId) => resolveModel(modelId, providerKeys),

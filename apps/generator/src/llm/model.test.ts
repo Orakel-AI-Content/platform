@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SavedSettings } from '../settings.ts';
+import type { SettingsToSave } from '../settings.ts';
 import { memorySettingsStore } from '../testing/memory-settings.ts';
 import {
   modelOrMissingKey,
@@ -110,7 +110,7 @@ describe('settingsModels', () => {
   const OPUS = 'anthropic:claude-opus-5-5';
   const KEY = 'sk-ant-chave-que-nunca-pode-vazar';
 
-  const saved = (changes: Partial<SavedSettings> = {}): SavedSettings => ({
+  const saved = (changes: Partial<SettingsToSave> = {}): SettingsToSave => ({
     provider: 'anthropic',
     defaultModel: SONNET,
     recipeModels: {},
