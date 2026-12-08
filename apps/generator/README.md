@@ -33,33 +33,33 @@ de corpo por rota: 64 KiB na chamada de teste e na gravação da configuração,
 
 ## Variáveis
 
-| Variável                            | Padrão                       | Uso                                                                                                                       |
-| ----------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `GENERATOR_SERVICE_TOKEN`           | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)                                                                   |
-| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna: ler o publicado e entregar                                                                    |
-| `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)                                                                   |
-| `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice                                                                              |
-| `S3_ENDPOINT`                       | —                            | Armazenamento de mídia (SeaweedFS no local, R2), o mesmo do Backoffice                                                    |
-| `S3_ACCESS_KEY_ID`                  | —                            | Chave própria do motor (em produção, `GENERATOR_S3_ACCESS_KEY_ID`)                                                        |
-| `S3_SECRET_ACCESS_KEY`              | —                            | Segredo próprio do motor (em produção, `GENERATOR_S3_SECRET_ACCESS_KEY`)                                                  |
-| `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                                                                                         |
-| `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem)                                                                |
-| `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede), `anthropic:<modelo>` ou `openrouter:<fornecedor>/<modelo>`                                          |
-| `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                                                                  |
-| `LLM_API_KEY`                       | —                            | Chave da Anthropic; obrigatória com modelo dela na instalação                                                             |
-| `OPENAI_API_KEY`                    | —                            | Chave da OpenAI; opcional (`GENERATOR_OPENAI_API_KEY` no compose)                                                         |
-| `OPENROUTER_API_KEY`                | —                            | Chave do OpenRouter (`GENERATOR_OPENROUTER_API_KEY` no compose); obrigatória com modelo dele em texto ou em `IMAGE_MODEL` |
-| `IMAGE_MODEL`                       | `fixture`                    | `fixture`, `google:gemini-<modelo>` ou `openrouter:<fornecedor>/<modelo>`                                                 |
-| `IMAGE_API_KEY`                     | —                            | Chave do Google para imagem; obrigatória com `IMAGE_MODEL=google:…`                                                       |
-| `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                                                                     |
-| `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                                                                  |
-| `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para                                                 |
-| `ARTICLE_BODY_IMAGES_MAX`           | `2`                          | Máximo de imagens no corpo de um artigo (0 a 10), o mesmo para todo site                                                  |
-| `PRODUCTION_STALL_MINUTES`          | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`)                                                              |
-| `SENTRY_DSN`                        | vazio                        | Projeto do motor no Sentry; vazio desliga o envio dos erros                                                               |
-| `SLACK_WEBHOOK_URL`                 | vazio                        | Incoming Webhook (`https`) do aviso de produção parada; vazio, não avisa                                                  |
-| `HEARTBEAT_BASE_URL`                | vazio                        | Healthchecks.io, sem o nome do sinal; vazio, o sinal `generator` não sai                                                  |
-| `LOG_LEVEL`                         | `info`                       | Nível do pino                                                                                                             |
+| Variável                            | Padrão                       | Uso                                                                                                              |
+| ----------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GENERATOR_SERVICE_TOKEN`           | —                            | Bearer que o Backoffice manda ao motor (32+ caracteres)                                                          |
+| `BACKOFFICE_URL`                    | —                            | Backoffice na rede interna: ler o publicado e entregar                                                           |
+| `GENERATOR_TOKEN`                   | —                            | Bearer que o motor manda ao Backoffice (32+ caracteres)                                                          |
+| `DATABASE_URL`                      | —                            | Postgres do motor; a mesma URL do Backoffice                                                                     |
+| `S3_ENDPOINT`                       | —                            | Armazenamento de mídia (SeaweedFS no local, R2), o mesmo do Backoffice                                           |
+| `S3_ACCESS_KEY_ID`                  | —                            | Chave própria do motor (em produção, `GENERATOR_S3_ACCESS_KEY_ID`)                                               |
+| `S3_SECRET_ACCESS_KEY`              | —                            | Segredo próprio do motor (em produção, `GENERATOR_S3_SECRET_ACCESS_KEY`)                                         |
+| `GENERATOR_PORT`                    | `3100`                       | Porta do servidor                                                                                                |
+| `GENERATOR_VERSION`                 | `local`                      | Versão devolvida pela saúde (em produção, a tag da imagem)                                                       |
+| `LLM_MODEL`                         | `anthropic:claude-haiku-5-5` | `fixture` (sem rede), `anthropic:<modelo>`, `openai:<modelo>` ou `openrouter:<fornecedor>/<modelo>`              |
+| `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                                                         |
+| `LLM_API_KEY`                       | —                            | Chave da Anthropic; obrigatória com modelo `anthropic:` na instalação                                            |
+| `OPENAI_API_KEY`                    | —                            | Chave da OpenAI (`GENERATOR_OPENAI_API_KEY`); idem com modelo `openai:`                                          |
+| `OPENROUTER_API_KEY`                | —                            | Chave do OpenRouter (`GENERATOR_OPENROUTER_API_KEY`); idem com modelo `openrouter:` em texto ou em `IMAGE_MODEL` |
+| `IMAGE_MODEL`                       | `fixture`                    | `fixture`, `google:gemini-<modelo>` ou `openrouter:<fornecedor>/<modelo>`                                        |
+| `IMAGE_API_KEY`                     | —                            | Chave do Google para imagem; obrigatória com `IMAGE_MODEL=google:…`                                              |
+| `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                                                            |
+| `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                                                         |
+| `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para                                        |
+| `ARTICLE_BODY_IMAGES_MAX`           | `2`                          | Máximo de imagens no corpo de um artigo (0 a 10), o mesmo para todo site                                         |
+| `PRODUCTION_STALL_MINUTES`          | `60`                         | Minutos sem etapa concluída até a produção parar (`stalled`)                                                     |
+| `SENTRY_DSN`                        | vazio                        | Projeto do motor no Sentry; vazio desliga o envio dos erros                                                      |
+| `SLACK_WEBHOOK_URL`                 | vazio                        | Incoming Webhook (`https`) do aviso de produção parada; vazio, não avisa                                         |
+| `HEARTBEAT_BASE_URL`                | vazio                        | Healthchecks.io, sem o nome do sinal; vazio, o sinal `generator` não sai                                         |
+| `LOG_LEVEL`                         | `info`                       | Nível do pino                                                                                                    |
 
 Ambiente inválido: o processo sai com código 1 e uma linha `fatal` que cita cada variável com
 problema, nunca o valor.
@@ -69,8 +69,8 @@ problema, nunca o valor.
 Cada receita roda no modelo do `LLM_RECIPE_MODELS` (JSON `{"<receita>":"<modelo>"}`), ou no
 `LLM_MODEL` quando o mapa não a cita. As chaves são os ids do registro
 (`src/recipes/registry.ts`); receita inexistente ou modelo fora do formato barram o boot e o
-`check-env`. A `LLM_API_KEY` só é dispensada quando o padrão e todos os modelos do mapa são
-`fixture`. A chamada de teste (`/v1/test-call`) usa o `LLM_MODEL`, a não ser que o pedido traga
+`check-env`. Cada modelo exige a chave do provedor dele (`LLM_API_KEY` para `anthropic:`,
+`OPENAI_API_KEY` para `openai:`); `fixture` dispensa todas. A chamada de teste (`/v1/test-call`) usa o `LLM_MODEL`, a não ser que o pedido traga
 `provider` e `model`: aí ela testa essa escolha, do catálogo de um provedor disponível, sem
 gravá-la e sem registrar a execução. A resposta de "executar receita" informa o modelo que a
 respondeu.
@@ -89,9 +89,9 @@ com modelo fora do catálogo e com `fixture` como provedor. Junto vão os três 
 (Anthropic, OpenAI e OpenRouter), cada um com a disponibilidade e a lista de modelos.
 
 Um provedor só fica disponível com chave no ambiente **e** implementação no motor: hoje são a
-Anthropic, com `LLM_API_KEY`, e o OpenRouter, com `OPENROUTER_API_KEY`; a OpenAI sai indisponível
-e sem modelos. O OpenRouter tem um conjunto inicial pequeno de modelos, ainda sem preço: a
-execução com eles fica com o custo desconhecido (nulo), não zero. A disponibilidade é calculada no boot (`providerAvailability`, em `src/llm/catalog.ts`) e chega ao
+Anthropic, com `LLM_API_KEY`, a OpenAI, com `OPENAI_API_KEY`, e o OpenRouter, com
+`OPENROUTER_API_KEY`. Os modelos da OpenAI e do OpenRouter são um conjunto inicial, ainda sem
+preço: o custo dessas execuções fica desconhecido (nulo), não zero. A disponibilidade é calculada no boot (`providerAvailability`, em `src/llm/catalog.ts`) e chega ao
 servidor como booleano: a chave não passa pelas rotas de configuração.
 
 A lista de modelos é fechada: o catálogo `MODEL_CATALOG` de `src/llm/catalog.ts`, no formato do
@@ -124,17 +124,17 @@ segundo `:` (`openrouter:<fornecedor>/<modelo>:<variante>`). O `resolveModel` se
 primeiro `:`: o resto vai inteiro ao provedor (`@openrouter/ai-sdk-provider`), e a execução
 guarda `openrouter:` mais o modelo que respondeu. A chamada é a mesma das outras
 (`src/recipes/generate.ts`): saída estruturada, uma tentativa só e os mesmos erros do contrato.
-O OpenRouter ainda não tem busca na web no motor: a etapa de uma produção e a avaliação de uma
+A OpenAI e o OpenRouter ainda não têm busca na web no motor: a etapa de uma produção e a avaliação de uma
 receita que lê a web (`readsWeb`) falham com o erro que nomeia o provedor, antes de abrir
-execução e sem chamá-lo (`SearchNotAvailableError`, em `src/llm/search.ts`); nunca caem na busca
+execução e sem chamá-lo (`SearchUnavailableError`, em `src/llm/search.ts`); nunca caem na busca
 `fixture`.
 
 O motor lê uma chave por provedor de texto: `LLM_API_KEY` (Anthropic), `OPENAI_API_KEY` e
-`OPENROUTER_API_KEY`. O boot exige a do provedor de cada modelo de `LLM_MODEL` e de
-`LLM_RECIPE_MODELS`: a da Anthropic com modelo `anthropic:`, a do OpenRouter com modelo
-`openrouter:`; a do OpenRouter também é exigida quando o `IMAGE_MODEL` é `openrouter:…`. Fora
-disso, são opcionais. O `resolveModel` escolhe a chave pelo provedor do
-modelo. Quando o provedor em vigor está sem chave (ela saiu do ambiente depois de
+`OPENROUTER_API_KEY`. A regra do boot exige a chave do provedor de cada modelo da instalação
+(`LLM_MODEL` e `LLM_RECIPE_MODELS`): `LLM_API_KEY` para `anthropic:`, `OPENAI_API_KEY` para
+`openai:` e `OPENROUTER_API_KEY` para `openrouter:`; a do OpenRouter também é exigida quando o
+`IMAGE_MODEL` é `openrouter:…`. Fora disso, são opcionais. O `resolveModel` escolhe a chave pelo
+provedor do modelo. Quando o provedor em vigor está sem chave (ela saiu do ambiente depois de
 alguém salvar), o modelo é conhecido e a falha fica registrada: a execução é aberta com o modelo
 configurado e fechada como falha, com o motivo `provider_key_missing`, sem uso nem custo, e
 nenhum provedor é chamado. As rotas respondem 503 `provider_unavailable` com o provedor na
@@ -415,9 +415,10 @@ O comando lê o `.env.local` da raiz se existir, mas o que vem do shell prevalec
 `LLM_MODEL` na linha, porque o `.env.example` sugere `fixture`. O modelo segue a mesma regra da
 rota: o do `LLM_RECIPE_MODELS` para a receita, senão o `LLM_MODEL`. Com `fixture` ou sem
 a chave do provedor do modelo, o comando recusa e diz qual variável (`LLM_API_KEY` para a
-Anthropic, `OPENROUTER_API_KEY` para o OpenRouter, como em
+Anthropic, `OPENAI_API_KEY` para a OpenAI, `OPENROUTER_API_KEY` para o OpenRouter, como em
 `LLM_MODEL=openrouter:<fornecedor>/<modelo> OPENROUTER_API_KEY=<sua chave> pnpm eval example`).
-Cada chamada vai ao provedor e tem
+Receita que lê a web ainda não roda com a OpenAI nem com o OpenRouter (o motor não tem a busca
+deles; workspace#202), e o comando recusa. Cada chamada vai ao provedor e tem
 custo; uma rodada da receita de exemplo são 4 chamadas curtas, uma da receita de teste do
 material de consulta, 3, uma da receita do perfil do site, 5, uma da receita de sugestões de
 pauta, 2, e uma da receita de pesquisa do artigo, 2, com as buscas cobradas à parte.
@@ -426,7 +427,7 @@ Receita que lê a web (`readsWeb`, como a de pesquisa do artigo): a avaliação 
 a busca do provedor do modelo, como a etapa do pipeline (até 5 buscas e 10 leituras por
 chamada), e grava em cada passo também as páginas consultadas (`pages`, endereço e título), para
 quem revisa conferir de onde o roteiro saiu. As buscas são cobradas de quem roda. Com um modelo
-do OpenRouter, que ainda não tem busca no motor, o comando recusa a receita e sai com 1. A rota de
+da OpenAI ou do OpenRouter, que ainda não têm busca no motor, o comando recusa a receita e sai com 1. A rota de
 executar receita nunca liga a web; quem passa a busca ao `runRecipe` é só a avaliação.
 
 A receita de teste do material de consulta (`pnpm eval reference-test`) traz páginas e um anexo

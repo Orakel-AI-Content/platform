@@ -17,6 +17,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "catalog:",
     "@ai-sdk/google": "catalog:",
+    "@ai-sdk/openai": "catalog:",
     "@aws-sdk/client-s3": "catalog:",
     "@openrouter/ai-sdk-provider": "catalog:",
     "@orakel/content-client": "workspace:*",

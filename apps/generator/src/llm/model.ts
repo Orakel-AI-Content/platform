@@ -1,7 +1,7 @@
 // Modelos de texto do motor, no formato do LLM_MODEL: `fixture`, `anthropic:<modelo>` ou
-// `openrouter:<fornecedor>/<modelo>` (workspace#201). O id é separado no primeiro `:`: o modelo do
-// OpenRouter tem `/` e pode ter um segundo `:` (`fornecedor/modelo:variante`), e vai inteiro ao
-// provedor.
+// `openai:<modelo>` ou `openrouter:<fornecedor>/<modelo>` (workspace#201). O id é separado no
+// primeiro `:`: o modelo do OpenRouter tem `/` e pode ter um segundo `:`
+// (`fornecedor/modelo:variante`), e vai inteiro ao provedor.
 //
 // O boot (bin/serve.ts) resolve LLM_MODEL e LLM_RECIPE_MODELS uma vez (resolveModels): é o que
 // vale na instalação, e modelo inválido ali derruba a subida. Cada geração, porém, pergunta ao
@@ -13,10 +13,17 @@
 // ANTHROPIC_API_KEY do processo, e o motor não lê process fora do bin/. O provedor do modelo sem
 // chave lança `ProviderKeyMissingError`: quem gera registra a execução como falha e responde o
 // erro que nomeia o provedor, sem chamar ninguém (platform#1256).
+//
+// OpenAI (platform#1258): pelo `@ai-sdk/openai`, na API Responses, que é a padrão do pacote. A
+// saída estruturada vai sem o modo estrito (`strictJsonSchema: false`): o modo estrito recusa
+// schema com campo opcional, e as receitas têm campos opcionais e não mudam por provedor. O
+// formato continua conferido aqui, pelo schema da receita, como em todo provedor. A opção fica
+// presa ao modelo, para a chamada (recipes/generate.ts) ser a mesma para todos.
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { SettingsProviderSchema, type SettingsProvider } from '@orakel/generator-contract';
-import type { LanguageModel } from 'ai';
+import { defaultSettingsMiddleware, wrapLanguageModel, type LanguageModel } from 'ai';
 import type { SettingsStore } from '../settings.ts';
 import { fixtureModel } from './fixture.ts';
 
@@ -24,7 +31,7 @@ export type ResolvedModel = {
   /** Como em LLM_MODEL. */
   id: string;
   /** `fixture` ou o provedor do modelo: prefixo do modelo devolvido na resposta. */
-  provider: 'fixture' | 'anthropic' | 'openrouter';
+  provider: 'fixture' | 'anthropic' | 'openai' | 'openrouter';
   languageModel: LanguageModel;
 };
 
@@ -74,11 +81,21 @@ export function resolveModel(id: string, keys: ProviderKeys = {}): ResolvedModel
   switch (provider) {
     case 'anthropic':
       return { id, provider, languageModel: createAnthropic({ apiKey })(model) };
+    case 'openai':
+      return { id, provider, languageModel: openaiModel(model, apiKey) };
     case 'openrouter':
       return { id, provider, languageModel: createOpenRouter({ apiKey })(model) };
-    case 'openai':
-      throw new Error(`Modelo não suportado: ${id}`);
   }
+}
+
+/** O modelo da OpenAI com a chave dada, sem o modo estrito da saída estruturada. */
+function openaiModel(model: string, apiKey: string): LanguageModel {
+  return wrapLanguageModel({
+    model: createOpenAI({ apiKey })(model),
+    middleware: defaultSettingsMiddleware({
+      settings: { providerOptions: { openai: { strictJsonSchema: false } } },
+    }),
+  });
 }
 
 /**

@@ -106,7 +106,11 @@ describe('readSettings', () => {
     expect(SettingsResponseSchema.parse(result.value)).toEqual(result.value);
     const [anthropic, openai, openrouter] = result.value.providers;
     expect(anthropic).toMatchObject({ id: 'anthropic', available: true });
-    expect(openai).toEqual({ id: 'openai', available: false, models: [] });
+    expect(openai).toEqual({
+      id: 'openai',
+      available: false,
+      models: MODEL_CATALOG.openai.map((id) => ({ id, price: null })),
+    });
     expect(openrouter).toEqual({
       id: 'openrouter',
       available: false,
@@ -223,7 +227,7 @@ describe('saveSettings', () => {
     ['corpo que não é objeto', 'texto', 'Corpo inválido'],
     ['sem quem salvou', { ...choice, savedBy: undefined }, 'Corpo inválido'],
     ['provedor desconhecido', { ...choice, provider: 'fixture' }, 'Corpo inválido'],
-    ['provedor sem implementação', { ...choice, provider: 'openai' }, 'Provedor indisponível'],
+    ['provedor sem chave', { ...choice, provider: 'openai' }, 'Provedor indisponível'],
     ['modelo padrão fora do catálogo', { ...choice, defaultModel: 'fixture' }, 'fora do catálogo'],
     [
       'modelo de receita fora do catálogo',

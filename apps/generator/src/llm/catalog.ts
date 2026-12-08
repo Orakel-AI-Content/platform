@@ -4,8 +4,9 @@
 // preço cadastrado, e a resposta o marca como "sem preço" (price nulo), que não é custo zero.
 //
 // Um provedor só conta como disponível com chave no ambiente e implementação no motor. Hoje o
-// motor gera com a Anthropic e com o OpenRouter (llm/model.ts); a OpenAI entra, com os modelos
-// dela, quando o motor souber chamá-la (workspace#201).
+// motor gera com a Anthropic, a OpenAI e o OpenRouter (llm/model.ts; workspace#201). Os modelos
+// da OpenAI e do OpenRouter são um conjunto inicial, ainda sem preço: a lista definitiva e os
+// preços saem das rodadas reais (workspace#203).
 import {
   SETTINGS_PROVIDERS,
   type ProviderStatus,
@@ -19,8 +20,8 @@ export type ModelCatalog = Readonly<Record<SettingsProvider, readonly string[]>>
 export const MODEL_CATALOG = {
   // https://platform.claude.com/docs/en/models/overview, consultado em 2026-12-08.
   anthropic: [DEFAULT_LLM_MODEL, 'anthropic:claude-sonnet-5-5', 'anthropic:claude-opus-5-5'],
-  openai: [],
-  // Conjunto inicial, ainda sem preço (workspace#203): a escolha definitiva sai das rodadas reais.
+  // https://developers.openai.com/api/docs/models, consultado em 2026-12-08.
+  openai: ['openai:gpt-6.2-astra', 'openai:gpt-6.2-sol', 'openai:gpt-6-luna'],
   // Todos aceitam saída estruturada. https://openrouter.ai/models, consultado em 2026-12-08.
   openrouter: [
     'openrouter:anthropic/claude-haiku-5.5',
@@ -30,7 +31,7 @@ export const MODEL_CATALOG = {
 } as const satisfies ModelCatalog;
 
 /** Provedores com que o motor sabe gerar (llm/model.ts). */
-const IMPLEMENTED: ReadonlySet<SettingsProvider> = new Set(['anthropic', 'openrouter']);
+const IMPLEMENTED: ReadonlySet<SettingsProvider> = new Set(['anthropic', 'openai', 'openrouter']);
 
 export type ProviderAvailability = Readonly<Record<SettingsProvider, boolean>>;
 

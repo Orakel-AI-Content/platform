@@ -57,16 +57,27 @@ describe('resolveModel', () => {
     expect((thrown as Error).message).toContain(variable);
   });
 
-  it('openai:<modelo> com chave ainda não é suportado, e a mensagem não leva a chave', () => {
-    const keys = { openai: 'chave-da-openai', openrouter: 'chave-do-openrouter' };
-    expect(() => resolveModel('openai:gpt-x', keys)).toThrow(/não suportado/);
-    expect(() => resolveModel('openai:gpt-x', keys)).not.toThrow(/chave-d/);
+  it('openai:<modelo> usa a chave recebida', () => {
+    const resolved = resolveModel('openai:gpt-x', { openai: 'chave-da-openai' });
+    expect(resolved).toMatchObject({ id: 'openai:gpt-x', provider: 'openai' });
+    expect(resolved.languageModel).toMatchObject({ modelId: 'gpt-x' });
   });
 
-  it.each(['gemini:modelo-x', 'anthropic:', 'anthropic', 'openrouter:', 'openrouter'])(
+  it('openai sem chave falha sem cair no OPENAI_API_KEY do processo', () => {
+    vi.stubEnv('OPENAI_API_KEY', 'chave-do-processo');
+    try {
+      expect(() => resolveModel('openai:gpt-x', { anthropic: 'chave' })).toThrow(
+        ProviderKeyMissingError,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(['gemini:modelo-x', 'anthropic:', 'anthropic', 'openai:', 'openrouter:', 'openrouter'])(
     'recusa %s',
     (id) => {
-      const keys = { anthropic: 'chave', openrouter: 'chave-do-openrouter' };
+      const keys = { anthropic: 'chave', openai: 'chave', openrouter: 'chave' };
       expect(() => resolveModel(id, keys)).toThrow(/não suportado/);
     },
   );

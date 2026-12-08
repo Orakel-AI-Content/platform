@@ -5,7 +5,7 @@
 //
 // Cada passo passa pelo runRecipe em processo (a mesma validação e o mesmo pedido da rota), sem
 // HTTP, token nem banco. O modelo é o da receita, como na rota (LLM_RECIPE_MODELS, senão
-// LLM_MODEL), e `fixture` é recusado. Os ajustes de um caso são encadeados como a tela faz: cada
+// LLM_MODEL), com a chave do provedor dele (LLM_API_KEY ou OPENAI_API_KEY), e `fixture` é recusado. Os ajustes de um caso são encadeados como a tela faz: cada
 // um leva a proposta e o resumo devolvidos pelo passo anterior.
 //
 // Resultado em ordem fixa e sem carimbo de hora (o git log diz quando): duas rodadas com as
@@ -50,7 +50,7 @@ import {
   singleModel,
   type ResolvedModel,
 } from '../llm/model.ts';
-import { SearchNotAvailableError, searchFor, type ConsultedPage } from '../llm/search.ts';
+import { searchFor, SearchUnavailableError, type ConsultedPage } from '../llm/search.ts';
 import type { Recipe } from '../recipes/recipe.ts';
 import { getRecipe, RECIPES } from '../recipes/registry.ts';
 import { runRecipe, type ReadPublishedTitles, type RunRecipeResult } from '../routes/run-recipe.ts';
@@ -164,12 +164,16 @@ export function resolveEvalModel(
     const variable = fromMap === undefined ? 'LLM_MODEL' : 'LLM_RECIPE_MODELS';
     return {
       ok: false,
-      message: `${variable} usa fixture para a receita ${recipeId}; a avaliação só roda com o modelo real (anthropic:<modelo> ou openrouter:<fornecedor>/<modelo>)`,
+      message: `${variable} usa fixture para a receita ${recipeId}; a avaliação só roda com o modelo real (anthropic:<modelo>, openai:<modelo> ou openrouter:<fornecedor>/<modelo>)`,
     };
   }
-  // A chave é a do provedor do modelo; sem ela, a recusa cita a variável desse provedor.
+  // A chave é a do provedor do modelo: sem ela, a recusa cita a variável dele.
   try {
-    const keys = { anthropic: env.LLM_API_KEY, openrouter: env.OPENROUTER_API_KEY };
+    const keys = {
+      anthropic: env.LLM_API_KEY,
+      openai: env.OPENAI_API_KEY,
+      openrouter: env.OPENROUTER_API_KEY,
+    };
     return { ok: true, model: resolveModel(id, keys) };
   } catch (error) {
     if (!(error instanceof ProviderKeyMissingError)) throw error;
@@ -351,9 +355,9 @@ export async function evaluate({
   if (recipe.readsWeb === true) {
     try {
       searchFor(resolved.model.provider);
-    } catch (cause) {
-      if (!(cause instanceof SearchNotAvailableError)) throw cause;
-      error(`A receita ${recipe.id} lê a web. ${cause.message}`);
+    } catch (caught) {
+      if (!(caught instanceof SearchUnavailableError)) throw caught;
+      error(`${caught.message}; a receita ${recipe.id} lê a web`);
       return EXIT_INVALID;
     }
   }

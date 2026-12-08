@@ -249,7 +249,7 @@ describe('testCall com a escolha de provedor e modelo', () => {
 
   it.each([
     ['sem chave', 'anthropic', CHOSEN, ''],
-    ['sem implementação no motor', 'openai', 'openai:qualquer-modelo', API_KEY],
+    ['sem implementação no motor', 'openrouter', 'openrouter:qualquer/modelo', API_KEY],
   ])(
     'provedor %s vira provider_not_available, e não bad_request, sem chamar o provedor',
     async (_, provider, model, apiKey) => {

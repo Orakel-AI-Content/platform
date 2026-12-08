@@ -8,7 +8,7 @@ import {
   fixtureSearch,
   READ_TOOL_NAMES,
   searchFor,
-  SearchNotAvailableError,
+  SearchUnavailableError,
   ToolNotAllowedError,
 } from './search.ts';
 
@@ -170,15 +170,18 @@ describe('searchFor', () => {
     expect(searchFor('fixture').provider).toBe('fixture');
   });
 
-  it('provedor sem busca no motor: recusa nomeando-o, sem cair na busca fixture', () => {
-    let thrown: unknown;
-    try {
-      searchFor('openrouter');
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(SearchNotAvailableError);
-    expect(thrown).toMatchObject({ provider: 'openrouter' });
-    expect((thrown as Error).message).toContain('openrouter');
-  });
+  it.each(['openai', 'openrouter'] as const)(
+    'provedor sem busca no motor (%s): recusa nomeando-o, sem cair na busca fixture',
+    (provider) => {
+      let thrown: unknown;
+      try {
+        searchFor(provider);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(SearchUnavailableError);
+      expect(thrown).toMatchObject({ provider });
+      expect((thrown as Error).message).toContain(provider);
+    },
+  );
 });

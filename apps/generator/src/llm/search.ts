@@ -13,8 +13,8 @@
 // resultado de busca ou leitura bem-sucedida —, nunca as que o modelo cita no texto. Leitura que
 // falhou não entra (o AI SDK a põe em `tool-error`, fora de `toolResults`).
 //
-// Provedor de texto sem busca no motor (OpenRouter, até a platform#1259): `searchFor` recusa com
-// `SearchNotAvailableError`, e a leitura externa não acontece. Nunca cai na busca `fixture`, que
+// Provedor de texto sem busca no motor (OpenAI e OpenRouter, até a platform#1259): `searchFor` recusa com
+// `SearchUnavailableError`, e a leitura externa não acontece. Nunca cai na busca `fixture`, que
 // devolveria página fixa e custo zero numa chamada paga.
 import { anthropic } from '@ai-sdk/anthropic';
 import { tool, type ToolSet } from 'ai';
@@ -168,9 +168,12 @@ export function fixtureSearch(): WebSearch {
   };
 }
 
-/** O provedor do modelo não tem busca na web no motor: a leitura externa não acontece. */
-export class SearchNotAvailableError extends Error {
-  override name = 'SearchNotAvailableError';
+/**
+ * O provedor do modelo não tem busca no motor: a leitura externa não acontece. Nunca cai na busca
+ * `fixture`, que entregaria páginas fixas a um modelo real.
+ */
+export class SearchUnavailableError extends Error {
+  override name = 'SearchUnavailableError';
   readonly provider: ResolvedModel['provider'];
 
   constructor(provider: ResolvedModel['provider']) {
@@ -180,8 +183,9 @@ export class SearchNotAvailableError extends Error {
 }
 
 /**
- * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. O
- * provedor sem busca lança `SearchNotAvailableError`, e quem chama falha sem chamar o provedor.
+ * A busca do provedor do modelo: a leitura externa usa a do mesmo provedor que a responde. A
+ * OpenAI e o OpenRouter ainda não têm busca aqui (workspace#202) e lançam
+ * `SearchUnavailableError`, e quem chama falha sem chamar o provedor.
  */
 export function searchFor(provider: ResolvedModel['provider']): WebSearch {
   switch (provider) {
@@ -189,7 +193,8 @@ export function searchFor(provider: ResolvedModel['provider']): WebSearch {
       return anthropicSearch();
     case 'fixture':
       return fixtureSearch();
+    case 'openai':
     case 'openrouter':
-      throw new SearchNotAvailableError(provider);
+      throw new SearchUnavailableError(provider);
   }
 }

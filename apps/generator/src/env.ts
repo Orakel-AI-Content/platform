@@ -9,16 +9,18 @@ const blankAsUndefined = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema);
 
 /**
- * Modelo do LLM: `fixture` (sem rede, para os testes), `anthropic:<modelo>` ou
- * `openrouter:<fornecedor>/<modelo>`, com a variante opcional do OpenRouter depois de um segundo
- * `:` (`openrouter:<fornecedor>/<modelo>:<variante>`).
+ * Modelo do LLM: `fixture` (sem rede, para os testes), `anthropic:<modelo>`, `openai:<modelo>`
+ * (platform#1258) ou `openrouter:<fornecedor>/<modelo>`, com a variante opcional do OpenRouter
+ * depois de um segundo `:` (`openrouter:<fornecedor>/<modelo>:<variante>`). Cada provedor de texto
+ * que o motor sabe chamar acrescenta aqui o formato dele.
  */
 export const DEFAULT_LLM_MODEL = 'anthropic:claude-haiku-5-5';
 const MODEL_NAME = '[a-z0-9][a-z0-9._-]*';
 const LLM_MODEL_FORMAT = new RegExp(
-  `^(fixture|anthropic:[a-z0-9][a-z0-9.-]*|openrouter:${MODEL_NAME}/${MODEL_NAME}(:${MODEL_NAME})?)$`,
+  `^(fixture|(anthropic|openai):[a-z0-9][a-z0-9.-]*|openrouter:${MODEL_NAME}/${MODEL_NAME}(:${MODEL_NAME})?)$`,
 );
-const LLM_MODEL_HINT = 'fixture, anthropic:<modelo> ou openrouter:<fornecedor>/<modelo>';
+const LLM_MODEL_HINT =
+  'fixture, anthropic:<modelo>, openai:<modelo> ou openrouter:<fornecedor>/<modelo>';
 const llmModel = z.string().regex(LLM_MODEL_FORMAT, `Use ${LLM_MODEL_HINT}`);
 
 /**
@@ -125,14 +127,15 @@ const EnvObjectSchema = z.object({
   /** Modelo por receita (workspace#184); a receita que ele não cita usa o LLM_MODEL. */
   LLM_RECIPE_MODELS: blankAsUndefined(llmRecipeModels.default({})),
   /**
-   * Chave da Anthropic; obrigatória quando LLM_MODEL ou LLM_RECIPE_MODELS têm modelo dela. O
-   * compose de produção a monta a partir de GENERATOR_LLM_API_KEY.
+   * Chave da Anthropic; obrigatória quando LLM_MODEL ou LLM_RECIPE_MODELS têm um modelo
+   * `anthropic:`. O compose de produção a monta a partir de GENERATOR_LLM_API_KEY.
    */
   LLM_API_KEY: blankAsUndefined(z.string().min(1).optional()),
   /**
-   * Chaves dos outros provedores de texto (workspace#201), uma por provedor. O boot só exige a
-   * do provedor que LLM_MODEL ou LLM_RECIPE_MODELS usam; o provedor salvo na configuração sem
-   * chave falha a geração, não a subida (llm/model.ts). O compose de produção as monta a partir de GENERATOR_OPENAI_API_KEY e
+   * Chaves dos outros provedores de texto (workspace#201), uma por provedor. O boot só exige a do
+   * provedor de um modelo da instalação (LLM_MODEL e LLM_RECIPE_MODELS); o provedor salvo na
+   * configuração sem chave falha a geração, não a subida (llm/model.ts). O compose de produção
+   * as monta a partir de GENERATOR_OPENAI_API_KEY e
    * GENERATOR_OPENROUTER_API_KEY. Nunca vão para log, erro, resposta nem banco.
    */
   OPENAI_API_KEY: blankAsUndefined(z.string().min(1).optional()),
@@ -238,7 +241,7 @@ const whenValid =
   (payload: z.core.ParsePayload): boolean =>
     !payload.issues.some((issue) => fields.includes(String(issue.path?.[0])));
 
-/** O modelo padrão ou o de alguma receita é do provedor (prefixo `<provedor>:`)? */
+/** Algum modelo da instalação (o padrão ou o de uma receita) é do provedor? */
 const usesProvider = (
   env: { LLM_MODEL: string; LLM_RECIPE_MODELS: RecipeModels },
   provider: string,
@@ -248,8 +251,8 @@ const usesProvider = (
   );
 
 /**
- * A chave exigida é a do provedor de cada modelo da instalação: a da Anthropic só é dispensada
- * sem modelo dela no padrão e nas receitas, e a do OpenRouter, do mesmo jeito.
+ * Cada modelo da instalação exige a chave do provedor dele, já na subida: o boot os resolve
+ * (llm/model.ts), e sem a chave cairia ali, fora da lista do check-env. `fixture` dispensa todas.
  */
 export const EnvSchema = EnvObjectSchema.refine(
   (env) => env.LLM_API_KEY !== undefined || !usesProvider(env, 'anthropic'),
@@ -260,6 +263,11 @@ export const EnvSchema = EnvObjectSchema.refine(
     when: whenValid('LLM_MODEL', 'LLM_RECIPE_MODELS'),
   },
 )
+  .refine((env) => env.OPENAI_API_KEY !== undefined || !usesProvider(env, 'openai'), {
+    message: 'Defina OPENAI_API_KEY para usar um modelo openai: em LLM_MODEL ou LLM_RECIPE_MODELS',
+    path: ['OPENAI_API_KEY'],
+    when: whenValid('LLM_MODEL', 'LLM_RECIPE_MODELS'),
+  })
   .refine((env) => env.OPENROUTER_API_KEY !== undefined || !usesProvider(env, 'openrouter'), {
     message: 'Defina OPENROUTER_API_KEY: LLM_MODEL ou LLM_RECIPE_MODELS usam o OpenRouter',
     path: ['OPENROUTER_API_KEY'],
@@ -297,6 +305,7 @@ export const EvalEnvSchema = EnvObjectSchema.pick({
   LLM_MODEL: true,
   LLM_RECIPE_MODELS: true,
   LLM_API_KEY: true,
+  OPENAI_API_KEY: true,
   OPENROUTER_API_KEY: true,
 });
 export type EvalEnv = z.infer<typeof EvalEnvSchema>;
