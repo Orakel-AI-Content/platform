@@ -192,20 +192,22 @@ describe('provedor do Google na chamada registrada', () => {
 
 describe('resolveImageModel com o Google', () => {
   it('devolve o provedor do Google com o id configurado', () => {
-    expect(resolveImageModel(ID, SECRET)).toMatchObject({ id: ID, provider: 'google' });
+    expect(resolveImageModel(ID, { google: SECRET })).toMatchObject({ id: ID, provider: 'google' });
   });
 
   it('sem a chave, ou com ela vazia, cita IMAGE_API_KEY', () => {
     expect(() => resolveImageModel(ID)).toThrow(`Defina IMAGE_API_KEY para usar ${ID}`);
-    expect(() => resolveImageModel(ID, '')).toThrow(/IMAGE_API_KEY/);
+    expect(() => resolveImageModel(ID, { google: '' })).toThrow(/IMAGE_API_KEY/);
   });
 
   it('recusa outro provedor, modelo vazio e modelo do Google que não é Gemini', () => {
-    expect(() => resolveImageModel('outro:modelo', SECRET)).toThrow(
+    expect(() => resolveImageModel('outro:modelo', { google: SECRET })).toThrow(
       'Modelo de imagem não suportado',
     );
-    expect(() => resolveImageModel('google:', SECRET)).toThrow('Modelo de imagem não suportado');
-    expect(() => resolveImageModel('google:imagen-4.0-generate-001', SECRET)).toThrow(
+    expect(() => resolveImageModel('google:', { google: SECRET })).toThrow(
+      'Modelo de imagem não suportado',
+    );
+    expect(() => resolveImageModel('google:imagen-4.0-generate-001', { google: SECRET })).toThrow(
       'Modelo de imagem não suportado',
     );
   });
@@ -229,7 +231,9 @@ describe('resolveImageModel com o Google', () => {
     );
     vi.stubGlobal('fetch', fetchSpy);
 
-    const result = await resolveImageModel(ID, SECRET).generate(request('Capa: horta em vasos'));
+    const result = await resolveImageModel(ID, { google: SECRET }).generate(
+      request('Capa: horta em vasos'),
+    );
 
     expect(result.modelId).toBe(ID);
     expect([...(result.images[0]?.bytes ?? [])]).toEqual([...fixturePng()]);

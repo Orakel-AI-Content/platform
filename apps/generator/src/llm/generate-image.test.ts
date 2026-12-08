@@ -194,6 +194,31 @@ describe('generateImageLogged', () => {
     });
   });
 
+  it('custo informado pelo provedor vale mais que o preço de tabela', async () => {
+    const { log, deps } = setup({ prices: { 'teste:imagem': 0.04 } });
+    const model = imageModel('teste:imagem', async (request) => {
+      const response = await fixtureImageModel().generate(request);
+      return { ...response, modelId: 'teste:imagem', costUsd: 0.0123 };
+    });
+
+    const result = await generateImageLogged(deps, model, opening, 'Uma roseira');
+
+    expect(result.ok).toBe(true);
+    expect(log.rows[0]?.close).toMatchObject({ outcome: 'succeeded', costUsd: 0.0123 });
+  });
+
+  it('custo informado é gravado mesmo com o modelo fora da tabela', async () => {
+    const { log, deps } = setup({ prices: {} });
+    const model = imageModel('teste:fora-da-tabela', async (request) => {
+      const response = await fixtureImageModel().generate(request);
+      return { ...response, costUsd: 0.02 };
+    });
+
+    await generateImageLogged(deps, model, opening, 'Uma roseira');
+
+    expect(log.rows[0]?.close).toMatchObject({ outcome: 'succeeded', costUsd: 0.02 });
+  });
+
   it('repassa a proporção das opções ao provedor, sem mudar o registro da execução', async () => {
     const { log, deps } = setup();
     const model = imageModel('fixture', fixtureImageModel().generate);

@@ -7,7 +7,8 @@
 //
 // A linha da execução é a mesma das receitas, sem migração: a imagem não é uma receita, então
 // grava a referência fixa IMAGE_EXECUTION_REF, as entradas que quem chama informa (na etapa, as
-// mesmas das receitas dela), o pedido de imagem como prompt e nenhum token. O custo é o preço por
+// mesmas das receitas dela), o pedido de imagem como prompt e nenhum token. O custo é o que o
+// provedor informa na resposta (o `usage.cost` do OpenRouter; workspace#203); sem ele, o preço por
 // imagem do modelo configurado (pricing.ts) vezes as imagens devolvidas; desconhecido (`null`)
 // quando o modelo está fora da tabela ou a chamada falha, porque não se sabe se o provedor cobrou.
 import type { ErrorCode, RecipeRef } from '@orakel/generator-contract';
@@ -179,7 +180,7 @@ export async function generateImageLogged(
     outcome: 'succeeded',
     model: response.modelId,
     usage: null,
-    costUsd: imageCostUsd(model.id, response.images.length, prices),
+    costUsd: response.costUsd ?? imageCostUsd(model.id, response.images.length, prices),
   });
   return { ok: true, runId, image, modelId: response.modelId };
 }
