@@ -31,12 +31,18 @@ describe('catálogo de modelos', () => {
     expect(PRICING[DEFAULT_LLM_MODEL]).toBeDefined();
   });
 
-  it('a OpenAI tem um conjunto inicial pequeno, todo sem preço', () => {
+  it('a OpenAI tem um conjunto inicial pequeno', () => {
     const models: readonly string[] = MODEL_CATALOG.openai;
     expect(models.length).toBeGreaterThanOrEqual(1);
     expect(models.length).toBeLessThanOrEqual(4);
-    const priced: Readonly<Record<string, unknown>> = PRICING;
-    for (const model of models) expect(priced[model]).toBeUndefined();
+  });
+
+  it('todo modelo da OpenAI e do OpenRouter tem preço cadastrado', () => {
+    const table: Readonly<Record<string, unknown>> = PRICING;
+    const unpriced = [...MODEL_CATALOG.openai, ...MODEL_CATALOG.openrouter].filter(
+      (model) => table[model] === undefined,
+    );
+    expect(unpriced).toEqual([]);
   });
 
   it('o modo simulado e modelo de outro provedor ficam fora', () => {
@@ -44,17 +50,13 @@ describe('catálogo de modelos', () => {
     expect(isCatalogModel('openai', DEFAULT_LLM_MODEL)).toBe(false);
   });
 
-  it('o OpenRouter tem um conjunto inicial pequeno, no formato dele e ainda sem preço', () => {
+  it('o OpenRouter tem um conjunto inicial pequeno, no formato dele', () => {
     const models: readonly string[] = MODEL_CATALOG.openrouter;
     expect(models.length).toBeGreaterThanOrEqual(2);
     expect(models.length).toBeLessThanOrEqual(4);
-    const table: Readonly<Record<string, unknown>> = PRICING;
     for (const model of models) {
       expect(model).toMatch(/^openrouter:[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*$/);
-      expect(table[model]).toBeUndefined();
     }
-    const [, , openrouter] = providerStatuses(NONE);
-    expect(openrouter?.models).toEqual(models.map((id) => ({ id, price: null })));
   });
 });
 
@@ -97,6 +99,22 @@ describe('providerStatuses', () => {
     });
     const unpriced = anthropic?.models.filter((model) => model.price === null) ?? [];
     expect(unpriced.length).toBeGreaterThan(0);
+  });
+
+  it('traz o preço de entrada e de saída de todo modelo da OpenAI e do OpenRouter', () => {
+    const [, openai, openrouter] = providerStatuses(NONE);
+    expect(openai?.models).toEqual(
+      MODEL_CATALOG.openai.map((id) => ({
+        id,
+        price: { inputUsdPerMillion: PRICING[id].input, outputUsdPerMillion: PRICING[id].output },
+      })),
+    );
+    expect(openrouter?.models).toEqual(
+      MODEL_CATALOG.openrouter.map((id) => ({
+        id,
+        price: { inputUsdPerMillion: PRICING[id].input, outputUsdPerMillion: PRICING[id].output },
+      })),
+    );
   });
 
   it('usa a tabela e o catálogo recebidos', () => {

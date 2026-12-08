@@ -10,6 +10,7 @@
 //
 // O catálogo de imagem (workspace#205) é outro, mais abaixo: outros provedores, e o preço é por
 // imagem. Nele o identificador é o do IMAGE_MODEL, e os dois provedores já geram (llm/image.ts).
+
 import {
   IMAGE_SETTINGS_PROVIDERS,
   SETTINGS_PROVIDERS,

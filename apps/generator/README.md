@@ -90,8 +90,8 @@ com modelo fora do catálogo e com `fixture` como provedor. Junto vão os três 
 
 Um provedor só fica disponível com chave no ambiente **e** implementação no motor: hoje são a
 Anthropic, com `LLM_API_KEY`, a OpenAI, com `OPENAI_API_KEY`, e o OpenRouter, com
-`OPENROUTER_API_KEY`. Os modelos da OpenAI e do OpenRouter são um conjunto inicial, ainda sem
-preço: o custo dessas execuções fica desconhecido (nulo), não zero. A disponibilidade é calculada no boot (`providerAvailability`, em `src/llm/catalog.ts`) e chega ao
+`OPENROUTER_API_KEY`. Os modelos da OpenAI e do OpenRouter são um conjunto inicial, todos com
+preço na tabela (seção "Preços"). A disponibilidade é calculada no boot (`providerAvailability`, em `src/llm/catalog.ts`) e chega ao
 servidor como booleano: a chave não passa pelas rotas de configuração.
 
 A lista de modelos é fechada: o catálogo `MODEL_CATALOG` de `src/llm/catalog.ts`, no formato do
@@ -166,6 +166,13 @@ tokens de entrada e de saída, na chave do `LLM_MODEL`. Um modelo pode ter a fai
 longo (`longPrompt`): acima do limite de tokens de entrada, a chamada inteira usa os preços
 dela. `costUsd(modelo, uso)` devolve o custo em dólares, ou `null` (desconhecido, nunca zero)
 para modelo fora da tabela. O `fixture` custa zero.
+
+Têm preço o modelo padrão da Anthropic e todos os modelos da OpenAI e do OpenRouter do catálogo
+(um teste percorre o catálogo dos dois e falha se faltar algum); cada entrada traz a fonte e a
+data da consulta em comentário. Os da OpenAI usam a tabela "Standard" do provedor, com a faixa de
+prompt longo acima de 272 mil tokens de entrada. No OpenRouter o preço varia com a empresa que
+atende o modelo: vale o da empresa listada primeiro na página do modelo, e o comentário da
+entrada diz qual foi.
 
 A busca na web tem preço por busca, por provedor (`WEB_SEARCH_PRICE_USD`: US$ 10 por 1.000 na
 Anthropic, zero no `fixture`). `costWithSearchesUsd(modelo, uso, buscas)` soma esse valor ao

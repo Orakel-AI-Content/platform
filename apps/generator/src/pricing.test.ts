@@ -53,6 +53,53 @@ describe('costUsd', () => {
   });
 });
 
+describe('preços da OpenAI e do OpenRouter', () => {
+  it('cobra US$ 2 e US$ 10 por milhão de tokens no gpt-6.2-sol da OpenAI', () => {
+    // 100.000 × 2 / 1.000.000 + 20.000 × 10 / 1.000.000 = 0,2 + 0,2 = 0,4.
+    expect(
+      costUsd('openai:gpt-6.2-sol', { inputTokens: 100_000, outputTokens: 20_000 }),
+    ).toBeCloseTo(0.4, 12);
+    // Entrada de 12.000 e saída de 3.000: 0,024 + 0,03 = 0,054.
+    expect(costUsd('openai:gpt-6.2-sol', { inputTokens: 12_000, outputTokens: 3_000 })).toBeCloseTo(
+      0.054,
+      12,
+    );
+  });
+
+  it('cobra US$ 0,75 e US$ 3,75 por milhão de tokens no gemini-4-hydrogen do OpenRouter', () => {
+    // 2.000.000 × 0,75 / 1.000.000 + 400.000 × 3,75 / 1.000.000 = 1,5 + 1,5 = 3.
+    expect(
+      costUsd('openrouter:google/gemini-4-hydrogen', {
+        inputTokens: 2_000_000,
+        outputTokens: 400_000,
+      }),
+    ).toBeCloseTo(3, 12);
+  });
+
+  it('aplica a faixa longa da OpenAI a partir de 272.001 tokens de entrada', () => {
+    // No limite: 272.000 × 2 / 1.000.000 + 1.000 × 10 / 1.000.000 = 0,544 + 0,01 = 0,554.
+    expect(
+      costUsd('openai:gpt-6.2-sol', { inputTokens: 272_000, outputTokens: 1_000 }),
+    ).toBeCloseTo(0.554, 12);
+    // Um token acima: 272.001 × 4 / 1.000.000 + 1.000 × 15 / 1.000.000 = 1,088004 + 0,015.
+    expect(
+      costUsd('openai:gpt-6.2-sol', { inputTokens: 272_001, outputTokens: 1_000 }),
+    ).toBeCloseTo(1.103004, 12);
+  });
+
+  it('aplica a faixa longa do claude-haiku-5.5 do OpenRouter a partir de 100.001 tokens', () => {
+    const model = 'openrouter:anthropic/claude-haiku-5.5';
+    expect(costUsd(model, { inputTokens: 100_000, outputTokens: 0 })).toBeCloseTo(0.01, 12);
+    expect(costUsd(model, { inputTokens: 100_001, outputTokens: 0 })).toBeCloseTo(0.0500005, 12);
+  });
+
+  it('modelo dos dois provedores fora da tabela fica com custo desconhecido (null)', () => {
+    const usage = { inputTokens: 100, outputTokens: 100 };
+    expect(costUsd('openai:gpt-outro', usage)).toBeNull();
+    expect(costUsd('openrouter:openai/gpt-outro', usage)).toBeNull();
+  });
+});
+
 describe('PRICING', () => {
   it('tem preço para o modelo padrão e para o fixture', () => {
     expect(PRICING).toHaveProperty([DEFAULT_LLM_MODEL]);

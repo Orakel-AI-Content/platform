@@ -24,6 +24,8 @@ const [MODEL_ID, OTHER_MODEL_ID] = MODEL_CATALOG.openai;
 /** O provedor responde com o id datado do modelo, não com o apelido pedido. */
 const ANSWERED = `${MODEL_ID.slice('openai:'.length)}-2026-11-01`;
 const USAGE = { input_tokens: 30, output_tokens: 12, total_tokens: 42 };
+/** O custo dos 30 tokens de entrada e dos 12 de saída, pelo preço de tabela do modelo pedido. */
+const COST_USD = (30 * PRICING[MODEL_ID].input + 12 * PRICING[MODEL_ID].output) / 1_000_000;
 
 /** Perfil com todas as seções: serve a qualquer receita do registro. */
 const PROFILE = Object.fromEntries(
@@ -179,10 +181,7 @@ describe('runRecipe com a OpenAI', () => {
     expect(request?.body['text']).toMatchObject({ format: { type: 'json_schema', strict: false } });
   });
 
-  it('registra a execução com o modelo que respondeu, os tokens do provedor e custo nulo', async () => {
-    const priced: Readonly<Record<string, unknown>> = PRICING;
-    expect(priced[MODEL_ID]).toBeUndefined();
-
+  it('registra a execução com o modelo que respondeu, os tokens do provedor e o custo da tabela', async () => {
     const result = await run(generateBody(OFFLINE_RECIPES[0]?.id ?? ''));
 
     expect(result.ok).toBe(true);
@@ -192,7 +191,7 @@ describe('runRecipe com a OpenAI', () => {
       outcome: 'succeeded',
       model: `openai:${ANSWERED}`,
       usage: { inputTokens: 30, outputTokens: 12 },
-      costUsd: null,
+      costUsd: COST_USD,
     });
   });
 
@@ -280,7 +279,7 @@ describe('runRecipe com a OpenAI', () => {
           outcome: 'failed',
           reason: 'invalid_output',
           usage: { inputTokens: 30, outputTokens: 12 },
-          costUsd: null,
+          costUsd: COST_USD,
         });
         expect(JSON.stringify([result, log.rows[0]?.close])).not.toContain('texto-secreto');
       },

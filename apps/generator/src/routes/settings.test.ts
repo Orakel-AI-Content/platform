@@ -201,12 +201,18 @@ describe('readSettings', () => {
     expect(openai).toEqual({
       id: 'openai',
       available: false,
-      models: MODEL_CATALOG.openai.map((id) => ({ id, price: null })),
+      models: MODEL_CATALOG.openai.map((id) => ({
+        id,
+        price: { inputUsdPerMillion: PRICING[id].input, outputUsdPerMillion: PRICING[id].output },
+      })),
     });
     expect(openrouter).toEqual({
       id: 'openrouter',
       available: false,
-      models: MODEL_CATALOG.openrouter.map((id) => ({ id, price: null })),
+      models: MODEL_CATALOG.openrouter.map((id) => ({
+        id,
+        price: { inputUsdPerMillion: PRICING[id].input, outputUsdPerMillion: PRICING[id].output },
+      })),
     });
     expect(anthropic?.models).toContainEqual({
       id: DEFAULT_LLM_MODEL,
