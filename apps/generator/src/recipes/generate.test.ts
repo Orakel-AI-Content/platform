@@ -1,6 +1,6 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { EXAMPLE_RECIPE_ID, ExampleRecipeOutputSchema } from '@orakel/generator-contract';
-import { tool } from 'ai';
+import { tool, type ToolSet } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_LLM_MODEL } from '../env.ts';
@@ -248,6 +248,27 @@ describe('generateLogged com leitura externa', () => {
       code: 'internal',
       message: 'A leitura externa só pode buscar e ler',
     });
+    expect(log.rows).toHaveLength(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('recusa o conjunto sem a busca sem abrir execução nem chamar o provedor', async () => {
+    const { model, fetch } = anthropicWithFakeFetch(() => messagesResponse());
+    const { log, deps } = logged();
+    const search = anthropicSearch();
+    const { web_fetch: read } = search.tools;
+
+    const withoutSearch: ToolSet[] = [{ web_fetch: read! }, {}];
+
+    for (const tools of withoutSearch) {
+      const result = await generateLogged(deps, model, OPENING, call({ ...search, tools }));
+
+      expect(result).toEqual({
+        ok: false,
+        code: 'internal',
+        message: 'A leitura externa só pode buscar e ler',
+      });
+    }
     expect(log.rows).toHaveLength(0);
     expect(fetch).not.toHaveBeenCalled();
   });

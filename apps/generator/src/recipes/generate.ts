@@ -8,8 +8,8 @@
 // modelo nunca são repassadas, logadas nem gravadas.
 //
 // Leitura externa (platform#1090): a chamada com `search` leva as ferramentas da busca
-// (llm/search.ts) e nenhuma outra; conjunto que não seja o de buscar e ler é recusado antes de
-// abrir a execução. O custo é o dos tokens mais o das buscas cobradas. A chamada devolve também
+// (llm/search.ts) e nenhuma outra; conjunto com ferramenta além de buscar e ler, ou sem a de
+// buscar, é recusado antes de abrir a execução. O custo é o dos tokens mais o das buscas cobradas. A chamada devolve também
 // as páginas que as ferramentas de fato buscaram ou leram (platform#1171), nunca as que o modelo
 // cita no texto.
 import type { ErrorCode, RecipeRef } from '@orakel/generator-contract';
