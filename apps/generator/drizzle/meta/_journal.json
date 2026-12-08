@@ -29,6 +29,13 @@
       "when": 1796752154528,
       "tag": "0003_configuracao",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796758118538,
+      "tag": "0004_escolha_de_imagem",
+      "breakpoints": true
     }
   ]
 }

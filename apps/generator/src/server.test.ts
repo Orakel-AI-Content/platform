@@ -1001,7 +1001,7 @@ describe('GET e PUT /v1/settings', () => {
   }
 
   const settings = (apiKey: string | undefined = API_KEY) => ({
-    installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {} },
+    installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {}, imageModel: 'fixture' },
     availability: providerAvailability({ anthropic: apiKey }),
     store: memorySettingsStore(),
   });
@@ -1031,6 +1031,7 @@ describe('GET e PUT /v1/settings', () => {
         provider: 'anthropic',
         defaultModel: DEFAULT_LLM_MODEL,
         recipeModels: {},
+        image: { origin: 'installation', provider: 'fixture', model: 'fixture' },
       });
       expect(installation.providers.map((provider) => provider.available)).toEqual([
         true,
@@ -1177,6 +1178,7 @@ describe('a configuração salva vale na geração seguinte (platform#1252)', ()
         installation: {
           defaultModel: INSTALLATION_DEFAULT,
           recipeModels: { [EXAMPLE_RECIPE_ID]: INSTALLATION_EXAMPLE },
+          imageModel: 'fixture',
         },
         availability: providerAvailability({ anthropic: API_KEY }),
         store,
@@ -1324,7 +1326,7 @@ describe('POST /v1/test-call com a escolha de provedor e modelo', () => {
     }));
     const srv = createGeneratorServer(ENV, singleModel(resolveModel('fixture')), db, logger, {
       settings: {
-        installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {} },
+        installation: { defaultModel: DEFAULT_LLM_MODEL, recipeModels: {}, imageModel: 'fixture' },
         availability: providerAvailability({ anthropic: apiKey }),
         store,
         resolveModel: resolved,

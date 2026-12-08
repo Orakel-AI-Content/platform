@@ -461,9 +461,11 @@ export async function getProductionProgress(
 // salva. A resposta das duas chamadas é a mesma (a configuração em vigor, os provedores e os
 // modelos de cada um) e nunca leva chave de provedor. Escolha recusada pelo motor (provedor
 // indisponível, modelo fora do catálogo, receita fora do registro) volta como `generator`
-// (bad_request).
+// (bad_request). A escolha de imagem (workspace#205) vai nas mesmas duas chamadas: a resposta
+// traz a que está em vigor e os provedores de imagem, e o pedido a leva em `image`, opcional;
+// sem ela, o motor mantém a escolha de imagem já salva.
 
-/** A configuração em vigor, a disponibilidade dos provedores e os modelos de cada um. */
+/** A configuração em vigor, a disponibilidade dos provedores, de texto e de imagem, e os modelos de cada um. */
 export async function getSettings(
   options: GeneratorClientOptions,
 ): Promise<GeneratorResult<SettingsResponse>> {
@@ -474,7 +476,10 @@ export async function getSettings(
   });
 }
 
-/** Salva a escolha (substitui a anterior), com o e-mail de quem salvou, e devolve a configuração nova. */
+/**
+ * Salva a escolha de texto (substitui a anterior) e, se vier, a de imagem, com o e-mail de quem
+ * salvou, e devolve a configuração nova.
+ */
 export async function saveSettings(
   options: GeneratorClientOptions,
   request: SaveSettingsRequest,

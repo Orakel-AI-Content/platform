@@ -1,14 +1,19 @@
-import { SETTINGS_PROVIDERS } from '@orakel/generator-contract';
+import { IMAGE_SETTINGS_PROVIDERS, SETTINGS_PROVIDERS } from '@orakel/generator-contract';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LLM_MODEL } from '../env.ts';
-import { PRICING } from '../pricing.ts';
+import { IMAGE_PRICE_USD, PRICING } from '../pricing.ts';
 import {
+  IMAGE_MODEL_CATALOG,
+  imageProviderAvailability,
+  imageProviderStatuses,
+  refuseImageChoice,
   isCatalogModel,
   MODEL_CATALOG,
   providerAvailability,
   providerStatuses,
   refuseChoice,
 } from './catalog.ts';
+import { resolveImageModel } from './image.ts';
 
 const NONE = { anthropic: false, openai: false, openrouter: false };
 
@@ -123,5 +128,67 @@ describe('escolha de provedor e modelo', () => {
     expect(refuseChoice(ANTHROPIC, 'anthropic', 'anthropic:inexistente')).toBe(
       'model_not_in_catalog',
     );
+  });
+});
+
+describe('catálogo de imagem', () => {
+  const NO_IMAGE = { openrouter: false, google: false };
+  const GEMINI = 'openrouter:google/gemini-nano-banana-2.1';
+
+  it('todo modelo tem o prefixo do provedor dele, não se repete e o motor sabe gerar com ele', () => {
+    for (const provider of IMAGE_SETTINGS_PROVIDERS) {
+      const models: readonly string[] = IMAGE_MODEL_CATALOG[provider];
+      expect(models.length).toBeGreaterThan(0);
+      expect(new Set(models).size).toBe(models.length);
+      for (const model of models) {
+        expect(model.startsWith(`${provider}:`)).toBe(true);
+        expect(resolveImageModel(model, { google: 'chave', openrouter: 'chave' }).id).toBe(model);
+      }
+    }
+  });
+
+  it('o OpenRouter fica disponível com a chave dele, e o Google com a dele', () => {
+    expect(imageProviderAvailability({})).toEqual(NO_IMAGE);
+    expect(imageProviderAvailability({ openrouter: '', google: undefined })).toEqual(NO_IMAGE);
+    expect(imageProviderAvailability({ openrouter: 'sk-or-chave' })).toEqual({
+      openrouter: true,
+      google: false,
+    });
+    expect(imageProviderAvailability({ google: 'chave-do-google' })).toEqual({
+      openrouter: false,
+      google: true,
+    });
+  });
+
+  it('devolve os dois provedores na ordem do contrato, com o preço por imagem da tabela', () => {
+    const statuses = imageProviderStatuses({ openrouter: true, google: false });
+    expect(statuses.map((status) => status.id)).toEqual([...IMAGE_SETTINGS_PROVIDERS]);
+    expect(statuses.map((status) => status.available)).toEqual([true, false]);
+    expect(statuses[0]?.models).toContainEqual({
+      id: GEMINI,
+      price: { usdPerImage: IMAGE_PRICE_USD[GEMINI] },
+    });
+  });
+
+  it('modelo sem preço na tabela sai com preço nulo', () => {
+    const statuses = imageProviderStatuses(
+      NO_IMAGE,
+      { 'google:modelo-a': 0.5 },
+      { openrouter: ['openrouter:x/sem-preco'], google: ['google:modelo-a'] },
+    );
+    expect(statuses[0]?.models).toEqual([{ id: 'openrouter:x/sem-preco', price: null }]);
+    expect(statuses[1]?.models).toEqual([{ id: 'google:modelo-a', price: { usdPerImage: 0.5 } }]);
+  });
+
+  it('recusa o provedor sem chave antes do catálogo, e o modelo fora da lista dele', () => {
+    const OPENROUTER = { openrouter: true, google: false };
+    expect(refuseImageChoice(OPENROUTER, 'openrouter', GEMINI)).toBeNull();
+    expect(refuseImageChoice(OPENROUTER, 'google', 'google:gemini-nano-banana-2.1')).toBe(
+      'provider_unavailable',
+    );
+    expect(refuseImageChoice(OPENROUTER, 'openrouter', 'google:gemini-nano-banana-2.1')).toBe(
+      'model_not_in_catalog',
+    );
+    expect(refuseImageChoice(OPENROUTER, 'openrouter', 'fixture')).toBe('model_not_in_catalog');
   });
 });

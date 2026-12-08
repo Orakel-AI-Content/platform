@@ -7,13 +7,19 @@
 // motor gera com a Anthropic, a OpenAI e o OpenRouter (llm/model.ts; workspace#201). Os modelos
 // da OpenAI e do OpenRouter são um conjunto inicial, ainda sem preço: a lista definitiva e os
 // preços saem das rodadas reais (workspace#203).
+//
+// O catálogo de imagem (workspace#205) é outro, mais abaixo: outros provedores, e o preço é por
+// imagem. Nele o identificador é o do IMAGE_MODEL, e os dois provedores já geram (llm/image.ts).
 import {
+  IMAGE_SETTINGS_PROVIDERS,
   SETTINGS_PROVIDERS,
+  type ImageProviderStatus,
+  type ImageSettingsProvider,
   type ProviderStatus,
   type SettingsProvider,
 } from '@orakel/generator-contract';
 import { DEFAULT_LLM_MODEL } from '../env.ts';
-import { PRICING, type PricingTable } from '../pricing.ts';
+import { IMAGE_PRICE_USD, PRICING, type ImagePricingTable, type PricingTable } from '../pricing.ts';
 
 export type ModelCatalog = Readonly<Record<SettingsProvider, readonly string[]>>;
 
@@ -102,6 +108,74 @@ export function providerStatuses(
             ? null
             : { inputUsdPerMillion: price.input, outputUsdPerMillion: price.output },
       };
+    }),
+  }));
+}
+
+export type ImageModelCatalog = Readonly<Record<ImageSettingsProvider, readonly string[]>>;
+
+/**
+ * Os modelos de imagem que a configuração pode escolher, por provedor, no formato do IMAGE_MODEL
+ * (`<provedor>:<modelo>`). Lista fechada, como a de texto, e à parte do IMAGE_PRICE_USD: modelo
+ * sem preço cadastrado sai com `price` nulo.
+ */
+export const IMAGE_MODEL_CATALOG = {
+  // ADR 0042 da raiz: o mesmo modelo do Google e uma alternativa barata.
+  openrouter: [
+    'openrouter:google/gemini-nano-banana-2.1',
+    'openrouter:black-forest-labs/flux-3-1-image',
+  ],
+  // ADR 0037 da raiz.
+  google: ['google:gemini-nano-banana-2.1'],
+} as const satisfies ImageModelCatalog;
+
+export type ImageProviderAvailability = Readonly<Record<ImageSettingsProvider, boolean>>;
+
+/**
+ * Disponibilidade de cada provedor de imagem, calculada no boot a partir das chaves do ambiente:
+ * a do OpenRouter é a OPENROUTER_API_KEY dos textos, e a do Google, a IMAGE_API_KEY. Devolve só
+ * booleanos, como a de texto.
+ */
+export function imageProviderAvailability(
+  keys: Readonly<Partial<Record<ImageSettingsProvider, string | undefined>>>,
+): ImageProviderAvailability {
+  const available = (provider: ImageSettingsProvider): boolean => {
+    const key = keys[provider];
+    return key !== undefined && key !== '';
+  };
+  return { openrouter: available('openrouter'), google: available('google') };
+}
+
+/**
+ * Confere uma escolha de imagem, para salvar (routes/settings.ts): o provedor tem de ter chave e
+ * o modelo, estar na lista dele. A disponibilidade vem primeiro, como na de texto.
+ */
+export function refuseImageChoice(
+  availability: ImageProviderAvailability,
+  provider: ImageSettingsProvider,
+  model: string,
+  catalog: ImageModelCatalog = IMAGE_MODEL_CATALOG,
+): ChoiceRefusal | null {
+  if (!availability[provider]) return 'provider_unavailable';
+  if (!catalog[provider].includes(model)) return 'model_not_in_catalog';
+  return null;
+}
+
+/**
+ * Os provedores de imagem na ordem do contrato, cada um com a disponibilidade e os modelos; o
+ * preço por imagem é lido da tabela na hora, para haver uma fonte só.
+ */
+export function imageProviderStatuses(
+  availability: ImageProviderAvailability,
+  table: ImagePricingTable = IMAGE_PRICE_USD,
+  catalog: ImageModelCatalog = IMAGE_MODEL_CATALOG,
+): ImageProviderStatus[] {
+  return IMAGE_SETTINGS_PROVIDERS.map((id) => ({
+    id,
+    available: availability[id],
+    models: catalog[id].map((model) => {
+      const price = table[model];
+      return { id: model, price: price === undefined ? null : { usdPerImage: price } };
     }),
   }));
 }

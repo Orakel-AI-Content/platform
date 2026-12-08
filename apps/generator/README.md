@@ -23,8 +23,8 @@ andamento, e ler e salvar a configuração do provedor de IA.
 | `GET /v1/sites/:siteId/generations?from=AAAA-MM-DD&to=AAAA-MM-DD` | Bearer     | 200, `SiteGenerationsSchema` (linhas da mais recente à mais antiga, totais por grupo e do período; lista vazia e totais zerados quando não há geração); site fora do formato, período ausente, malformado ou com fim antes do início: 400 `bad_request`                                                                                                                                                                                                                                                                                                                                                |
 | `POST /v1/productions`                                            | Bearer     | 200, `ProduceArticleResponseSchema` (`productionId`), sem esperar etapa nenhuma: a produção é gravada e a primeira etapa enfileirada na mesma transação; corpo fora do `ProduceArticleRequestSchema` ou pipeline desconhecido: 400 `bad_request`; banco fora: 500 `internal`, sem nada gravado                                                                                                                                                                                                                                                                                                         |
 | `GET /v1/productions/:id`                                         | Bearer     | 200, `ProductionProgressSchema` (`status`, etapa atual, concluídas na ordem de término, `contentId` entregue e, na parada, `stopReason` e `stoppedAtStage`); id inexistente ou fora do formato: 404 `not_found`                                                                                                                                                                                                                                                                                                                                                                                        |
-| `GET /v1/settings`                                                | Bearer     | 200, `SettingsResponseSchema`: a configuração do provedor de IA em vigor (salva, com quem salvou e quando, ou a da instalação), a disponibilidade dos três provedores e os modelos de cada um, com o preço cadastrado ou `null`; motor sem a configuração do boot ou banco fora: 500 `internal`                                                                                                                                                                                                                                                                                                        |
-| `PUT /v1/settings`                                                | Bearer     | 200, `SettingsResponseSchema` com a configuração nova, o autor e a data; corpo fora do `SaveSettingsRequestSchema`, provedor indisponível, modelo fora do catálogo do provedor escolhido ou receita fora do registro: 400 `bad_request`, sem gravar; banco fora: 500 `internal`                                                                                                                                                                                                                                                                                                                        |
+| `GET /v1/settings`                                                | Bearer     | 200, `SettingsResponseSchema`: a configuração do provedor de IA em vigor (salva, com quem salvou e quando, ou a da instalação), a disponibilidade dos três provedores e os modelos de cada um, com o preço cadastrado ou `null`, e o mesmo para a imagem: a escolha em vigor e os dois provedores de imagem, com o preço por imagem ou `null`; motor sem a configuração do boot ou banco fora: 500 `internal`                                                                                                                                                                                          |
+| `PUT /v1/settings`                                                | Bearer     | 200, `SettingsResponseSchema` com a configuração nova, o autor e a data; corpo fora do `SaveSettingsRequestSchema`, provedor indisponível (de texto ou de imagem), modelo fora do catálogo do provedor escolhido ou receita fora do registro: 400 `bad_request`, sem gravar; banco fora: 500 `internal`                                                                                                                                                                                                                                                                                                |
 | qualquer outra                                                    | Bearer     | sem Bearer válido: 401 `unauthorized`; rota inexistente: 404 `not_found`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 Os erros seguem o `ErrorResponseSchema` do `@orakel/generator-contract` (o de seção ausente, o
@@ -111,6 +111,19 @@ de abrir a execução (`settingsModels`, em `src/llm/model.ts`), sem cache. Numa
 a etapa que começa depois da troca usa o modelo novo, e as já concluídas não rodam de novo. Com
 linha salva, a receita usa o modelo dela no mapa salvo ou o padrão salvo, e o `LLM_RECIPE_MODELS`
 não é consultado; sem linha, valem o `LLM_MODEL` e o `LLM_RECIPE_MODELS`.
+
+A escolha de imagem (workspace#205) fica na mesma linha e vai nas mesmas duas rotas, à parte da
+de texto. Os provedores de imagem são o OpenRouter e o Google, cada um disponível com a chave
+dele no ambiente (`OPENROUTER_API_KEY`, a mesma dos textos, e `IMAGE_API_KEY`), calculada no boot
+por `imageProviderAvailability`. A lista de modelos é o `IMAGE_MODEL_CATALOG` de
+`src/llm/catalog.ts`, no formato do `IMAGE_MODEL`, e o preço por imagem é lido do
+`IMAGE_PRICE_USD` na hora de responder (`price: null` quando falta). `current.image` tem origem
+própria: `saved` com a escolha gravada ou, enquanto ninguém a salvou (mesmo com a de texto já
+salva), `installation` com o `IMAGE_MODEL` como está, inclusive `fixture`. O `PUT` leva a escolha
+em `image`, opcional: sem ela, a escolha de imagem já salva continua como está; com ela, vale a
+mesma recusa (provedor sem chave, modelo fora da lista do provedor). Por esta API não há como
+voltar a imagem ao padrão da instalação depois de salva. **A escolha salva ainda não muda a
+geração**: a imagem continua saindo do `IMAGE_MODEL` resolvido no boot (platform#1275).
 
 Quando a configuração não pode ser lida (banco fora) ou o modelo salvo não pode ser criado (um
 provedor que o motor ainda não sabe chamar), a geração falha antes de chamar o provedor e sem
@@ -558,7 +571,9 @@ a soma das execuções das etapas dela. As chaves estrangeiras ficam só dentro 
 chave é sempre 1 (`check`), e salvar é um upsert. Tem o provedor (`anthropic`, `openai` ou
 `openrouter`, por `check`), o modelo padrão, o mapa receita → modelo (`jsonb`), o e-mail de quem
 salvou (sem chave estrangeira) e a data. Sem linha, vale a configuração da instalação. Nunca
-guarda chave de provedor.
+guarda chave de provedor. A escolha de imagem (workspace#205) são duas colunas anuláveis,
+`image_provider` (`openrouter` ou `google`, por `check`) e `image_model`, nulas ou preenchidas
+juntas (`check`): nulas, vale o `IMAGE_MODEL`.
 
 ```sh
 pnpm db:generate   # nova migração a partir de src/db/schema.ts

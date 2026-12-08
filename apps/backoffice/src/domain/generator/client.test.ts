@@ -841,6 +841,7 @@ describe('configuração do provedor de IA', () => {
       provider: 'anthropic',
       defaultModel: 'anthropic:claude-sonnet-5-5',
       recipeModels: { 'article-write': 'anthropic:claude-haiku-5-5' },
+      image: { origin: 'installation', provider: 'fixture', model: 'fixture' },
       savedBy: 'admin@exemplo.com',
       savedAt: '2026-12-08T12:00:00.000Z',
     },
@@ -858,6 +859,10 @@ describe('configuração do provedor de IA', () => {
       },
       { id: 'openai', available: false, models: [] },
       { id: 'openrouter', available: false, models: [] },
+    ],
+    imageProviders: [
+      { id: 'openrouter', available: false, models: [] },
+      { id: 'google', available: false, models: [] },
     ],
   };
   const request: SaveSettingsRequest = {
@@ -903,6 +908,17 @@ describe('configuração do provedor de IA', () => {
     expect(JSON.parse(init?.body as string)).toEqual(request);
   });
 
+  it('saveSettings manda a escolha de imagem quando ela vem no pedido', async () => {
+    const withImage: SaveSettingsRequest = {
+      ...request,
+      image: { provider: 'openrouter', model: 'openrouter:google/gemini-nano-banana-2.1' },
+    };
+    const { doFetch, options } = settingsClient(json(200, settings));
+    expect(await saveSettings(options, withImage)).toEqual({ ok: true, value: settings });
+    const [, init] = doFetch.mock.calls[0] ?? [];
+    expect(JSON.parse(init?.body as string)).toEqual(withImage);
+  });
+
   it('saveSettings recusa pedido fora do contrato antes de chamar o motor', async () => {
     const { doFetch, options } = settingsClient(json(200, settings));
     await expect(saveSettings(options, { ...request, savedBy: 'sem-arroba' })).rejects.toThrow();
@@ -919,6 +935,11 @@ describe('configuração do provedor de IA', () => {
 
     it.each([
       ['200 sem um dos provedores', json(200, { ...settings, providers: [] })],
+      ['200 sem os provedores de imagem', json(200, { ...settings, imageProviders: undefined })],
+      [
+        '200 sem a escolha de imagem em vigor',
+        json(200, { ...settings, current: { ...settings.current, image: undefined } }),
+      ],
       [
         '200 com configuração salva sem autor',
         json(200, { ...settings, current: { ...settings.current, savedBy: undefined } }),

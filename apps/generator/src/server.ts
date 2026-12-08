@@ -82,7 +82,11 @@ import {
   type TestCallChoiceContext,
   type TestCallChoiceFailure,
 } from './routes/test-call.ts';
-import type { ProviderAvailability } from './llm/catalog.ts';
+import {
+  imageProviderAvailability,
+  type ImageProviderAvailability,
+  type ProviderAvailability,
+} from './llm/catalog.ts';
 import { createSettingsStore, type SettingsStore } from './settings.ts';
 
 export type ServerEnv = Pick<
@@ -362,6 +366,8 @@ export type ServerOptions = {
   settings?: {
     installation: InstallationSettings;
     availability: ProviderAvailability;
+    /** Disponibilidade dos provedores de imagem; sem ela, nenhum tem chave. */
+    imageAvailability?: ImageProviderAvailability;
     store?: SettingsStore;
     /**
      * Resolve o modelo de uma escolha a testar (`/v1/test-call` com `provider` e `model`), com a
@@ -391,6 +397,7 @@ export function createGeneratorServer(
       : {
           installation: settings.installation,
           availability: settings.availability,
+          imageAvailability: settings.imageAvailability ?? imageProviderAvailability({}),
           store: settings.store ?? createSettingsStore(db),
         };
   const testChoice: TestCallChoiceContext | undefined =
