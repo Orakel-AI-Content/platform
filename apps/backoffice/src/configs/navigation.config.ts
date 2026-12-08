@@ -86,6 +86,17 @@ const navigationConfig: NavigationTree[] = [
     authority: ['release.promote'],
     subMenu: [],
   },
+  // Configuração do provedor de IA da instalação (workspace#200): vale para todos os sites, só
+  // para o admin (generation.configure).
+  {
+    key: 'providerSettings',
+    path: '/provedor-de-ia',
+    title: 'Provedor de IA',
+    icon: 'providerSettings',
+    type: NAV_ITEM_TYPE_ITEM,
+    authority: ['generation.configure'],
+    subMenu: [],
+  },
   // Áreas do site em grupos (#582). Configuração e Mudanças pendentes com a permissão da tela.
   siteGroup('site.group.site', 'Site', [
     siteArea('site.overview', '', 'Visão geral', 'siteOverview'),
@@ -170,7 +181,7 @@ function areaSegment(nav: NavigationTree): string {
 /**
  * `key` do item ativo para o pathname: em `/sites/<site>/…`, a área pelo primeiro segmento
  * (também nas telas de item, criar e editar); fora dele, em `/sites` e abaixo, "Sites"; em
- * `/releases` e abaixo, "Releases".
+ * `/releases` e abaixo, "Releases"; em `/provedor-de-ia`, "Provedor de IA".
  */
 export function activeNavigationKey(
   pathname: string,
@@ -178,6 +189,7 @@ export function activeNavigationKey(
 ): string | undefined {
   const parts = pathname.split('/');
   if (parts[1] === 'releases') return 'releases';
+  if (parts[1] === 'provedor-de-ia') return 'providerSettings';
   if (parts[1] !== 'sites') return undefined;
   const site = parts[2];
   // `/sites/novo` é a tela de criar site: a rota estática vence o `[site]` no Next.
