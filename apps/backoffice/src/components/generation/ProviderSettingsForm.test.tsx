@@ -106,7 +106,15 @@ const imageOpen: SettingsResponse = { ...saved, imageProviders };
 
 /** O mesmo, com a escolha de imagem já salva. */
 const imageSaved: SettingsResponse = {
-  current: { ...saved.current, image: { origin: 'saved', provider: 'openrouter', model: GEMINI } },
+  current: {
+    origin: 'saved',
+    provider: 'anthropic',
+    defaultModel: SONNET,
+    recipeModels: { 'site-profile': SONNET },
+    image: { origin: 'saved', provider: 'openrouter', model: GEMINI },
+    savedBy: 'admin@exemplo.com',
+    savedAt: '2026-12-08T12:00:00.000Z',
+  },
   providers,
   imageProviders,
 };

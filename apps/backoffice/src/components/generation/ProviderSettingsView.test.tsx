@@ -102,14 +102,19 @@ describe('ProviderSettingsView', () => {
 
   it('imagem salva: o provedor e o modelo escolhidos, ao lado de quem alterou e quando', () => {
     const model = 'openrouter:black-forest-labs/flux-3-1-image';
-    render(
-      <ProviderSettingsView
-        settings={{
-          ...saved,
-          current: { ...saved.current, image: { origin: 'saved', provider: 'openrouter', model } },
-        }}
-      />,
-    );
+    const settings: SettingsResponse = {
+      ...saved,
+      current: {
+        origin: 'saved',
+        provider: 'anthropic',
+        defaultModel: 'anthropic:claude-sonnet-5-5',
+        recipeModels: {},
+        image: { origin: 'saved', provider: 'openrouter', model },
+        savedBy: 'admin@exemplo.com',
+        savedAt: '2026-12-08T12:00:00.000Z',
+      },
+    };
+    render(<ProviderSettingsView settings={settings} />);
     expect(field('Origem da imagem')?.textContent).toBe('Configuração salva');
     expect(field('Provedor de imagem')?.textContent).toBe('OpenRouter');
     expect(field('Modelo de imagem')?.textContent).toBe(model);
