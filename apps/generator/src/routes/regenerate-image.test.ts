@@ -18,7 +18,13 @@ import { FIXTURE_RECIPE_OUTPUTS } from '../llm/fixture.ts';
 import { IMAGE_EXECUTION_REF } from '../llm/generate-image.ts';
 import { fixtureImageModel, fixturePng } from '../llm/image-fixture.ts';
 import { ImageProviderError, type ResolvedImageModel } from '../llm/image.ts';
-import { resolveModel, singleModel, type ModelSet, type ResolvedModel } from '../llm/model.ts';
+import {
+  resolveModel,
+  settingsModels,
+  singleModel,
+  type ModelSet,
+  type ResolvedModel,
+} from '../llm/model.ts';
 import { StageError } from '../pipelines/pipeline.ts';
 import { anotherImageRequest, articleImagePlanRecipe } from '../recipes/article-image-plan.ts';
 import { memoryExecutionLog, type MemoryExecutionLog } from '../testing/memory-executions.ts';
@@ -335,6 +341,28 @@ describe('regenerateImage', () => {
     expect(log.rows[1]?.close).toMatchObject({ outcome: 'failed', reason: 'provider_error' });
     expect(store.objects.size).toBe(0);
     expect(calls).toHaveLength(0);
+  });
+
+  it('configuração do provedor ilegível: internal, sem chamar o LLM, a imagem nem abrir execução', async () => {
+    const { model, prompts } = recordingModel('{}');
+    const generate = vi.fn<ResolvedImageModel['generate']>();
+    const unreadable = { read: () => Promise.reject(new Error('connect ECONNREFUSED')) };
+    const models = settingsModels(unreadable, singleModel(model), () => model);
+
+    const result = await run(REQUEST, {
+      models,
+      imageModel: { ...fixtureImageModel(), generate },
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'internal',
+      message: 'Não foi possível ler a configuração do provedor de IA',
+    });
+    expect(prompts).toHaveLength(0);
+    expect(generate).not.toHaveBeenCalled();
+    expect(log.rows).toHaveLength(0);
+    expect(store.objects.size).toBe(0);
   });
 
   it('sem conseguir abrir o registro, responde internal sem chamar o LLM', async () => {

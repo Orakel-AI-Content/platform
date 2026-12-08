@@ -38,7 +38,7 @@ import {
 } from '@orakel/generator-contract';
 import type { Logger } from 'pino';
 import type { ExecutionLog } from '../executions.ts';
-import type { ModelSet } from '../llm/model.ts';
+import { MODEL_UNAVAILABLE_MESSAGE, type ModelSet, type ResolvedModel } from '../llm/model.ts';
 import type { ConsultedPage, WebSearch } from '../llm/search.ts';
 import type { TokenUsage } from '../pricing.ts';
 import { generateLogged, type Logged } from '../recipes/generate.ts';
@@ -141,7 +141,6 @@ export async function runRecipe(
     return { ok: false, code: 'bad_request', message: `Receita desconhecida: ${found.recipeId}` };
   }
   const { recipe } = found;
-  const model = models.forRecipe(recipe.id);
 
   // O contrato aceita a proposta como `unknown`; quem sabe o formato dela é a receita.
   if (data.mode === 'adjust' && !recipe.outputSchema.safeParse(data.currentOutput).success) {
@@ -176,6 +175,16 @@ export async function runRecipe(
       message: 'O perfil não tem as seções exigidas pela receita',
       missingSections: missing,
     };
+  }
+
+  // O modelo em vigor, lido agora (platform#1252) e antes de abrir a execução: sem saber qual é,
+  // nada é chamado nem registrado.
+  let model: ResolvedModel;
+  try {
+    model = await models.forRecipe(recipe.id);
+  } catch (error) {
+    logger?.error({ err: error, recipe: recipe.id }, 'modelo em vigor indisponível');
+    return { ok: false, code: 'internal', message: MODEL_UNAVAILABLE_MESSAGE };
   }
 
   let titles: string[] | undefined;

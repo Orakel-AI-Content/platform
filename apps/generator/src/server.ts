@@ -21,8 +21,9 @@
 //
 // O banco chega como Db já criado (bin/serve.ts abre o pool); nada aqui conecta sozinho. O
 // registro de execuções usa esse mesmo Db, e os testes podem trocá-lo por um em memória.
-// Os modelos do LLM chegam resolvidos do boot (llm/model.ts): a chamada de teste usa o padrão
-// e "executar receita", o da receita. Os testes injetam o fixture.
+// Os modelos do LLM chegam do boot como um ModelSet (llm/model.ts): a chamada de teste usa o
+// padrão da instalação; "executar receita" e outra imagem perguntam o modelo da receita a cada
+// chamada, e a resposta vem da configuração do provedor de IA em vigor. Os testes injetam o fixture.
 // O leitor do publicado (backoffice/published.ts) também chega do boot, para a receita que declara
 // os títulos publicados; os testes o trocam por um falso.
 // O modelo de imagem e a gravação do envio (backoffice/media-uploads.ts) também chegam do boot,

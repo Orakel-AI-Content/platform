@@ -39,7 +39,11 @@ gerais no `CLAUDE.md` da raiz.
   registro leva sempre a chave devolvida pelo `putUpload`, nunca uma montada de novo. A
   credencial (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`) nunca vai para log, erro, resposta
   nem banco: erro do S3 vira `UploadStoreError`, sem a mensagem nem o `cause`.
-- `process` só no `src/bin/`; o servidor recebe o ambiente já validado e o modelo já resolvido.
+- `process` só no `src/bin/`; o servidor recebe o ambiente já validado e os modelos como um
+  `ModelSet`. O modelo de texto de uma geração nunca é guardado: peça-o ao `forRecipe` a cada
+  chamada paga, antes de abrir a execução (ele lê a configuração do provedor de IA em vigor, sem
+  cache); se ele rejeitar, responda o erro e não chame o provedor. A `LLM_API_KEY` fica na função
+  de resolução criada no `bin/serve.ts`, fora do contexto das rotas.
 - Variável nova no `env.ts`: o `check-env.ts` a confere sozinho (mesmo schema); acrescente-a ao
   serviço `generator` do `infra/vps/compose.yaml` e à tabela 9.6 do `vps-setup.md`.
 - Chamada ao LLM com `maxRetries: 0`; a chave e a mensagem do provedor nunca vão para log nem resposta.

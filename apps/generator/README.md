@@ -67,11 +67,15 @@ problema, nunca o valor.
 Cada receita roda no modelo do `LLM_RECIPE_MODELS` (JSON `{"<receita>":"<modelo>"}`), ou no
 `LLM_MODEL` quando o mapa não a cita. As chaves são os ids do registro
 (`src/recipes/registry.ts`); receita inexistente ou modelo fora do formato barram o boot e o
-`check-env`. Os modelos são resolvidos uma vez no boot: trocar exige reiniciar o motor. A
-`LLM_API_KEY` só é dispensada quando o padrão e todos os modelos do mapa são `fixture`. A
-chamada de teste (`/v1/test-call`) usa o `LLM_MODEL`, a não ser que o pedido traga `provider` e
-`model`: aí ela testa essa escolha, do catálogo de um provedor disponível, sem gravá-la e sem
-registrar a execução. A resposta de "executar receita" informa o modelo que a respondeu.
+`check-env`. A `LLM_API_KEY` só é dispensada quando o padrão e todos os modelos do mapa são
+`fixture`. A chamada de teste (`/v1/test-call`) usa o `LLM_MODEL`, a não ser que o pedido traga
+`provider` e `model`: aí ela testa essa escolha, do catálogo de um provedor disponível, sem
+gravá-la e sem registrar a execução. A resposta de "executar receita" informa o modelo que a
+respondeu.
+
+Essas duas variáveis são a configuração da instalação: valem enquanto ninguém salvou uma escolha
+pela configuração do provedor de IA (seção abaixo). Depois de salva, a escolha as substitui por
+inteiro nas gerações, e trocar de modelo deixa de exigir reiniciar o motor.
 
 ## Configuração do provedor de IA
 
@@ -98,8 +102,19 @@ catálogo do provedor escolhido (o modelo por receita é sempre desse provedor) 
 registro; a mensagem diz qual regra falhou e não repete o valor recebido. O log da gravação leva
 o provedor e os modelos, sem o e-mail.
 
-Salvar ainda não muda as gerações: os modelos continuam resolvidos no boot a partir do
-`LLM_MODEL` e do `LLM_RECIPE_MODELS` (seção acima) até a platform#1252.
+A escolha salva vale a partir da próxima chamada paga, sem reiniciar o motor: "executar receita",
+a receita de "outra imagem" e cada etapa das produções leem a linha de `generator.settings` antes
+de abrir a execução (`settingsModels`, em `src/llm/model.ts`), sem cache. Numa produção em curso,
+a etapa que começa depois da troca usa o modelo novo, e as já concluídas não rodam de novo. Com
+linha salva, a receita usa o modelo dela no mapa salvo ou o padrão salvo, e o `LLM_RECIPE_MODELS`
+não é consultado; sem linha, valem o `LLM_MODEL` e o `LLM_RECIPE_MODELS`.
+
+Quando a configuração não pode ser lida (banco fora) ou o modelo salvo não pode ser criado (a
+`LLM_API_KEY` saiu do ambiente depois de alguém salvar), a geração falha antes de chamar o
+provedor e sem abrir execução: as rotas respondem 500 `internal`, e a etapa da produção falha a
+tentativa, que a fila repete lendo a configuração de novo. Ficam fora disso a chamada de teste
+(`/v1/test-call`, sempre no `LLM_MODEL`), o modelo de imagem e a avaliação de receitas
+(`pnpm eval`), que lê o ambiente de quem roda.
 
 ## Preços
 

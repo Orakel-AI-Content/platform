@@ -10,8 +10,9 @@
 // preenchido por engano com uma chave não volta na resposta.
 //
 // A disponibilidade chega do boot como booleano (llm/catalog.ts): a chave do provedor nunca
-// passa por aqui, então não tem como ir para resposta, log ou banco. Salvar não muda as gerações
-// em curso nem o modelo resolvido no boot; usar a configuração salva é a platform#1252.
+// passa por aqui, então não tem como ir para resposta, log ou banco. Salvar não interrompe a
+// chamada em curso: a escolha vale a partir da próxima chamada paga, que lê esta mesma linha
+// (llm/model.ts, `settingsModels`).
 import {
   SaveSettingsRequestSchema,
   SettingsResponseSchema,
