@@ -233,4 +233,23 @@ nenhuma das duas.
 | `ContentResearchSchema` | motor → Backoffice | `siteId`, `contentId`, `sources` e `suggestions` (`TaxonomySuggestionSchema`: `kind` e `name`; pode ser vazia) |
 | `ResearchSourceSchema`  | dentro da resposta | `title` e `url` de uma página que as ferramentas de fato consultaram                                           |
 
+## Configuração do provedor de IA
+
+A resposta de `GET` e de `PUT /v1/settings` e o pedido de gravação (workspace#200). A
+configuração fica no motor; o Backoffice só a lê e a salva, mandando o e-mail de quem salvou.
+Nenhum dos schemas leva chave de provedor.
+
+| Schema                      | Sentido            | Conteúdo                                                                                                                                               |
+| --------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SettingsResponseSchema`    | motor → Backoffice | `current` (a configuração em vigor) e `providers` (um de cada, na ordem de `SETTINGS_PROVIDERS`)                                                       |
+| `CurrentSettingsSchema`     | dentro da resposta | `origin: 'installation'` ou `'saved'`, `provider`, `defaultModel` e `recipeModels` (receita → modelo); na salva, também `savedBy` (e-mail) e `savedAt` |
+| `ProviderStatusSchema`      | dentro da resposta | `id`, `available` (chave no ambiente e implementação no motor) e `models`, a lista fechada do provedor                                                 |
+| `CatalogModelSchema`        | dentro do provedor | `id` (`<provedor>:<modelo>`) e `price` (`inputUsdPerMillion` e `outputUsdPerMillion`), ou `price: null` quando o modelo não tem preço cadastrado       |
+| `SaveSettingsRequestSchema` | Backoffice → motor | `provider` (um de `SETTINGS_PROVIDERS`), `defaultModel`, `recipeModels` e `savedBy`; substitui a configuração inteira                                  |
+
+Na origem `installation` ninguém salvou: valem o `LLM_MODEL` e o `LLM_RECIPE_MODELS` do motor
+como estão, mesmo com modelo fora do catálogo, e o provedor pode ser `fixture`. Na gravação, o
+motor responde `bad_request` (`ErrorResponseSchema`) a provedor indisponível, a modelo fora do
+catálogo do provedor escolhido e a receita fora do registro.
+
 Comandos (nesta pasta): `pnpm test` · `pnpm lint` · `pnpm typecheck`.
