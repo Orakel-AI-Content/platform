@@ -116,6 +116,8 @@ export type RunRecipeResult =
       value: RunRecipeResponse;
       /** Páginas consultadas; só quando a chamada levou a `search`. */
       pages?: ConsultedPage[];
+      /** Buscas cobradas pelo provedor; só quando a chamada levou a `search`. */
+      searches?: number;
     }
   | RunRecipeFailure;
 
@@ -224,6 +226,7 @@ export async function runRecipe(
     modelId: string;
     usage: TokenUsage;
     pages: ConsultedPage[];
+    searches: number;
   };
   const web = search === undefined ? {} : { search };
   if (data.mode === 'adjust') {
@@ -244,6 +247,7 @@ export async function runRecipe(
       modelId: generated.modelId,
       usage: generated.usage,
       pages: generated.pages,
+      searches: generated.searches,
     };
   } else {
     const result = await generateLogged(logged, model, opening, {
@@ -270,6 +274,7 @@ export async function runRecipe(
       modelId: generated.modelId,
       usage: generated.usage,
       pages: generated.pages,
+      searches: generated.searches,
     };
   }
 
@@ -283,6 +288,6 @@ export async function runRecipe(
       summary: produced.summary,
       runId: produced.runId,
     }),
-    ...(search === undefined ? {} : { pages: produced.pages }),
+    ...(search === undefined ? {} : { pages: produced.pages, searches: produced.searches }),
   };
 }

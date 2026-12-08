@@ -562,8 +562,7 @@ describe('evaluate', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  // Receita que lê a web com a API do provedor simulada no `fetch`; a do OpenRouter roda sem web,
-  // provisoriamente (platform#1259; sai na workspace#202).
+  // Receita que lê a web com a API do provedor simulada no `fetch`: cada provedor usa a sua busca.
   const RESEARCH_CASES = {
     cases: [
       { name: 'pauta', check: 'Roteiro.', profile: PROFILE, request: 'Como podar roseiras.' },
@@ -584,7 +583,7 @@ describe('evaluate', () => {
     return bodies;
   }
 
-  async function researchWithoutWeb(env: Record<string, string>, answer: () => Response) {
+  async function researchWithWeb(env: Record<string, string>, answer: () => Response) {
     await mkdir(path.join(dir, RESEARCH_RECIPE_ID));
     await writeFile(path.join(dir, RESEARCH_RECIPE_ID, CASES_FILE), JSON.stringify(RESEARCH_CASES));
     const bodies = providerApi(answer);
@@ -602,7 +601,7 @@ describe('evaluate', () => {
   }
 
   it('receita que lê a web com a OpenAI: usa a busca da OpenAI e grava as páginas consultadas', async () => {
-    const { code, bodies, lines, step } = await researchWithoutWeb(
+    const { code, bodies, lines, step } = await researchWithWeb(
       { LLM_MODEL: 'openai:gpt-x', OPENAI_API_KEY: OPENAI_KEY },
       () =>
         Response.json({
@@ -641,6 +640,7 @@ describe('evaluate', () => {
     expect(step).toMatchObject({
       output: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID],
       pages: [{ url: 'https://a.example/poda', title: 'https://a.example/poda' }],
+      searches: 1,
     });
     expect(lines).not.toContain('sem web');
     expect(lines).not.toContain(OPENAI_KEY);
@@ -660,8 +660,8 @@ describe('evaluate', () => {
     await expect(readFile(path.join(dir, EXAMPLE_RECIPE_ID, RESULT_FILE))).rejects.toThrow();
   });
 
-  it('receita que lê a web com o OpenRouter: roda sem ferramentas e avisa que foi sem web', async () => {
-    const { code, bodies, lines, step } = await researchWithoutWeb(
+  it('receita que lê a web com o OpenRouter: usa a busca do OpenRouter e grava as páginas e as buscas', async () => {
+    const { code, bodies, lines, step } = await researchWithWeb(
       {
         LLM_MODEL: 'openrouter:fornecedor/modelo-x',
         OPENROUTER_API_KEY: 'sk-or-chave-que-nunca-pode-vazar',
@@ -676,20 +676,38 @@ describe('evaluate', () => {
             {
               index: 0,
               finish_reason: 'stop',
-              message: { role: 'assistant', content: RESEARCH_ANSWER },
+              message: {
+                role: 'assistant',
+                content: RESEARCH_ANSWER,
+                annotations: [
+                  {
+                    type: 'url_citation',
+                    url_citation: { url: 'https://a.example/poda', title: 'Poda de inverno' },
+                  },
+                ],
+              },
             },
           ],
-          usage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 },
+          usage: {
+            prompt_tokens: 30,
+            completion_tokens: 12,
+            total_tokens: 42,
+            server_tool_use_details: { web_search_requests: 2 },
+          },
         }),
     );
 
     expect(code).toBe(EXIT_OK);
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).not.toHaveProperty('tools');
-    expect(step).toMatchObject({ output: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID] });
-    expect(step).not.toHaveProperty('pages');
-    expect(lines).toContain('openrouter');
-    expect(lines).toContain('sem web');
+    expect(bodies[0]?.['tools']).toEqual([
+      { type: 'openrouter:web_search', engine: 'exa', max_results: 5, max_uses: 5 },
+    ]);
+    expect(step).toMatchObject({
+      output: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID],
+      pages: [{ url: 'https://a.example/poda', title: 'Poda de inverno' }],
+      searches: 2,
+    });
+    expect(lines).not.toContain('sem web');
     expect(lines).not.toContain('sk-or-chave');
   });
 

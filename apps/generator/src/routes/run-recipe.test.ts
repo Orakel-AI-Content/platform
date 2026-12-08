@@ -369,8 +369,8 @@ describe('runRecipe', () => {
     const adjust = await run(singleModel(fixture), ADJUST, { search: fixtureSearch() });
 
     const pages = [{ url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title }];
-    expect(generate).toMatchObject({ ok: true, pages });
-    expect(adjust).toMatchObject({ ok: true, pages });
+    expect(generate).toMatchObject({ ok: true, pages, searches: 0 });
+    expect(adjust).toMatchObject({ ok: true, pages, searches: 0 });
   });
 
   it('sem a busca nas opções (a rota), a chamada não leva ferramenta nem devolve páginas', async () => {
@@ -391,6 +391,7 @@ describe('runRecipe', () => {
     expect(doGenerate.mock.calls[0]?.[0].tools ?? []).toEqual([]);
     expect(result.ok).toBe(true);
     expect(result).not.toHaveProperty('pages');
+    expect(result).not.toHaveProperty('searches');
   });
 
   it('com seção exigida vazia, devolve as seções que faltam sem chamar o modelo', async () => {
