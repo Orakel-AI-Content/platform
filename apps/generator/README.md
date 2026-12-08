@@ -122,15 +122,18 @@ própria: `saved` com a escolha gravada ou, enquanto ninguém a salvou (mesmo co
 salva), `installation` com o `IMAGE_MODEL` como está, inclusive `fixture`. O `PUT` leva a escolha
 em `image`, opcional: sem ela, a escolha de imagem já salva continua como está; com ela, vale a
 mesma recusa (provedor sem chave, modelo fora da lista do provedor). Por esta API não há como
-voltar a imagem ao padrão da instalação depois de salva. **A escolha salva ainda não muda a
-geração**: a imagem continua saindo do `IMAGE_MODEL` resolvido no boot (platform#1275).
+voltar a imagem ao padrão da instalação depois de salva. A geração lê a escolha de imagem a cada
+imagem, na etapa `images` e na rota de outra imagem (`settingsImageModel`, platform#1275): salvar
+vale a partir da imagem seguinte, sem reiniciar o motor, e a imagem já gerada não é refeita.
 
 Quando a configuração não pode ser lida (banco fora) ou o modelo salvo não pode ser criado (um
 provedor que o motor ainda não sabe chamar), a geração falha antes de chamar o provedor e sem
 abrir execução: as rotas respondem 500 `internal`, e a etapa da produção falha a tentativa, que
-a fila repete lendo a configuração de novo. Ficam fora disso a chamada de teste
-(`/v1/test-call`, sempre no `LLM_MODEL`), o modelo de imagem e a avaliação de receitas
-(`pnpm eval`), que lê o ambiente de quem roda.
+a fila repete lendo a configuração de novo. A imagem é a exceção na etapa: a imagem falha como
+as demais falhas de imagem (anotada em `failures`, o artigo segue sem ela), porque repetir a
+etapa pagaria de novo as imagens já geradas nela. Ficam fora disso a chamada de teste
+(`/v1/test-call`, sempre no `LLM_MODEL`) e a avaliação de receitas (`pnpm eval`), que lê o
+ambiente de quem roda.
 
 O modelo do OpenRouter é `openrouter:<fornecedor>/<modelo>`, com a variante opcional depois de um
 segundo `:` (`openrouter:<fornecedor>/<modelo>:<variante>`). O `resolveModel` separa o id só no
@@ -183,8 +186,12 @@ modelo fora da tabela e sem custo informado, o custo fica desconhecido (ADR 0042
 A geração de imagem fica atrás da interface de provedor de `src/llm/image.ts`
 (`ResolvedImageModel`: o id configurado, o provedor e a chamada que devolve os bytes e o tipo
 do arquivo). O `IMAGE_MODEL` é resolvido uma vez no boot, à parte do `LLM_MODEL` (outro tipo de
-modelo, cobrado por imagem); modelo fora do suportado barra o boot e o `check-env`. Há três
-provedores:
+modelo, cobrado por imagem); modelo fora do suportado, ou sem a chave do provedor dele, barra o
+boot e o `check-env`. Ele é o modelo da instalação: cada imagem usa o em vigor, que o
+`settingsImageModel` lê da configuração salva a cada chamada (platform#1275). Com o provedor em
+vigor sem chave no ambiente, o `resolveImageModel` lança `ImageProviderKeyMissingError`, e o
+`generateImageLogged` registra a execução como falha (`provider_key_missing`, sem custo) e
+responde o erro que nomeia o provedor e a variável, sem chamá-lo. Há três provedores:
 
 - **`fixture`** (`src/llm/image-fixture.ts`), o padrão: devolve sempre o mesmo PNG válido de
   1×1 sem chamar ninguém, para o CI e o ambiente local rodarem sem chave.

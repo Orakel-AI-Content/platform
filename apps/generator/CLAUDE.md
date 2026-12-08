@@ -58,7 +58,9 @@ gerais no `CLAUDE.md` da raiz.
 - Geração (toda chamada paga fora da `/v1/test-call`) passa pelo registro de `src/executions.ts`:
   abre a linha antes de chamar o LLM, não chama se não abrir, e fecha em todo caminho. Vale para
   a imagem: só pelo `generateImageLogged` (`src/llm/generate-image.ts`), e na etapa só pelo
-  `generateImage` do contexto; provedor de imagem novo implementa `ResolvedImageModel`
+  `generateImage` do contexto, com o modelo em vigor lido a cada imagem
+  (`settingsImageModel`; nunca um modelo de imagem fixado no boot); provedor de imagem novo
+  implementa `ResolvedImageModel`
   (`src/llm/image.ts`) e entra com o preço por imagem em `IMAGE_PRICE_USD`. O do Google
   (`src/llm/image-google.ts`, ADR 0037 da raiz) recebe a `IMAGE_API_KEY` só por parâmetro e chama
   com `maxRetries: 0`; modelo ou preço novo do Google muda a tabela e, se mudar a forma de

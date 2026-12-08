@@ -142,7 +142,10 @@ const EnvObjectSchema = z.object({
   OPENROUTER_API_KEY: blankAsUndefined(z.string().min(1).optional()),
   /**
    * Modelo da geração de imagem (platform#1195), à parte do LLM_MODEL: outro tipo de modelo,
-   * cobrado por imagem. `fixture` devolve um PNG fixo sem chamar o provedor.
+   * cobrado por imagem. `fixture` devolve um PNG fixo sem chamar o provedor. É o da instalação:
+   * vale enquanto ninguém salvou a escolha de imagem, que a geração lê a cada imagem
+   * (platform#1275). O boot só exige a chave do provedor dele; a do provedor salvo é conferida na
+   * geração.
    */
   IMAGE_MODEL: blankAsUndefined(imageModel.default(DEFAULT_IMAGE_MODEL)),
   /**
