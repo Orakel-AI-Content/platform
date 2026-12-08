@@ -819,8 +819,8 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `CLOUDFLARE_ZONE_READ_TOKEN`        | 3.3                          | 90 dias  |
 | `LLM_API_KEY`                       | Seção 8                      | 12 meses |
 | `GENERATOR_LLM_API_KEY`             | 16.1                         | 12 meses |
-| `GENERATOR_OPENAI_API_KEY`          | Opcional, painel da OpenAI   | 12 meses |
-| `GENERATOR_OPENROUTER_API_KEY`      | Opcional, painel OpenRouter  | 12 meses |
+| `GENERATOR_OPENAI_API_KEY`          | Opcional, painel da OpenAI   | 90 dias  |
+| `GENERATOR_OPENROUTER_API_KEY`      | Opcional, painel OpenRouter  | 90 dias  |
 | `GENERATOR_IMAGE_API_KEY`           | Google AI Studio (motor)     | 12 meses |
 | `CLOUDFLARE_API_TOKEN`              | 15.4                         | 90 dias  |
 | `GITHUB_RELEASE_TOKEN`              | 15.6                         | 12 meses |
@@ -906,16 +906,21 @@ O que cada grupo exige:
   `GENERATOR_LLM_API_KEY`.
 - **`IMAGE_MODEL` (motor):** vazia, `fixture`: a geração de imagem devolve um PNG fixo, sem
   provedor e sem custo. Para gerar com o Google, use `google:gemini-<modelo>` (ADR 0037), com o
-  id do modelo como está na documentação da API do Gemini (`google:gemini-nano-banana-2.1`). Valor fora do formato barra o deploy no
-  `check-env`. Só o modelo que está em `IMAGE_PRICE_USD` (`apps/generator/src/pricing.ts`) tem
-  custo registrado: com outro, a imagem sai, mas o custo fica desconhecido e não conta no teto
-  por artigo.
-- **`GENERATOR_IMAGE_API_KEY` (motor):** a chave do provedor de imagem, só do motor e separada
-  das duas chaves da Anthropic. É uma chave da API do Gemini: [Google AI Studio](https://aistudio.google.com)
+  id do modelo como está na documentação da API do Gemini (`google:gemini-nano-banana-2.1`). Para
+  gerar pelo OpenRouter, use `openrouter:<fornecedor>/<modelo>` (ADR 0042), com o identificador
+  como está na página do modelo (`openrouter:google/gemini-nano-banana-2.1` ou
+  `openrouter:black-forest-labs/flux-3-1-image`); ele usa a `GENERATOR_OPENROUTER_API_KEY`, a
+  mesma dos textos, e sem ela o `check-env` barra o deploy citando `OPENROUTER_API_KEY`. Valor
+  fora do formato barra o deploy no `check-env`. Pelo Google, só o modelo que está em
+  `IMAGE_PRICE_USD` (`apps/generator/src/pricing.ts`) tem custo registrado: com outro, a imagem
+  sai, mas o custo fica desconhecido e não conta no teto por artigo. Pelo OpenRouter, o custo
+  registrado é o que ele informa na resposta, e a tabela só vale quando ele não informa.
+- **`GENERATOR_IMAGE_API_KEY` (motor):** a chave do Google para imagem, só do motor e separada
+  das duas chaves da Anthropic; com `IMAGE_MODEL=openrouter:…` ela não é usada nem exigida. É uma chave da API do Gemini: [Google AI Studio](https://aistudio.google.com)
   → **API keys** → **Create API key**, num projeto com faturamento e orçamento com alerta, e
   restrita à **Generative Language API** (Google Cloud Console → **APIs & Services** →
   **Credentials**). O compose a passa como `IMAGE_API_KEY` do serviço `generator`. Vazia, o
-  motor só sobe com `IMAGE_MODEL` vazio ou `fixture`: com `google:gemini-<modelo>` e sem a chave, o
+  motor só sobe com `IMAGE_MODEL` vazio, `fixture` ou `openrouter:…`: com `google:gemini-<modelo>` e sem a chave, o
   `check-env` barra o deploy citando `IMAGE_API_KEY`. Grave a chave antes de preencher o
   `IMAGE_MODEL`.
 - **`PRODUCTION_STALL_MINUTES` (motor):** vazia, 60. Minutos sem etapa concluída até o motor
@@ -1708,6 +1713,11 @@ Por que há uma subida à mão: o deploy só atualiza os serviços que já estã
 13). No primeiro deploy, o motor ainda não tem container, então o deploy não o cria. Foi assim
 também com o `build-runner` (15.9). Depois da subida, todo deploy confere o ambiente do motor,
 espera ele ficar saudável e volta à versão anterior se ele não ficar.
+
+As chaves dos outros provedores de texto, `GENERATOR_OPENAI_API_KEY` e
+`GENERATOR_OPENROUTER_API_KEY` (9.6), não fazem parte desta instalação: são opcionais e entram
+quando o provedor for usado. O painel de cada uma, o limite de gasto, a troca a cada 90 dias e
+a conferência depois dela estão no [calendário de rotação](rotation.md#itens-de-90-dias).
 
 ### 16.1 Gerar os dois valores
 

@@ -48,9 +48,9 @@ de corpo por rota: 64 KiB na chamada de teste e na gravação da configuração,
 | `LLM_RECIPE_MODELS`                 | vazio                        | Modelo por receita, em JSON; a receita fora usa o padrão                  |
 | `LLM_API_KEY`                       | —                            | Chave da Anthropic; obrigatória com modelo `anthropic:` na instalação     |
 | `OPENAI_API_KEY`                    | —                            | Chave da OpenAI (`GENERATOR_OPENAI_API_KEY`); idem com modelo `openai:`   |
-| `OPENROUTER_API_KEY`                | —                            | Chave do OpenRouter; opcional (`GENERATOR_OPENROUTER_API_KEY` no compose) |
-| `IMAGE_MODEL`                       | `fixture`                    | `fixture` (PNG fixo, sem rede) ou `google:gemini-<modelo>`                |
-| `IMAGE_API_KEY`                     | —                            | Chave do provedor de imagem; obrigatória fora de `fixture`                |
+| `OPENROUTER_API_KEY`                | —                            | Chave do OpenRouter; opcional, exigida com `IMAGE_MODEL=openrouter:…`     |
+| `IMAGE_MODEL`                       | `fixture`                    | `fixture`, `google:gemini-<modelo>` ou `openrouter:<fornecedor>/<modelo>` |
+| `IMAGE_API_KEY`                     | —                            | Chave do Google para imagem; obrigatória com `IMAGE_MODEL=google:…`       |
 | `PRODUCTION_COST_CEILING_USD`       | `1`                          | Teto de custo por artigo, em dólares (maior que zero)                     |
 | `GENERATOR_MAX_RUNNING_PRODUCTIONS` | `2`                          | Teto de artigos em produção ao mesmo tempo (inteiro ≥ 1)                  |
 | `PRODUCTION_STAGE_MAX_ATTEMPTS`     | `3`                          | Tentativas de cada etapa de produção (1 a 25); esgotadas, a produção para |
@@ -122,7 +122,8 @@ a fila repete lendo a configuração de novo. Ficam fora disso a chamada de test
 O motor lê uma chave por provedor de texto: `LLM_API_KEY` (Anthropic), `OPENAI_API_KEY` e
 `OPENROUTER_API_KEY`. A regra do boot exige a chave do provedor de cada modelo da instalação
 (`LLM_MODEL` e `LLM_RECIPE_MODELS`): `LLM_API_KEY` para `anthropic:` e `OPENAI_API_KEY` para
-`openai:`; fora isso, são opcionais. O `resolveModel` escolhe a chave pelo
+`openai:`; a do OpenRouter é opcional para texto e passa a ser exigida no boot quando o
+`IMAGE_MODEL` é `openrouter:…`. O `resolveModel` escolhe a chave pelo
 provedor do modelo. Quando o provedor em vigor está sem chave (ela saiu do ambiente depois de
 alguém salvar), o modelo é conhecido e a falha fica registrada: a execução é aberta com o modelo
 configurado e fechada como falha, com o motivo `provider_key_missing`, sem uso nem custo, e
@@ -149,14 +150,17 @@ A imagem tem preço por imagem, por modelo de imagem (`IMAGE_PRICE_USD`, na chav
 imagens devolvidas, ou devolve `null` para modelo fora da tabela. O do Google
 (`google:gemini-nano-banana-2.1`) é o equivalente por imagem de 1K que o provedor publica; os
 tokens do pedido e os de raciocínio, cobrados à parte, ficam fora, e o custo registrado é um
-piso (ADR 0037 da raiz).
+piso (ADR 0037 da raiz). Os dois do OpenRouter (`openrouter:google/gemini-nano-banana-2.1` e
+`openrouter:black-forest-labs/flux-3-1-image`) são preços de reserva: a execução grava o custo
+que o OpenRouter informa na resposta (`usage.cost`) e só usa a tabela quando ele não vem; com
+modelo fora da tabela e sem custo informado, o custo fica desconhecido (ADR 0042 da raiz).
 
 ## Geração de imagem
 
 A geração de imagem fica atrás da interface de provedor de `src/llm/image.ts`
 (`ResolvedImageModel`: o id configurado, o provedor e a chamada que devolve os bytes e o tipo
 do arquivo). O `IMAGE_MODEL` é resolvido uma vez no boot, à parte do `LLM_MODEL` (outro tipo de
-modelo, cobrado por imagem); modelo fora do suportado barra o boot e o `check-env`. Há dois
+modelo, cobrado por imagem); modelo fora do suportado barra o boot e o `check-env`. Há três
 provedores:
 
 - **`fixture`** (`src/llm/image-fixture.ts`), o padrão: devolve sempre o mesmo PNG válido de
@@ -173,17 +177,30 @@ provedores:
   Recusa por HTTP fecha a execução como `provider_error`; resposta sem imagem (inclusive pedido
   barrado pelo filtro de conteúdo), como `invalid_output`. Os testes trocam o modelo do AI SDK
   por um simulado (`googleImageModelFrom`): nada chama o Google no CI.
+- **`openrouter:<fornecedor>/<modelo>`** (`src/llm/image-openrouter.ts`, ADR 0042 da raiz): o
+  endpoint de imagens do OpenRouter (`POST /api/v1/images`), chamado direto por `fetch`, com o
+  identificador como está na página do modelo (por exemplo,
+  `openrouter:google/gemini-nano-banana-2.1`); ele vai ao provedor sem o prefixo e é gravado
+  inteiro na execução. Usa a `OPENROUTER_API_KEY`, a mesma dos textos, e não a `IMAGE_API_KEY`;
+  sem ela, o boot e o `check-env` acusam `OPENROUTER_API_KEY`. Pede uma imagem por chamada, com a
+  proporção no campo `aspect_ratio` quando informada, e uma tentativa só. A resposta é validada
+  por Zod: o custo que ela informa (`usage.cost`) segue com a imagem para a chamada registrada.
+  Status de erro (inclusive 402 e 403 de limite de crédito) e falha de rede fecham a execução
+  como `provider_error`, sem ler o corpo da recusa; resposta sem imagem ou fora do formato, como
+  `invalid_output`. Os testes trocam o `fetch` global: nada chama o OpenRouter no CI.
 
 Provedor novo implementa a interface, acrescenta o formato `<provedor>:<modelo>` ao
-`IMAGE_MODEL` e o preço por imagem à tabela.
+`IMAGE_MODEL`, a regra da chave dele ao `env.ts` e o preço por imagem à tabela. O provedor que
+sabe quanto cobrou devolve o valor em `costUsd` na resposta, e ele vale mais que a tabela.
 
 Toda chamada de imagem passa pelo registro das execuções (`src/llm/generate-image.ts`), como as
 de texto: abre a linha antes, não chama o provedor se não abrir e fecha em todo caminho. Uma
 tentativa só, com o prazo da etapa, mesmo que o provedor ignore o sinal de abortar. A linha
 grava a referência fixa `image` (versão 1) no lugar da receita, as entradas que quem chama
 informa (na etapa, as mesmas das receitas dela), o pedido de imagem como prompt e nenhum token;
-ela aparece nas consultas de execuções como uma receita `image`. Sucesso custa o preço por
-imagem do modelo configurado vezes as imagens devolvidas; falha (`provider_timeout`,
+ela aparece nas consultas de execuções como uma receita `image`. Sucesso custa o que o provedor
+informou na resposta ou, sem isso, o preço por imagem do modelo configurado vezes as imagens
+devolvidas; falha (`provider_timeout`,
 `provider_error`, `invalid_output` quando não vem imagem, `internal`) fecha com custo nulo,
 porque não se sabe se o provedor cobrou. A chave e a mensagem do provedor nunca entram na
 linha, no log nem na resposta.

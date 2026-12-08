@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LLM_MODEL } from './env.ts';
 import {
@@ -113,6 +114,22 @@ describe('imageCostUsd', () => {
   it('cobra US$ 0,0336 por imagem do modelo do Google da tabela', () => {
     expect(imageCostUsd('google:gemini-nano-banana-2.1', 1)).toBe(0.0336);
     expect(imageCostUsd('google:gemini-nano-banana-2.1', 2)).toBeCloseTo(0.0672, 12);
+  });
+
+  it('tem o preço de reserva dos dois modelos do OpenRouter', () => {
+    expect(imageCostUsd('openrouter:google/gemini-nano-banana-2.1', 1)).toBe(0.0336);
+    expect(imageCostUsd('openrouter:black-forest-labs/flux-3-1-image', 1)).toBe(0.0075);
+    expect(imageCostUsd('openrouter:black-forest-labs/flux-3-1-image', 2)).toBeCloseTo(0.015, 12);
+    expect(imageCostUsd('openrouter:outro/modelo', 1)).toBeNull();
+  });
+
+  it('cada modelo do OpenRouter na tabela traz o endereço da fonte e a data da consulta', () => {
+    const source = readFileSync(new URL('./pricing.ts', import.meta.url), 'utf8');
+    for (const model of ['google/gemini-nano-banana-2.1', 'black-forest-labs/flux-3-1-image']) {
+      const entry = source.indexOf(`'openrouter:${model}'`);
+      const comment = source.slice(source.lastIndexOf('https://', entry), entry);
+      expect(comment).toContain(`https://openrouter.ai/${model}, consultado em 2026-12-08.`);
+    }
   });
 
   it('modelo do Google fora da tabela fica com custo desconhecido (null)', () => {

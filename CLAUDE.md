@@ -81,7 +81,8 @@ Só quando o dono pedir, nesta conversa: `gh pr merge` na `main`, `gh workflow r
 Nunca faz, é sempre do dono:
 
 - escrever, trocar ou decifrar valor do `infra/vps/production.env` (`sops`), ou ler o `.env` da VPS;
-- criar ou rotacionar token, chave ou senha em painel (Cloudflare, GitHub, Anthropic, Hostinger);
+- criar ou rotacionar token, chave ou senha em painel (Cloudflare, GitHub, Anthropic, OpenAI,
+  OpenRouter, Hostinger);
 - rodar comando na VPS (`ssh orakel-vps`, `sudo`, rollback de emergência);
 - mexer nos secrets do GitHub ou em chave privada (deploy, age, SSH);
 - pedir, repetir ou gravar um valor secreto no chat, em issue, PR ou commit. Se um aparecer, avise

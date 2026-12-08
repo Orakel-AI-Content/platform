@@ -13,6 +13,8 @@ const STORAGE = {
 };
 const GOOGLE_IMAGE = 'google:gemini-imagem-de-teste-1.0';
 const IMAGE_KEY = 'chave-do-provedor-de-imagem';
+const OPENROUTER_IMAGE = 'openrouter:google/gemini-imagem-de-teste-1.0';
+const OPENROUTER_KEY = 'sk-or-chave-do-openrouter-de-teste';
 const FIXTURE = {
   GENERATOR_SERVICE_TOKEN: TOKEN,
   BACKOFFICE_URL,
@@ -442,9 +444,16 @@ describe('parseEnv', () => {
         'google:imagen-x',
         'google:gemini-_x',
         'imagem-x',
+        'openrouter:modelo-sem-fornecedor',
+        'openrouter:/modelo',
+        'openrouter:fornecedor/',
+        'openrouter:Fornecedor/Modelo',
+        'openrouter:fornecedor/modelo com espaço',
       ]) {
         const parse = () => parseEnv({ ...FIXTURE, IMAGE_MODEL: value, IMAGE_API_KEY: IMAGE_KEY });
-        expect(parse).toThrow(/IMAGE_MODEL: Use fixture ou google:gemini-<modelo>/);
+        expect(parse).toThrow(
+          /IMAGE_MODEL: Use fixture, google:gemini-<modelo> ou openrouter:<fornecedor>\/<modelo>/,
+        );
         expect(parse).not.toThrow(value);
         expect(parse).not.toThrow(IMAGE_KEY);
       }
@@ -469,6 +478,52 @@ describe('parseEnv', () => {
       expect(() =>
         parseEnv({ ...FIXTURE, IMAGE_MODEL: GOOGLE_IMAGE, LLM_API_KEY: 'chave-do-provedor' }),
       ).toThrow(/IMAGE_API_KEY/);
+    });
+
+    it.each([OPENROUTER_IMAGE, 'openrouter:black-forest-labs/flux-de-teste_2:beta'])(
+      'aceita %s inteiro, com a chave do OpenRouter e sem a IMAGE_API_KEY',
+      (model) => {
+        const env = parseEnv({
+          ...FIXTURE,
+          IMAGE_MODEL: model,
+          OPENROUTER_API_KEY: OPENROUTER_KEY,
+        });
+        expect(env.IMAGE_MODEL).toBe(model);
+        expect(env.IMAGE_API_KEY).toBeUndefined();
+      },
+    );
+
+    it('com openrouter:, sem a chave ou com ela vazia, acusa OPENROUTER_API_KEY sem repetir o modelo', () => {
+      for (const key of [undefined, '']) {
+        const parse = () =>
+          parseEnv({ ...FIXTURE, IMAGE_MODEL: OPENROUTER_IMAGE, OPENROUTER_API_KEY: key });
+        expect(parse).toThrow(EnvError);
+        expect(parse).toThrow(/— OPENROUTER_API_KEY: Defina OPENROUTER_API_KEY/);
+        expect(parse).not.toThrow(/IMAGE_API_KEY/);
+        expect(parse).not.toThrow(OPENROUTER_IMAGE);
+      }
+    });
+
+    it('a IMAGE_API_KEY não vale como chave do OpenRouter, e a mensagem não repete o valor dela', () => {
+      const parse = () =>
+        parseEnv({ ...FIXTURE, IMAGE_MODEL: OPENROUTER_IMAGE, IMAGE_API_KEY: IMAGE_KEY });
+      expect(parse).toThrow(/OPENROUTER_API_KEY/);
+      expect(parse).not.toThrow(IMAGE_KEY);
+    });
+
+    it('a OPENROUTER_API_KEY não vale como chave de imagem do Google', () => {
+      const parse = () =>
+        parseEnv({ ...FIXTURE, IMAGE_MODEL: GOOGLE_IMAGE, OPENROUTER_API_KEY: OPENROUTER_KEY });
+      expect(parse).toThrow(/— IMAGE_API_KEY: Defina IMAGE_API_KEY/);
+      expect(parse).not.toThrow(OPENROUTER_KEY);
+    });
+
+    it('com o Google ou fixture, não exige a chave do OpenRouter', () => {
+      expect(
+        parseEnv({ ...FIXTURE, IMAGE_MODEL: GOOGLE_IMAGE, IMAGE_API_KEY: IMAGE_KEY })
+          .OPENROUTER_API_KEY,
+      ).toBeUndefined();
+      expect(parseEnv(FIXTURE).OPENROUTER_API_KEY).toBeUndefined();
     });
 
     it('em fixture, dispensa a chave de imagem', () => {

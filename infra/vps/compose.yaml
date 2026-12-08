@@ -175,10 +175,11 @@ services:
       # Modelo por receita, em JSON {"<receita>":"<modelo>"}; vazio, toda receita usa o LLM_MODEL.
       LLM_RECIPE_MODELS: ${LLM_RECIPE_MODELS:-}
       # Modelo da geração de imagem: fixture (PNG fixo, sem provedor), que é o padrão quando vazio,
-      # ou google:gemini-<modelo> (ADR 0037).
+      # google:gemini-<modelo> (ADR 0037), que exige a GENERATOR_IMAGE_API_KEY, ou
+      # openrouter:<fornecedor>/<modelo> (ADR 0042), que exige a GENERATOR_OPENROUTER_API_KEY.
       IMAGE_MODEL: ${IMAGE_MODEL:-}
-      # Chave do provedor de imagem, só do motor e à parte da chave do LLM. Fora de fixture é
-      # obrigatória; quem barra é o check-env, não o compose, para o local (fixture) subir sem ela.
+      # Chave do Google para imagem, só do motor e à parte da chave do LLM. Com google: no
+      # IMAGE_MODEL é obrigatória; quem barra é o check-env, não o compose, para o local (fixture) subir sem ela.
       IMAGE_API_KEY: ${GENERATOR_IMAGE_API_KEY:-}
       # Chave própria do motor, não a LLM_API_KEY do Backoffice: cada uma troca ou é revogada
       # sem a outra. Fora de fixture é obrigatória; quem barra é o check-env, não o compose,

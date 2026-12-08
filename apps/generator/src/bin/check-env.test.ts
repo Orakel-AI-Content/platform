@@ -45,6 +45,25 @@ describe('checkEnv: ambiente do motor com o schema do boot', () => {
     ).toEqual({ kind: 'ok' });
   });
 
+  it('imagem pelo OpenRouter sem a chave: nomeia OPENROUTER_API_KEY, sem valor nenhum', () => {
+    const source = {
+      ...generator,
+      IMAGE_MODEL: 'openrouter:google/gemini-imagem-de-teste-1.0',
+      OPENROUTER_API_KEY: '',
+    };
+    const result = checkEnv('generator', source);
+    expect(result.kind).toBe('invalid');
+    const lines = result.kind === 'invalid' ? result.lines.join('\n') : '';
+    expect(lines).toMatch(/^- OPENROUTER_API_KEY: /m);
+    expect(lines).not.toContain('gemini-imagem-de-teste');
+    expect(
+      checkEnv('generator', {
+        ...source,
+        OPENROUTER_API_KEY: 'sk-or-chave-do-openrouter-de-teste',
+      }),
+    ).toEqual({ kind: 'ok' });
+  });
+
   it('fixture dispensa a chave do provedor', () => {
     expect(
       checkEnv('generator', { ...generator, LLM_MODEL: 'fixture', LLM_API_KEY: undefined }),
