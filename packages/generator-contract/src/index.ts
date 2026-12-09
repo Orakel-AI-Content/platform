@@ -691,6 +691,8 @@ const progressFields = {
   productionId: ProductionIdSchema,
   siteId: RunSourceSchema.shape.siteId,
   pipelineId: PipelineIdSchema,
+  /** Etapas do pipeline da produção, na ordem dele; a fonte da ordem e do total é o motor. */
+  stages: z.array(StageIdSchema).min(1),
   /** Etapas concluídas, na ordem em que terminaram. */
   completedStages: z.array(StageIdSchema),
   /** Conteúdo entregue ao Backoffice (id por site); nulo enquanto não houve entrega. */
@@ -699,7 +701,8 @@ const progressFields = {
 
 /**
  * Andamento de uma produção. Só a produção em curso tem etapa atual; só a parada tem motivo e
- * a etapa em que parou, e as duas são obrigatórias nela.
+ * a etapa em que parou, e as duas são obrigatórias nela. A lista de etapas do pipeline vem em
+ * todos os estados, e as concluídas, a atual e a da parada pertencem a ela.
  */
 export const ProductionProgressSchema = z
   .discriminatedUnion('status', [
@@ -721,7 +724,19 @@ export const ProductionProgressSchema = z
   .refine((value) => {
     const pending = value.status === 'stopped' ? value.stoppedAtStage : value.currentStage;
     return pending === null || !value.completedStages.includes(pending);
-  }, 'etapa em curso ou da parada já está entre as concluídas');
+  }, 'etapa em curso ou da parada já está entre as concluídas')
+  .refine(
+    (value) => new Set(value.stages).size === value.stages.length,
+    'etapa repetida na lista de etapas',
+  )
+  .refine(
+    (value) => value.completedStages.every((stage) => value.stages.includes(stage)),
+    'etapa concluída fora da lista de etapas',
+  )
+  .refine((value) => {
+    const pending = value.status === 'stopped' ? value.stoppedAtStage : value.currentStage;
+    return pending === null || value.stages.includes(pending);
+  }, 'etapa em curso ou da parada fora da lista de etapas');
 export type ProductionProgress = z.infer<typeof ProductionProgressSchema>;
 
 // Avaliação do artigo (workspace#172): o motor a calcula antes da entrega e o Backoffice a

@@ -96,6 +96,7 @@ describe('toProgress', () => {
       productionId: '7',
       siteId: 'jardim',
       pipelineId: 'example',
+      stages,
       completedStages: [],
       contentId: null,
       currentStage: 'brief',
@@ -114,6 +115,7 @@ describe('toProgress', () => {
     );
     expect(progress).toMatchObject({
       status: 'running',
+      stages,
       completedStages: ['brief', 'intro'],
       currentStage: 'assemble',
     });
@@ -128,6 +130,7 @@ describe('toProgress', () => {
     expect(ProductionProgressSchema.parse(progress)).toEqual(progress);
     expect(progress).toMatchObject({
       status: 'completed',
+      stages,
       completedStages: stages,
       currentStage: null,
       contentId: 42,
@@ -148,6 +151,7 @@ describe('toProgress', () => {
       productionId: '7',
       siteId: 'jardim',
       pipelineId: 'example',
+      stages,
       completedStages: ['brief'],
       contentId: null,
       currentStage: null,
@@ -159,6 +163,7 @@ describe('toProgress', () => {
   it('na espera por vaga: sem etapa atual', () => {
     expect(toProgress({ ...row, state: 'queued' }, [], stages)).toMatchObject({
       status: 'queued',
+      stages,
       currentStage: null,
       completedStages: [],
     });

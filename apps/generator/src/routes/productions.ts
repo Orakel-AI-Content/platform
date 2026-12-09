@@ -102,6 +102,7 @@ export function toProgress(
     productionId: String(production.id),
     siteId: production.siteId,
     pipelineId: production.pipeline,
+    stages,
     completedStages,
     contentId: production.contentId,
   };

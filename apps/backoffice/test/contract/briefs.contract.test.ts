@@ -356,7 +356,15 @@ describe('situação da pauta', () => {
     return created.value.id;
   };
 
-  const base = { siteId: 'exemplo-a', pipelineId: 'article', completedStages: [] };
+  const base = {
+    siteId: 'exemplo-a',
+
+    pipelineId: 'article',
+
+    stages: ['research', 'write'],
+
+    completedStages: [],
+  };
 
   it('grava o desfecho final e a leitura seguinte não pergunta ao motor', async () => {
     const contentId = await delivered();
