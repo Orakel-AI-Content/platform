@@ -150,8 +150,14 @@ describe('fila com a situação', () => {
     expect(result.value.progressUnavailable).toBe(false);
     expect(result.value.briefs.map((b) => b.situation)).toEqual([
       { state: 'aguardando' },
-      { state: 'em_producao' },
-      { state: 'em_producao' },
+      {
+        state: 'em_producao',
+        progress: { stages: ['research', 'write'], completedStages: [], currentStage: null },
+      },
+      {
+        state: 'em_producao',
+        progress: { stages: ['research', 'write'], completedStages: [], currentStage: 'write' },
+      },
       { state: 'entregue', contentId: 42 },
       { state: 'parada', stopReason: 'cost_ceiling' },
       { state: 'descartada' },
@@ -183,7 +189,7 @@ describe('fila com a situação', () => {
       value: {
         progressUnavailable: true,
         briefs: [
-          { situation: { state: 'em_producao' } },
+          { situation: { state: 'em_producao', progress: null } },
           { situation: { state: 'parada', stopReason: 'stalled' } },
         ],
       },
@@ -201,7 +207,10 @@ describe('fila com a situação', () => {
     state.briefs = [brief(1, { productionId: 'p' })];
     expect(await listBriefQueue(db, actor, 'exemplo-a', null)).toMatchObject({
       ok: true,
-      value: { progressUnavailable: true, briefs: [{ situation: { state: 'em_producao' } }] },
+      value: {
+        progressUnavailable: true,
+        briefs: [{ situation: { state: 'em_producao', progress: null } }],
+      },
     });
   });
 
