@@ -17,7 +17,9 @@ import {
 import {
   createBrief,
   deleteBrief,
+  discardBrief,
   reorderBriefs,
+  retryBrief,
   updateBrief,
   type BriefInput,
 } from '@/domain/briefs/briefs.ts';
@@ -101,6 +103,34 @@ export async function deleteBriefAction(siteId: string, briefId: number): Promis
   }
   revalidatePath(queuePath(siteId));
   return { ok: true, message: 'Pauta excluída.' };
+}
+
+// Pauta parada (workspace#174, R4): tentar de novo a devolve à fila, sem pedir nada ao motor;
+// descartar a tira da rodada. Pauta que não está parada e permissão ficam no domínio.
+
+/** Devolve a pauta parada à fila, aguardando na mesma posição. */
+export async function retryBriefAction(siteId: string, briefId: number): Promise<ActionResult> {
+  const result = await inTransaction((tx, actor) => retryBrief(tx, actor, siteId, briefId));
+  if (result === null) return { ok: false, message: NO_SESSION };
+  if (!result.ok) {
+    return {
+      ok: false,
+      message: firstIssue('Não foi possível devolver a pauta à fila.', result.issues),
+    };
+  }
+  revalidatePath(queuePath(siteId));
+  return { ok: true, message: 'A pauta voltou a aguardar na fila.' };
+}
+
+/** Descarta a pauta parada. */
+export async function discardBriefAction(siteId: string, briefId: number): Promise<ActionResult> {
+  const result = await inTransaction((tx, actor) => discardBrief(tx, actor, siteId, briefId));
+  if (result === null) return { ok: false, message: NO_SESSION };
+  if (!result.ok) {
+    return { ok: false, message: firstIssue('Não foi possível descartar a pauta.', result.issues) };
+  }
+  revalidatePath(queuePath(siteId));
+  return { ok: true, message: 'Pauta descartada.' };
 }
 
 /** Grava a nova ordem das pautas que aguardam (a fila inteira delas). */
