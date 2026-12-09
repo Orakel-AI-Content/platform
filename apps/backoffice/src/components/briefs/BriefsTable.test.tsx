@@ -11,7 +11,8 @@ import { BriefsTable, type BriefRow } from './BriefsTable.tsx';
 
 // Fila de pautas: a ordem do servidor, com tema, autor e situação; arrastar manda a fila inteira
 // das que aguardam e, recusado, volta à ordem anterior com o motivo; excluir confirma antes;
-// sem content.write, sem alça nem ações; sem pautas, o estado vazio com a ação.
+// sem content.write, sem alça nem ações; sem pautas, o estado vazio com a ação. A pauta parada
+// tem tentar de novo e descartar, cada um com confirmação.
 
 beforeAll(() => {
   MotionGlobalConfig.skipAnimations = true;
@@ -47,6 +48,14 @@ const ROWS: BriefRow[] = [
   { id: 3, topic: 'Torra', authorName: 'Ana Souza', waiting: true, situation: WAITING },
 ];
 
+const STOPPED: BriefRow = {
+  id: 6,
+  topic: 'Chemex',
+  authorName: 'Ana',
+  waiting: false,
+  situation: { state: 'parada', stopReason: 'stalled' },
+};
+
 const done = (message: string) => vi.fn(() => Promise.resolve<ActionResult>({ ok: true, message }));
 
 async function renderTable(
@@ -56,6 +65,8 @@ async function renderTable(
     reorder: (ids: number[]) => Promise<ActionResult>;
     remove: (id: number) => Promise<ActionResult>;
     produce: (id: number) => Promise<ActionResult>;
+    retry: (id: number) => Promise<ActionResult>;
+    discard: (id: number) => Promise<ActionResult>;
     atCeiling: boolean;
   }> = {},
 ) {
@@ -69,6 +80,8 @@ async function renderTable(
         reorder={props.reorder ?? done('Ordem da fila salva.')}
         remove={props.remove ?? done('Pauta excluída.')}
         produce={props.produce ?? done('Produção da pauta disparada.')}
+        retry={props.retry ?? done('A pauta voltou a aguardar na fila.')}
+        discard={props.discard ?? done('Pauta descartada.')}
         atCeiling={props.atCeiling}
         emptyAction={<button type="button">Nova pauta</button>}
         labelledBy="fila"
@@ -167,6 +180,12 @@ describe('fila de pautas', () => {
         .getAllByRole('button', { name: /^Produzir agora / })
         .map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Produzir agora Café coado']);
+    // Só a pauta parada tem tentar de novo e descartar.
+    expect(
+      screen
+        .getAllByRole('button', { name: /^(Tentar de novo|Descartar) / })
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Tentar de novo Chemex', 'Descartar Chemex']);
   });
 
   it('arrastar manda a fila inteira na nova ordem', async () => {
@@ -291,18 +310,79 @@ describe('fila de pautas', () => {
     );
   });
 
-  it('sem content.write: a fila aparece sem alça, editar nem excluir', async () => {
-    await renderTable({ canWrite: false });
+  it('sem content.write: a fila aparece sem alça, editar, excluir, tentar de novo nem descartar', async () => {
+    await renderTable({ canWrite: false, rows: [...ROWS, STOPPED] });
 
     const table = await screen.findByRole('table', { name: 'Fila' });
-    expect(topics()).toHaveLength(3);
+    expect(topics()).toHaveLength(4);
     expect(within(table).queryAllByRole('button')).toHaveLength(0);
     // Só o tema, que leva à pauta para ler os anexos; sem "Editar".
     expect(
       within(table)
         .queryAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Café coado (ver anexos)', 'Moagem (ver anexos)', 'Torra (ver anexos)']);
+    ).toEqual([
+      'Café coado (ver anexos)',
+      'Moagem (ver anexos)',
+      'Torra (ver anexos)',
+      'Chemex (ver anexos)',
+    ]);
+  });
+
+  it.each([
+    ['Tentar de novo', 'retry', 'Tentar de novo a pauta “Chemex”?'],
+    ['Descartar', 'discard', 'Descartar a pauta “Chemex”?'],
+  ] as const)(
+    '%s na pauta parada pede confirmação e só então chama o domínio',
+    async (label, prop, title) => {
+      const user = userEvent.setup();
+      const action = done('ok');
+      await renderTable({ rows: [ROWS[0]!, STOPPED], [prop]: action });
+
+      await user.click(screen.getByRole('button', { name: `${label} Chemex` }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain(title);
+      expect(action).not.toHaveBeenCalled();
+
+      await user.click(within(dialog).getByRole('button', { name: label }));
+
+      await waitFor(() => expect(action).toHaveBeenCalledWith(6));
+    },
+  );
+
+  it.each([
+    ['Tentar de novo', 'retry'],
+    ['Descartar', 'discard'],
+  ] as const)('cancelar %s não chama o domínio', async (label, prop) => {
+    const user = userEvent.setup();
+    const action = done('ok');
+    await renderTable({ rows: [STOPPED], [prop]: action });
+
+    await user.click(screen.getByRole('button', { name: `${label} Chemex` }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }),
+    );
+
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it('tentar de novo recusado: o motivo vai para o alerta da lista', async () => {
+    const user = userEvent.setup();
+    const retry = vi.fn(() =>
+      Promise.resolve<ActionResult>({ ok: false, message: 'A pauta não está parada' }),
+    );
+    await renderTable({ rows: [STOPPED], retry });
+
+    await user.click(screen.getByRole('button', { name: 'Tentar de novo Chemex' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Tentar de novo',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('A pauta não está parada'),
+    );
   });
 
   it('sem pautas: o estado vazio com a chamada para cadastrar', async () => {

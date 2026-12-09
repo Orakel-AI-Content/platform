@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
-import { TbPencil, TbPlayerPlay, TbTrash } from 'react-icons/tb';
+import { TbBan, TbPencil, TbPlayerPlay, TbRefresh, TbTrash } from 'react-icons/tb';
 
 import { ActionAlert, pushSuccess } from '@/components/shared/ActionFeedback.tsx';
 import type { ActionResult } from '@/components/shared/actionResult.ts';
@@ -27,6 +27,8 @@ import { ReviewCeilingWarning } from './ReviewCeilingWarning.tsx';
 // `content.write`, só a leitura: sem alça nem ações. "Produzir agora" (workspace#170, R4)
 // dispara a pauta que aguarda depois da confirmação, que avisa quando a fila de revisão está no
 // teto; confirmar dispara mesmo assim. Disparada, a pauta deixa de aguardar e perde as ações.
+// A pauta parada (workspace#174, R4) tem, com confirmação, "Tentar de novo", que a devolve à
+// fila aguardando, e "Descartar"; descartada, fica sem ações.
 
 export type BriefRow = {
   id: number;
@@ -44,6 +46,8 @@ export function BriefsTable({
   reorder,
   remove,
   produce,
+  retry,
+  discard,
   atCeiling = false,
   emptyAction,
   labelledBy,
@@ -58,6 +62,10 @@ export function BriefsTable({
   remove: (briefId: number) => Promise<ActionResult>;
   /** Dispara agora a produção de uma pauta que aguarda. */
   produce: (briefId: number) => Promise<ActionResult>;
+  /** Devolve a pauta parada à fila, aguardando na mesma posição. */
+  retry: (briefId: number) => Promise<ActionResult>;
+  /** Descarta a pauta parada. */
+  discard: (briefId: number) => Promise<ActionResult>;
   /** Fila de revisão do site no teto do ritmo: a confirmação do disparo avisa. */
   atCeiling?: boolean;
   /** A ação principal do cabeçalho, repetida no estado vazio. */
@@ -75,10 +83,17 @@ export function BriefsTable({
   }
   const [removing, setRemoving] = useState<BriefRow | null>(null);
   const [producing, setProducing] = useState<BriefRow | null>(null);
+  const [retrying, setRetrying] = useState<BriefRow | null>(null);
+  const [discarding, setDiscarding] = useState<BriefRow | null>(null);
   /** Lista, para onde o foco vai quando a linha da pauta excluída some. */
   const tableRef = useRef<HTMLDivElement>(null);
-  /** Confirmou a exclusão ou o disparo: o botão de origem vai sumir, e o foco não volta a ele. */
+  /** Confirmou a ação da linha: o botão de origem vai sumir, e o foco não volta a ele. */
   const confirmed = useRef(false);
+  const focusAfterConfirm = () => {
+    if (!confirmed.current) return;
+    confirmed.current = false;
+    tableRef.current?.focus();
+  };
 
   const report = (result: ActionResult) => {
     if (result.ok) pushSuccess(result.message);
@@ -120,6 +135,21 @@ export function BriefsTable({
     });
   };
 
+  /** Fecha a confirmação e chama a ação da pauta parada; a tela nova vem da revalidação. */
+  const confirmStopped = (
+    target: BriefRow | null,
+    close: (row: null) => void,
+    run: (briefId: number) => Promise<ActionResult>,
+  ) => {
+    confirmed.current = true;
+    close(null);
+    if (target === null) return;
+    setError(null);
+    startTransition(async () => {
+      report(await run(target.id));
+    });
+  };
+
   const columns = useMemo<DraggableTableColumnDef<BriefRow>[]>(() => {
     const base: DraggableTableColumnDef<BriefRow>[] = [
       {
@@ -152,7 +182,20 @@ export function BriefsTable({
         id: 'actions',
         header: () => <span className="sr-only">Ações</span>,
         cell: ({ row }) =>
-          row.original.waiting ? (
+          row.original.situation.state === 'parada' ? (
+            <div className="flex justify-end gap-1">
+              <IconButton
+                label={`Tentar de novo ${row.original.topic}`}
+                icon={<TbRefresh />}
+                onClick={() => setRetrying(row.original)}
+              />
+              <IconButton
+                label={`Descartar ${row.original.topic}`}
+                icon={<TbBan />}
+                onClick={() => setDiscarding(row.original)}
+              />
+            </div>
+          ) : row.original.waiting ? (
             <div className="flex justify-end gap-1">
               <IconButton
                 label={`Produzir agora ${row.original.topic}`}
@@ -200,11 +243,7 @@ export function BriefsTable({
         confirmButtonProps={dangerConfirmButtonProps}
         onCancel={() => setRemoving(null)}
         onConfirm={confirmRemove}
-        onAfterClose={() => {
-          if (!confirmed.current) return;
-          confirmed.current = false;
-          tableRef.current?.focus();
-        }}
+        onAfterClose={focusAfterConfirm}
       >
         <p>A pauta sai da fila e não pode ser recuperada.</p>
       </ConfirmDialog>
@@ -215,14 +254,39 @@ export function BriefsTable({
         confirmText="Produzir"
         onCancel={() => setProducing(null)}
         onConfirm={confirmProduce}
-        onAfterClose={() => {
-          if (!confirmed.current) return;
-          confirmed.current = false;
-          tableRef.current?.focus();
-        }}
+        onAfterClose={focusAfterConfirm}
       >
         <p>O motor começa o artigo agora, fora da rodada diária e mesmo com a geração pausada.</p>
         {atCeiling && <ReviewCeilingWarning className="mt-4" />}
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={retrying !== null}
+        type="info"
+        title={`Tentar de novo a pauta “${retrying?.topic ?? ''}”?`}
+        confirmText="Tentar de novo"
+        onCancel={() => setRetrying(null)}
+        onConfirm={() => confirmStopped(retrying, setRetrying, retry)}
+        onAfterClose={focusAfterConfirm}
+      >
+        <p>
+          A pauta volta a aguardar na mesma posição da fila, sem a produção que parou. Nada é
+          produzido agora: use “Produzir agora” ou espere a rodada diária, e a produção recomeça do
+          zero.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={discarding !== null}
+        type="danger"
+        title={`Descartar a pauta “${discarding?.topic ?? ''}”?`}
+        confirmText="Descartar"
+        confirmButtonProps={dangerConfirmButtonProps}
+        onCancel={() => setDiscarding(null)}
+        onConfirm={() => confirmStopped(discarding, setDiscarding, discard)}
+        onAfterClose={focusAfterConfirm}
+      >
+        <p>
+          A pauta continua listada, mas não volta a ser produzida. O descarte não pode ser desfeito.
+        </p>
       </ConfirmDialog>
     </div>
   );
