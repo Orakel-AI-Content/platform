@@ -18,7 +18,7 @@ vi.mock('./briefs.ts', () => ({
     ),
 }));
 
-const { listBriefQueue, storedSituation } = await import('./brief-state.ts');
+const { listBriefQueue, readBriefProgress, storedSituation } = await import('./brief-state.ts');
 
 const actor: Actor = { email: 'editor@exemplo.com', roles: ['editor'] };
 
@@ -220,5 +220,92 @@ describe('fila com a situação', () => {
     const result = await listBriefQueue(fakeDb().db, actor, 'exemplo-a', read);
     expect(result).toMatchObject({ ok: false, issues: [{ code: 'forbidden' }] });
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('andamento de uma pauta', () => {
+  it('sem produção, não pergunta ao motor e não há andamento', async () => {
+    const { db, writes } = fakeDb();
+    const read = reader({});
+
+    expect(await readBriefProgress(db, brief(1), read)).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  it('em curso, devolve a situação e o andamento do motor, sem gravar', async () => {
+    const { db, writes } = fakeDb();
+
+    const reading = await readBriefProgress(
+      db,
+      brief(1, { productionId: 'p' }),
+      reader({ p: 'running' }),
+    );
+
+    expect(reading).toEqual({
+      situation: {
+        state: 'em_producao',
+        progress: { stages: ['research', 'write'], completedStages: [], currentStage: 'write' },
+      },
+      progress: { ...progress.running, productionId: 'p' },
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it('com o desfecho gravado, pergunta ao motor mesmo assim e não grava de novo', async () => {
+    const { db, writes } = fakeDb();
+    const read = reader({ p: 'stopped' });
+
+    const reading = await readBriefProgress(
+      db,
+      brief(1, { productionId: 'p', outcome: 'stopped', stopReason: 'cost_ceiling' }),
+      read,
+    );
+
+    expect(read).toHaveBeenCalledWith('p');
+    expect(reading).toEqual({
+      situation: { state: 'parada', stopReason: 'cost_ceiling' },
+      progress: { ...progress.stopped, productionId: 'p' },
+    });
+    expect(writes).toEqual([]);
+  });
+
+  it.each([
+    ['completed', { state: 'entregue', contentId: 42 }, { outcome: 'completed', contentId: 42 }],
+    [
+      'stopped',
+      { state: 'parada', stopReason: 'cost_ceiling' },
+      { outcome: 'stopped', stopReason: 'cost_ceiling' },
+    ],
+  ] as const)(
+    'sem desfecho e com o motor em %s, grava o desfecho',
+    async (status, situation, written) => {
+      const { db, writes } = fakeDb();
+
+      const reading = await readBriefProgress(
+        db,
+        brief(1, { productionId: 'p' }),
+        reader({ p: status }),
+      );
+
+      expect(reading?.situation).toEqual(situation);
+      expect(reading?.progress?.status).toBe(status);
+      expect(writes).toEqual([expect.objectContaining(written)]);
+    },
+  );
+
+  it('com o motor fora do ar ou não configurado, vale a situação gravada, sem andamento nem gravação', async () => {
+    const { db, writes } = fakeDb();
+    const stopped = brief(1, { productionId: 'p', outcome: 'stopped', stopReason: 'stalled' });
+
+    expect(await readBriefProgress(db, stopped, reader({ p: 'fora' }))).toEqual({
+      situation: { state: 'parada', stopReason: 'stalled' },
+      progress: null,
+    });
+    expect(await readBriefProgress(db, brief(2, { productionId: 'p' }), null)).toEqual({
+      situation: { state: 'em_producao', progress: null },
+      progress: null,
+    });
+    expect(writes).toEqual([]);
   });
 });

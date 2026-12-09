@@ -16,6 +16,7 @@ import { listBriefs, type Brief } from './briefs.ts';
 // pauta fica em produção, sem gravar nada, e a fila avisa que o andamento não pôde ser lido.
 // A pauta em produção leva o andamento lido (workspace#174, R1): as etapas do pipeline, na ordem
 // do motor, as concluídas e a atual, para a fila mostrar em que etapa o artigo está.
+// A página da pauta lê o andamento de uma pauta só (`readBriefProgress`), sempre no motor.
 
 export type BriefState = 'aguardando' | 'em_producao' | 'entregue' | 'parada' | 'descartada';
 
@@ -90,6 +91,35 @@ export async function listBriefQueue(
     }),
   );
   return { ok: true, value: { briefs: resolved, progressUnavailable } };
+}
+
+/** O que a página da pauta mostra no cartão "Andamento". */
+export type BriefProgressReading = {
+  situation: BriefSituation;
+  /** O andamento como o motor informou; nulo com o motor fora do ar, não configurado ou sem a produção. */
+  progress: ProductionProgress | null;
+};
+
+/**
+ * Andamento de uma pauta só, para a página dela (workspace#174, R1 e R3); nulo quando a pauta não
+ * tem produção. Diferente da fila, pergunta ao motor mesmo com o desfecho gravado: as etapas e a
+ * etapa da parada não ficam no Backoffice. Se a pauta ainda não tinha desfecho e o motor informa
+ * o final, grava como a fila. Sem resposta do motor, vale a situação gravada, sem gravar nada.
+ * Quem chama já leu a pauta com `site.read` (`listBriefs`).
+ */
+export async function readBriefProgress(
+  db: Executor,
+  brief: Brief,
+  readProgress: ProgressReader | null,
+): Promise<BriefProgressReading | null> {
+  if (brief.productionId === null) return null;
+  const stored = storedSituation(brief);
+  const read = readProgress === null ? null : await readProgress(brief.productionId);
+  if (read === null || !read.ok) {
+    return { situation: stored ?? { state: 'em_producao', progress: null }, progress: null };
+  }
+  const situation = stored ?? (await settle(db, brief, read.value)).situation;
+  return { situation, progress: read.value };
 }
 
 /** Situação do andamento lido; o final fica gravado na pauta. */
