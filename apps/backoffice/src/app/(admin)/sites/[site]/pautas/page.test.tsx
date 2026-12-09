@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BriefAttachments } from '@/components/briefs/BriefAttachments';
 import { BriefForm } from '@/components/briefs/BriefForm';
+import { BriefProgress } from '@/components/briefs/BriefProgress';
 import { BriefSuggestions } from '@/components/briefs/BriefSuggestions';
 import { BriefsTable } from '@/components/briefs/BriefsTable';
 import { DailyGenerationCard } from '@/components/briefs/DailyGenerationCard';
@@ -24,6 +25,7 @@ const state = vi.hoisted(() => ({
   list: vi.fn(),
   attachments: vi.fn(),
   queue: vi.fn(),
+  reading: vi.fn(),
   env: {},
   progress: vi.fn(),
   reviewQueues: {},
@@ -94,7 +96,10 @@ vi.mock('@/domain/briefs/pace.ts', () => ({
 vi.mock('@/domain/content/contents.ts', () => ({
   countReviewQueues: () => Promise.resolve({ ok: true, value: state.reviewQueues }),
 }));
-vi.mock('@/domain/briefs/brief-state.ts', () => ({ listBriefQueue: state.queue }));
+vi.mock('@/domain/briefs/brief-state.ts', () => ({
+  listBriefQueue: state.queue,
+  readBriefProgress: state.reading,
+}));
 vi.mock('@/domain/generator/client.ts', () => ({ getProductionProgress: state.progress }));
 vi.mock('@/env.ts', () => ({ getEnv: () => state.env }));
 
@@ -155,6 +160,8 @@ beforeEach(() => {
     ok: true,
     value: { day: '2026-12-05', result: 'teto', dispatchedCount: 0 },
   });
+  state.reading.mockReset();
+  state.reading.mockResolvedValue(null);
   state.queue.mockReset();
   state.queue.mockImplementation(() =>
     Promise.resolve({
@@ -346,6 +353,40 @@ describe('página da pauta', () => {
     expect(find(tree, BriefForm)).toBeUndefined();
     expect(find(tree, BriefAttachments)?.props.canEdit).toBe(false);
     expect(find(tree, BriefAttachments)?.props.attachments).toHaveLength(1);
+  });
+
+  it('sem produção, nenhum cartão "Andamento"', async () => {
+    const tree = await render('2');
+
+    expect(state.reading.mock.calls[0]?.[1]).toMatchObject({ id: 2 });
+    expect(find(tree, BriefProgress)).toBeUndefined();
+  });
+
+  it('com produção, o cartão "Andamento" recebe o andamento lido e o motivo gravado', async () => {
+    state.briefs = [{ ...brief(2, 'Moagem', 3, 'prod-1'), stopReason: 'stalled' }];
+    const progress = { status: 'stopped' };
+    state.reading.mockResolvedValue({ situation: { state: 'parada' }, progress });
+    const tree = await render('2');
+
+    expect(find(tree, BriefProgress)?.props).toEqual({ progress, stopReason: 'stalled' });
+  });
+
+  it('o andamento da pauta é lido com o mesmo leitor do motor que a fila usa', async () => {
+    state.env = { GENERATOR_SERVICE_URL: 'http://motor.local', GENERATOR_SERVICE_TOKEN: 't' };
+    await render('2');
+    const read = state.reading.mock.calls[0]?.[2] as (id: string) => Promise<unknown>;
+    await read('prod-1');
+
+    expect(state.progress).toHaveBeenCalledWith(
+      { baseUrl: 'http://motor.local', token: 't' },
+      'prod-1',
+    );
+  });
+
+  it('sem o motor configurado, o andamento da pauta é lido sem leitor', async () => {
+    await render('2');
+
+    expect(state.reading.mock.calls[0]?.[2]).toBeNull();
   });
 
   it('só com site.read, os anexos sem ações e sem a edição', async () => {

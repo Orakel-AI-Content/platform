@@ -10,13 +10,11 @@ import { ListHeader, PageTrail } from '@/components/shared/PageHeader';
 import { siteTrail } from '@/components/shared/trail.ts';
 import Alert from '@/components/ui/Alert';
 import ButtonLink from '@/components/ui/Button/ButtonLink';
-import { listBriefQueue, type ProgressReader } from '@/domain/briefs/brief-state.ts';
+import { listBriefQueue } from '@/domain/briefs/brief-state.ts';
 import { isWaiting } from '@/domain/briefs/briefs.ts';
 import { getLastRound } from '@/domain/briefs/daily-round.ts';
 import { getPace } from '@/domain/briefs/pace.ts';
 import { countReviewQueues } from '@/domain/content/contents.ts';
-import { getProductionProgress } from '@/domain/generator/client.ts';
-import { getEnv } from '@/env.ts';
 
 import { readAuthors, sitePageContext } from '../editorial-page.tsx';
 import {
@@ -28,18 +26,12 @@ import {
   retryBriefAction,
 } from './actions.ts';
 import { savePaceAction, setGenerationPausedAction } from './pace-actions.ts';
+import { progressReader } from './progress-reader.ts';
 import { approveBriefSuggestionsAction, suggestBriefsAction } from './suggestion-actions.ts';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata = { title: 'Pautas' };
-
-/** Leitor do andamento no motor, ou nulo quando ele não está configurado neste ambiente. */
-function progressReader(): ProgressReader | null {
-  const { GENERATOR_SERVICE_URL: baseUrl, GENERATOR_SERVICE_TOKEN: token } = getEnv();
-  if (baseUrl === undefined || token === undefined) return null;
-  return (productionId) => getProductionProgress({ baseUrl, token }, productionId);
-}
 
 /**
  * Fila de pautas do site (workspace#169, R1, R2 e R4), no padrão de lista: a trilha acima do
