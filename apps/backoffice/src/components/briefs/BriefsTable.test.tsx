@@ -137,7 +137,14 @@ describe('fila de pautas', () => {
           topic: 'Prensa',
           authorName: 'Ana',
           waiting: false,
-          situation: { state: 'em_producao' },
+          situation: {
+            state: 'em_producao',
+            progress: {
+              stages: ['research', 'write', 'seo', 'image-plan', 'images', 'assess', 'deliver'],
+              completedStages: ['research'],
+              currentStage: 'write',
+            },
+          },
         },
         {
           id: 5,
@@ -165,6 +172,7 @@ describe('fila de pautas', () => {
     const cells = topics();
     expect(cells[0]).toContain('Aguardando');
     expect(cells[1]).toContain('Em produção');
+    expect(cells[1]).toContain('Escrita · 2 de 7');
     expect(cells[2]).toContain('Entregue à revisão');
     expect(cells[3]).toContain('Parada por falha');
     expect(cells[3]).toContain('teto de custo atingido');
@@ -186,6 +194,37 @@ describe('fila de pautas', () => {
         .getAllByRole('button', { name: /^(Tentar de novo|Descartar) / })
         .map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Tentar de novo Chemex', 'Descartar Chemex']);
+  });
+
+  it('em produção: na fila do motor, etapa sem rótulo pelo id e só a tag sem andamento', async () => {
+    const producing = (id: number, topic: string, progress: BriefRow['situation']) => ({
+      id,
+      topic,
+      authorName: 'Ana',
+      waiting: false,
+      situation: progress,
+    });
+    await renderTable({
+      rows: [
+        producing(4, 'Prensa', {
+          state: 'em_producao',
+          progress: { stages: ['research', 'write'], completedStages: [], currentStage: null },
+        }),
+        producing(5, 'Espresso', {
+          state: 'em_producao',
+          progress: {
+            stages: ['brief', 'intro'],
+            completedStages: ['brief'],
+            currentStage: 'intro',
+          },
+        }),
+        producing(6, 'Chemex', { state: 'em_producao', progress: null }),
+      ],
+    });
+    const cells = topics();
+    expect(cells[0]).toContain('Em produçãona fila do motor');
+    expect(cells[1]).toContain('Em produçãointro · 2 de 2');
+    expect(cells[2]).toMatch(/Em produção$/);
   });
 
   it('arrastar manda a fila inteira na nova ordem', async () => {
