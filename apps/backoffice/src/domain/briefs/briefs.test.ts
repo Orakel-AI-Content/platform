@@ -7,9 +7,11 @@ import {
   createBrief,
   createBriefs,
   deleteBrief,
+  discardBrief,
   isWaiting,
   listBriefs,
   reorderBriefs,
+  retryBrief,
   updateBrief,
 } from './briefs.ts';
 
@@ -54,6 +56,12 @@ describe('fila de pautas', () => {
       forbidden('content.write'),
     );
     await expect(reorderBriefs(untouchable, revisor, 'exemplo-a', [1])).resolves.toEqual(
+      forbidden('content.write'),
+    );
+    await expect(retryBrief(untouchable, revisor, 'exemplo-a', 1)).resolves.toEqual(
+      forbidden('content.write'),
+    );
+    await expect(discardBrief(untouchable, revisor, 'exemplo-a', 1)).resolves.toEqual(
       forbidden('content.write'),
     );
   });

@@ -63,6 +63,8 @@ vi.mock('./actions.ts', () => ({
   reorderBriefsAction: vi.fn(),
   produceBriefAction: vi.fn(),
   produceNewBriefAction: vi.fn(),
+  retryBriefAction: vi.fn(),
+  discardBriefAction: vi.fn(),
   addBriefAttachmentAction: vi.fn(),
   removeBriefAttachmentAction: vi.fn(),
 }));

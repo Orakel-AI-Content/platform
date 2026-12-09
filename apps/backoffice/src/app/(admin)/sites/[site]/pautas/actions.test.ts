@@ -4,10 +4,12 @@ import {
   addBriefAttachmentAction,
   createBriefAction,
   deleteBriefAction,
+  discardBriefAction,
   produceBriefAction,
   produceNewBriefAction,
   removeBriefAttachmentAction,
   reorderBriefsAction,
+  retryBriefAction,
   updateBriefAction,
 } from './actions.ts';
 
@@ -22,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   updateBrief: vi.fn(),
   deleteBrief: vi.fn(),
   reorderBriefs: vi.fn(),
+  retryBrief: vi.fn(),
+  discardBrief: vi.fn(),
   addBriefAttachment: vi.fn(),
   removeBriefAttachment: vi.fn(),
   dispatchBrief: vi.fn(),
@@ -39,6 +43,8 @@ vi.mock('@/domain/briefs/briefs.ts', () => ({
   updateBrief: mocks.updateBrief,
   deleteBrief: mocks.deleteBrief,
   reorderBriefs: mocks.reorderBriefs,
+  retryBrief: mocks.retryBrief,
+  discardBrief: mocks.discardBrief,
 }));
 
 vi.mock('@/domain/briefs/dispatch.ts', () => ({ dispatchBrief: mocks.dispatchBrief }));
@@ -153,6 +159,42 @@ describe('deleteBriefAction', () => {
 
     expect(result).toEqual({ ok: false, message: 'Pauta 5 não encontrada' });
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  ['retryBriefAction', retryBriefAction, 'retryBrief', 'A pauta voltou a aguardar na fila.'],
+  ['discardBriefAction', discardBriefAction, 'discardBrief', 'Pauta descartada.'],
+] as const)('%s', (_name, action, domain, success) => {
+  it('delega a pauta ao domínio e revalida a tela', async () => {
+    mocks[domain].mockResolvedValue({ ok: true, value: undefined });
+
+    const result = await action('exemplo-a', 5);
+
+    expect(mocks[domain]).toHaveBeenCalledWith('tx', editor, 'exemplo-a', 5);
+    expect(result).toEqual({ ok: true, message: success });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/sites/exemplo-a/pautas');
+  });
+
+  it('pauta que não está parada: a recusa do domínio vira a mensagem, sem revalidar', async () => {
+    mocks[domain].mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'brief.not_stopped', message: 'A pauta não está parada', path: [] }],
+    });
+
+    const result = await action('exemplo-a', 5);
+
+    expect(result).toEqual({ ok: false, message: 'A pauta não está parada' });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('sem sessão, recusa sem chamar o domínio', async () => {
+    mocks.currentActor.mockResolvedValue({ ok: false, issues: [] });
+
+    const result = await action('exemplo-a', 5);
+
+    expect(result).toEqual({ ok: false, message: 'Sessão inválida; entre de novo.' });
+    expect(mocks[domain]).not.toHaveBeenCalled();
   });
 });
 

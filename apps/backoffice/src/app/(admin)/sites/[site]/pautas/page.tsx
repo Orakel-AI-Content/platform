@@ -21,9 +21,11 @@ import { getEnv } from '@/env.ts';
 import { readAuthors, sitePageContext } from '../editorial-page.tsx';
 import {
   deleteBriefAction,
+  discardBriefAction,
   produceBriefAction,
   produceNewBriefAction,
   reorderBriefsAction,
+  retryBriefAction,
 } from './actions.ts';
 import { savePaceAction, setGenerationPausedAction } from './pace-actions.ts';
 import { approveBriefSuggestionsAction, suggestBriefsAction } from './suggestion-actions.ts';
@@ -139,6 +141,8 @@ export default async function BriefsPage({ params }: { params: Promise<{ site: s
             reorder={reorderBriefsAction.bind(null, site.id)}
             remove={deleteBriefAction.bind(null, site.id)}
             produce={produceBriefAction.bind(null, site.id)}
+            retry={retryBriefAction.bind(null, site.id)}
+            discard={discardBriefAction.bind(null, site.id)}
             atCeiling={atCeiling}
             emptyAction={create}
             labelledBy="briefs-title"

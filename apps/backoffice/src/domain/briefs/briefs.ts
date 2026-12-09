@@ -10,7 +10,8 @@ import { requireRole, type Actor } from '../access/rbac.ts';
 // Fila de pautas do site (workspace#169, R1 e R2): tema e autor, na ordem definida pela
 // pessoa. Não vai para o site: gravar não registra mudança pendente. Ver exige `site.read`;
 // gravar, `content.write`. Só a pauta que aguarda (sem produção e não descartada) pode ser
-// editada, excluída ou reordenada. As gravações travam a linha do site, para criar e
+// editada, excluída ou reordenada; só a parada pode voltar a aguardar ou ser descartada
+// (workspace#174, R4). As gravações travam a linha do site, para criar e
 // reordenar ao mesmo tempo não se atropelarem.
 
 export type BriefOutcome = 'completed' | 'stopped';
@@ -216,6 +217,56 @@ export async function deleteBrief(
 }
 
 /**
+ * Devolve a pauta parada à fila, na mesma posição, sem a produção anterior: volta a aguardar e
+ * a próxima produção recomeça do zero. Nada é pedido ao motor aqui (workspace#174, R4).
+ */
+export async function retryBrief(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  briefId: number,
+): Promise<Result<void>> {
+  const allowed = requireRole(actor, 'content.write');
+  if (!allowed.ok) return allowed;
+
+  const site = await lockSite(tx, siteId);
+  if (!site.ok) return site;
+  const current = await stoppedBrief(tx, siteId, briefId);
+  if (!current.ok) return current;
+  // Os checks do banco exigem limpar produção, desfecho e motivo juntos.
+  await tx
+    .update(briefs)
+    .set({
+      productionId: null,
+      outcome: null,
+      stopReason: null,
+      contentId: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(briefs.id, briefId));
+  return { ok: true, value: undefined };
+}
+
+/** Descarta a pauta parada: sai da rodada diária e continua listada (workspace#174, R4). */
+export async function discardBrief(
+  tx: Executor,
+  actor: Actor,
+  siteId: string,
+  briefId: number,
+): Promise<Result<void>> {
+  const allowed = requireRole(actor, 'content.write');
+  if (!allowed.ok) return allowed;
+
+  const site = await lockSite(tx, siteId);
+  if (!site.ok) return site;
+  const current = await stoppedBrief(tx, siteId, briefId);
+  if (!current.ok) return current;
+  const now = new Date();
+  await tx.update(briefs).set({ discardedAt: now, updatedAt: now }).where(eq(briefs.id, briefId));
+  return { ok: true, value: undefined };
+}
+
+/**
  * Muda a ordem das pautas que aguardam. Recebe a fila inteira delas, na nova ordem: lista com
  * pauta a mais, a menos, repetida ou que já não aguarda é recusada, para quem reordena sobre
  * uma fila velha ver o erro em vez de aplicar uma ordem que não viu. As pautas que aguardam
@@ -377,6 +428,30 @@ export async function waitingBrief(
           path: [],
         },
       ],
+    };
+  }
+  return { ok: true, value: undefined };
+}
+
+/**
+ * A pauta do site, se está parada (desfecho `stopped` gravado e sem descarte); senão, o motivo
+ * da recusa. Só o desfecho gravado conta: a fila o grava ao ler o andamento do motor.
+ */
+async function stoppedBrief(tx: Executor, siteId: string, briefId: number): Promise<Result<void>> {
+  const [brief] = await tx
+    .select({ outcome: briefs.outcome, discardedAt: briefs.discardedAt })
+    .from(briefs)
+    .where(and(eq(briefs.siteId, siteId), eq(briefs.id, briefId)));
+  if (brief === undefined) {
+    return {
+      ok: false,
+      issues: [{ code: 'brief.not_found', message: `Pauta ${briefId} não encontrada`, path: [] }],
+    };
+  }
+  if (brief.outcome !== 'stopped' || brief.discardedAt !== null) {
+    return {
+      ok: false,
+      issues: [{ code: 'brief.not_stopped', message: 'A pauta não está parada', path: [] }],
     };
   }
   return { ok: true, value: undefined };
