@@ -6,7 +6,7 @@ import type { Db } from '../../src/db/client.ts';
 import { authors, briefs, contentVersions, generationRounds } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
-import { createBrief } from '../../src/domain/briefs/briefs.ts';
+import { createBrief, discardBrief, retryBrief } from '../../src/domain/briefs/briefs.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
 import { getLastRound, runDailyRound } from '../../src/domain/briefs/daily-round.ts';
 import type { ArticleProducer } from '../../src/domain/briefs/dispatch.ts';
@@ -252,6 +252,43 @@ describe('rodada diária da geração', () => {
       .where(inArray(briefs.id, [first]));
     await run();
     expect(await dispatched(A)).toEqual([second]);
+  });
+});
+
+describe('pauta parada na rodada diária', () => {
+  const stop = (id: number, productionId: string) =>
+    db
+      .update(briefs)
+      .set({ productionId, outcome: 'stopped', stopReason: 'stalled' })
+      .where(eq(briefs.id, id));
+
+  it('sem a escolha da pessoa, a parada não entra; tentar de novo a devolve e descartar a tira', async () => {
+    const [kept, retried, discarded] = await newBriefs(A, ['Parada', 'De novo', 'Descartada']);
+    if (kept === undefined || retried === undefined || discarded === undefined) {
+      throw new Error('pautas não criadas');
+    }
+    await stop(kept, 'p-parada');
+    await stop(retried, 'p-velha');
+    await stop(discarded, 'p-descartada');
+    await db.transaction((tx) => retryBrief(tx, editor, A, retried));
+    await db.transaction((tx) => discardBrief(tx, editor, A, discarded));
+    await pace(A, 3, 5);
+    const produce = accepting();
+    await run(produce);
+
+    expect(produce.mock.calls.map(([request]: [ProduceArticleRequest]) => request.brief)).toEqual([
+      'De novo',
+    ]);
+    const [row] = await db
+      .select({ productionId: briefs.productionId })
+      .from(briefs)
+      .where(eq(briefs.id, retried));
+    expect(row?.productionId).toMatch(/^prod-/);
+    const [parked] = await db
+      .select({ productionId: briefs.productionId, outcome: briefs.outcome })
+      .from(briefs)
+      .where(eq(briefs.id, kept));
+    expect(parked).toEqual({ productionId: 'p-parada', outcome: 'stopped' });
   });
 });
 

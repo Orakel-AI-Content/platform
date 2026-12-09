@@ -11,13 +11,16 @@ import {
   createBrief,
   createBriefs,
   deleteBrief,
+  discardBrief,
   listBriefs,
   reorderBriefs,
+  retryBrief,
   updateBrief,
   type BriefBatchInput,
   type BriefInput,
 } from '../../src/domain/briefs/briefs.ts';
 import { listBriefQueue } from '../../src/domain/briefs/brief-state.ts';
+import { dispatchBrief, type ArticleProducer } from '../../src/domain/briefs/dispatch.ts';
 import { createContent } from '../../src/domain/content/contents.ts';
 import { createAuthor } from '../../src/domain/content/authors.ts';
 import { EXPORTED_TABLES } from '../../src/domain/pending-changes/record.ts';
@@ -432,5 +435,144 @@ describe('situação da pauta', () => {
     await expect(
       db.update(briefs).set({ outcome: 'stopped', stopReason: 'stalled' }).where(eq(briefs.id, id)),
     ).resolves.toBeDefined();
+  });
+});
+
+describe('pauta parada', () => {
+  /** Pauta cuja produção parou: desfecho e motivo gravados, como a leitura da fila deixa. */
+  const stop = async (topic: string, productionId: string) => {
+    const id = await createOk(topic);
+    await db
+      .update(briefs)
+      .set({ productionId, outcome: 'stopped', stopReason: 'cost_ceiling' })
+      .where(eq(briefs.id, id));
+    return id;
+  };
+
+  const row = async (id: number) => {
+    const [found] = await db
+      .select({
+        position: briefs.position,
+        productionId: briefs.productionId,
+        outcome: briefs.outcome,
+        stopReason: briefs.stopReason,
+        contentId: briefs.contentId,
+        discardedAt: briefs.discardedAt,
+      })
+      .from(briefs)
+      .where(eq(briefs.id, id));
+    return found;
+  };
+
+  const situations = async () => {
+    const queue = await listBriefQueue(db, editor, 'exemplo-a', null);
+    if (!queue.ok) throw new Error(JSON.stringify(queue.issues));
+    return queue.value.briefs.map((brief) => [brief.topic, brief.situation.state]);
+  };
+
+  const retry = (id: number, actor = editor, siteId = 'exemplo-a') =>
+    db.transaction((tx) => retryBrief(tx, actor, siteId, id));
+  const discard = (id: number, actor = editor, siteId = 'exemplo-a') =>
+    db.transaction((tx) => discardBrief(tx, actor, siteId, id));
+
+  it('tentar de novo volta a aguardar na mesma posição, sem produção, desfecho nem motivo', async () => {
+    await createOk('Antes');
+    const id = await stop('Parada', 'p-parou');
+    await createOk('Depois');
+    const before = await row(id);
+    const pendingBefore = await pending();
+
+    expect(await retry(id)).toEqual({ ok: true, value: undefined });
+
+    expect(await row(id)).toEqual({
+      position: before?.position,
+      productionId: null,
+      outcome: null,
+      stopReason: null,
+      contentId: null,
+      discardedAt: null,
+    });
+    expect(await situations()).toEqual([
+      ['Antes', 'aguardando'],
+      ['Parada', 'aguardando'],
+      ['Depois', 'aguardando'],
+    ]);
+    // A fila não vai para o site: voltar a aguardar não registra mudança pendente.
+    expect(await pending()).toBe(pendingBefore);
+  });
+
+  it('a pauta que voltou a aguardar se edita e gera uma produção nova ao produzir agora', async () => {
+    const id = await stop('Parada', 'p-parou');
+    await retry(id);
+
+    expect(
+      await db.transaction((tx) =>
+        updateBrief(tx, editor, 'exemplo-a', id, {
+          topic: 'Parada, de novo',
+          authorId: author['exemplo-a'],
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+    const produce = vi.fn<ArticleProducer>(() =>
+      Promise.resolve({ ok: true, value: { productionId: 'p-nova' } }),
+    );
+    expect(
+      await db.transaction((tx) =>
+        dispatchBrief(tx, editor, 'exemplo-a', id, { produce, pipelineId: 'example' }),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(produce).toHaveBeenCalledTimes(1);
+    expect(await row(id)).toMatchObject({ productionId: 'p-nova', outcome: null });
+  });
+
+  it('descartar deixa a pauta descartada e listada', async () => {
+    const id = await stop('Parada', 'p-parou');
+    expect(await discard(id)).toEqual({ ok: true, value: undefined });
+    expect((await row(id))?.discardedAt).toBeInstanceOf(Date);
+    expect(await situations()).toEqual([['Parada', 'descartada']]);
+  });
+
+  it('recusa as duas ações, sem gravar, para pauta que não está parada', async () => {
+    const waiting = await createOk('Aguardando');
+    const running = await createOk('Em produção');
+    await db.update(briefs).set({ productionId: 'p-curso' }).where(eq(briefs.id, running));
+    const done = await createOk('Entregue');
+    await db
+      .update(briefs)
+      .set({ productionId: 'p-ok', outcome: 'completed' })
+      .where(eq(briefs.id, done));
+    const discarded = await stop('Descartada', 'p-descartada');
+    await discard(discarded);
+
+    for (const id of [waiting, running, done, discarded]) {
+      const before = await row(id);
+      for (const action of [retry, discard]) {
+        expect(await action(id)).toEqual({
+          ok: false,
+          issues: [{ code: 'brief.not_stopped', message: 'A pauta não está parada', path: [] }],
+        });
+      }
+      expect(await row(id)).toEqual(before);
+    }
+  });
+
+  it('recusa pauta de outro site, ator sem content.write e site inexistente', async () => {
+    const id = await stop('Parada', 'p-parou');
+    const before = await row(id);
+    for (const action of [retry, discard]) {
+      expect(await action(id, editor, 'exemplo-b')).toMatchObject({
+        ok: false,
+        issues: [{ code: 'brief.not_found' }],
+      });
+      expect(await action(id, revisor)).toMatchObject({
+        ok: false,
+        issues: [{ code: 'forbidden' }],
+      });
+      expect(await action(id, editor, 'nao-existe')).toMatchObject({
+        ok: false,
+        issues: [{ code: 'site.not_found' }],
+      });
+    }
+    expect(await row(id)).toEqual(before);
   });
 });
