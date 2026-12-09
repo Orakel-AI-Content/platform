@@ -150,6 +150,9 @@ describe('POST /v1/productions', () => {
 });
 
 describe('GET /v1/productions/:id', () => {
+  // As etapas do pipeline de exemplo, na ordem dele: vêm em todo andamento.
+  const EXAMPLE_STAGES = ['brief', 'published', 'intro', 'assemble', 'deliver'];
+
   it('logo depois do pedido: em curso, na primeira etapa', async () => {
     const id = await producedId();
     const res = await progress(id);
@@ -159,6 +162,7 @@ describe('GET /v1/productions/:id', () => {
       productionId: id,
       siteId: 'jardim',
       pipelineId: EXAMPLE_PIPELINE_ID,
+      stages: EXAMPLE_STAGES,
       completedStages: [],
       contentId: null,
       currentStage: 'brief',
@@ -187,6 +191,7 @@ describe('GET /v1/productions/:id', () => {
     const res = await progress(String(id));
     expect(ProductionProgressSchema.parse(res.body)).toMatchObject({
       status: 'running',
+      stages: EXAMPLE_STAGES,
       completedStages: ['brief', 'published'],
       currentStage: 'intro',
     });
@@ -210,6 +215,7 @@ describe('GET /v1/productions/:id', () => {
     const res = await progress(String(id));
     expect(ProductionProgressSchema.parse(res.body)).toMatchObject({
       status: 'completed',
+      stages: EXAMPLE_STAGES,
       completedStages: ['brief', 'published', 'intro', 'assemble'],
       currentStage: null,
       contentId: 42,
@@ -230,6 +236,7 @@ describe('GET /v1/productions/:id', () => {
     const res = await progress(String(id));
     expect(ProductionProgressSchema.parse(res.body)).toMatchObject({
       status: 'stopped',
+      stages: EXAMPLE_STAGES,
       completedStages: ['brief', 'published'],
       currentStage: null,
       stopReason: 'attempts_exhausted',

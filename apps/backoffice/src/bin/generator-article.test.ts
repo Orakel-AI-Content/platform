@@ -18,7 +18,13 @@ const TOKEN = 't'.repeat(32);
 const env = { GENERATOR_SERVICE_URL: 'http://generator:8080', GENERATOR_SERVICE_TOKEN: TOKEN };
 const options = { baseUrl: 'http://generator:8080', token: TOKEN };
 
-const base = { productionId: '9', siteId: 'jardim', pipelineId: 'example', contentId: null };
+const base = {
+  productionId: '9',
+  siteId: 'jardim',
+  pipelineId: 'example',
+  stages: ['brief', 'published', 'intro', 'assemble', 'deliver'],
+  contentId: null,
+};
 const queued: ProductionProgress = {
   ...base,
   status: 'queued',

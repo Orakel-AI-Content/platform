@@ -37,7 +37,15 @@ const brief = (id: number, fields: Partial<Brief> = {}): Brief => ({
   ...fields,
 });
 
-const base = { siteId: 'exemplo-a', pipelineId: 'article', completedStages: [] };
+const base = {
+  siteId: 'exemplo-a',
+
+  pipelineId: 'article',
+
+  stages: ['research', 'write'],
+
+  completedStages: [],
+};
 const progress = {
   queued: { ...base, status: 'queued', currentStage: null, contentId: null },
   running: { ...base, status: 'running', currentStage: 'write', contentId: null },

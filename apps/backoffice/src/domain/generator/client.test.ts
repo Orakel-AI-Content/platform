@@ -428,6 +428,7 @@ describe('consultas de execuções e de custo', () => {
     productionId: '9',
     siteId: 'jardim',
     pipelineId: 'example',
+    stages: ['brief', 'published', 'intro'],
     completedStages: ['brief'],
     currentStage: 'published',
     contentId: null,

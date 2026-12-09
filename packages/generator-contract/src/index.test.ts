@@ -1319,6 +1319,7 @@ describe('andamento da produção', () => {
     productionId: 'prod-1',
     siteId: 'jardim',
     pipelineId: 'example',
+    stages: ['research', 'write', 'deliver'],
     completedStages: ['research'],
     contentId: null,
   };
@@ -1393,6 +1394,36 @@ describe('andamento da produção', () => {
     expect(
       ProductionProgressSchema.safeParse({ ...stopped, completedStages: ['research', 'write'] })
         .success,
+    ).toBe(false);
+  });
+
+  it('exige a lista de etapas, não vazia e sem repetição, nos quatro estados', () => {
+    for (const progress of [queued, running, completed, stopped]) {
+      const missing: Record<string, unknown> = { ...progress };
+      delete missing['stages'];
+      expect(ProductionProgressSchema.safeParse(missing).success).toBe(false);
+      expect(ProductionProgressSchema.safeParse({ ...progress, stages: [] }).success).toBe(false);
+    }
+    expect(
+      ProductionProgressSchema.safeParse({
+        ...running,
+        stages: ['research', 'write', 'write', 'deliver'],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('recusa etapa concluída, atual ou da parada fora da lista de etapas', () => {
+    expect(
+      ProductionProgressSchema.safeParse({ ...running, completedStages: ['review'] }).success,
+    ).toBe(false);
+    expect(
+      ProductionProgressSchema.safeParse({ ...completed, stages: ['research', 'write'] }).success,
+    ).toBe(false);
+    expect(ProductionProgressSchema.safeParse({ ...running, currentStage: 'review' }).success).toBe(
+      false,
+    );
+    expect(
+      ProductionProgressSchema.safeParse({ ...stopped, stoppedAtStage: 'review' }).success,
     ).toBe(false);
   });
 

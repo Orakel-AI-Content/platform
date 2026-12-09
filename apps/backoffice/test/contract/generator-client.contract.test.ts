@@ -93,6 +93,7 @@ const stopped: ProductionProgress = {
   productionId: '9',
   siteId: 'jardim',
   pipelineId: 'example',
+  stages: ['brief', 'published', 'intro', 'assemble', 'deliver'],
   completedStages: ['brief', 'published'],
   currentStage: null,
   contentId: null,
