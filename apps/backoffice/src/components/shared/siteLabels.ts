@@ -16,7 +16,7 @@ import type {
   OpenExecution,
   SiteHistoryItem,
 } from '@/domain/builds/builds.ts';
-import type { BriefState } from '@/domain/briefs/brief-state.ts';
+import type { BriefProgress, BriefState } from '@/domain/briefs/brief-state.ts';
 import type { BuildStage } from '@/domain/builds/run-build.ts';
 import type { InfraHistoryItem, OpenInfraRun } from '@/domain/infra/runs.ts';
 import type { ContentListItem } from '@/domain/content/contents.ts';
@@ -119,6 +119,35 @@ export const BRIEF_STATE_TAG: Record<BriefState, StateTagColor> = {
   parada: 'bg-error',
   descartada: 'bg-gray-600',
 };
+
+/**
+ * Etapas dos pipelines de artigo do motor, pelo id (workspace#174, R1). Os ids vêm do motor em
+ * tempo de execução: uma etapa nova, ainda sem rótulo aqui, aparece com o id (`articleStageLabel`).
+ */
+export const ARTICLE_STAGE_LABEL: Record<string, string> = {
+  research: 'Pesquisa',
+  write: 'Escrita',
+  seo: 'SEO',
+  'image-plan': 'Plano de imagens',
+  images: 'Imagens',
+  assess: 'Avaliação',
+  deliver: 'Entrega',
+};
+
+/** Rótulo de uma etapa do motor; o próprio id quando não há rótulo conhecido. */
+export function articleStageLabel(stage: string): string {
+  return Object.hasOwn(ARTICLE_STAGE_LABEL, stage) ? (ARTICLE_STAGE_LABEL[stage] as string) : stage;
+}
+
+/**
+ * Andamento de uma pauta em produção, abaixo da tag na fila: "na fila do motor" enquanto espera
+ * vaga; senão a etapa atual e a posição dela no pipeline ("Escrita · 2 de 7").
+ */
+export function briefProgressText(progress: BriefProgress): string {
+  if (progress.currentStage === null) return 'na fila do motor';
+  const position = progress.stages.indexOf(progress.currentStage) + 1;
+  return `${articleStageLabel(progress.currentStage)} · ${position} de ${progress.stages.length}`;
+}
 
 /** Cor da tag de cada estado de site. */
 export const SITE_STATE_VARIANT: Record<SiteSummary['state'], StateTagColor> = {

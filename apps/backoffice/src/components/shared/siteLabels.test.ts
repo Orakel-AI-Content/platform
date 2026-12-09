@@ -14,6 +14,8 @@ import type {
 import type { InfraHistoryItem } from '@/domain/infra/runs.ts';
 
 import {
+  articleStageLabel,
+  briefProgressText,
   BUILD_STAGE_LABEL,
   BUILD_STATUS_LABEL,
   HISTORY_KIND_LABEL,
@@ -68,6 +70,39 @@ describe.each(groups)('%s', (_, labels, variants) => {
   it('tem rótulo e variante para os mesmos estados', () => {
     expect(Object.keys(variants).sort()).toEqual(Object.keys(labels).sort());
     for (const label of Object.values(labels)) expect(label).not.toBe('');
+  });
+});
+
+describe('andamento da pauta em produção (workspace#174)', () => {
+  const stages = ['research', 'write', 'seo', 'image-plan', 'images', 'assess', 'deliver'];
+
+  it('dá rótulo às etapas do pipeline de artigo e o id à etapa desconhecida', () => {
+    expect(stages.map(articleStageLabel)).toEqual([
+      'Pesquisa',
+      'Escrita',
+      'SEO',
+      'Plano de imagens',
+      'Imagens',
+      'Avaliação',
+      'Entrega',
+    ]);
+    expect(articleStageLabel('nova-etapa')).toBe('nova-etapa');
+    expect(articleStageLabel('toString')).toBe('toString');
+  });
+
+  it('mostra a etapa atual e a posição dela no total do pipeline', () => {
+    expect(
+      briefProgressText({ stages, completedStages: ['research'], currentStage: 'write' }),
+    ).toBe('Escrita · 2 de 7');
+    expect(
+      briefProgressText({ stages: ['brief', 'intro'], completedStages: [], currentStage: 'intro' }),
+    ).toBe('intro · 2 de 2');
+  });
+
+  it('a produção que espera vaga está na fila do motor', () => {
+    expect(briefProgressText({ stages, completedStages: [], currentStage: null })).toBe(
+      'na fila do motor',
+    );
   });
 });
 

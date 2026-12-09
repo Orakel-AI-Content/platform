@@ -14,11 +14,25 @@ import { listBriefs, type Brief } from './briefs.ts';
 // produção; concluída ou parada, o desfecho, o motivo e o conteúdo entregue são gravados, e a
 // leitura seguinte não pergunta mais. Motor fora do ar, não configurado ou sem a produção: a
 // pauta fica em produção, sem gravar nada, e a fila avisa que o andamento não pôde ser lido.
+// A pauta em produção leva o andamento lido (workspace#174, R1): as etapas do pipeline, na ordem
+// do motor, as concluídas e a atual, para a fila mostrar em que etapa o artigo está.
 
 export type BriefState = 'aguardando' | 'em_producao' | 'entregue' | 'parada' | 'descartada';
 
+/**
+ * Andamento de uma produção em curso, como o motor informou: `stages` dá a ordem e o total;
+ * `currentStage` nulo é a produção que ainda espera vaga no motor.
+ */
+export type BriefProgress = {
+  stages: string[];
+  completedStages: string[];
+  currentStage: string | null;
+};
+
 export type BriefSituation =
-  | { state: 'aguardando' | 'em_producao' | 'descartada' }
+  | { state: 'aguardando' | 'descartada' }
+  /** O andamento lido no motor; nulo com o motor fora do ar, não configurado ou sem a produção. */
+  | { state: 'em_producao'; progress: BriefProgress | null }
   /** O conteúdo entregue à revisão; nulo se o motor concluiu sem informá-lo. */
   | { state: 'entregue'; contentId: number | null }
   | { state: 'parada'; stopReason: ProductionStopReason };
@@ -70,7 +84,7 @@ export async function listBriefQueue(
       const progress = readProgress === null ? null : await readProgress(productionId);
       if (progress === null || !progress.ok) {
         progressUnavailable = true;
-        return { ...brief, situation: { state: 'em_producao' } };
+        return { ...brief, situation: { state: 'em_producao', progress: null } };
       }
       return settle(db, brief, progress.value);
     }),
@@ -85,7 +99,11 @@ async function settle(
   progress: ProductionProgress,
 ): Promise<BriefWithSituation> {
   if (progress.status === 'queued' || progress.status === 'running') {
-    return { ...brief, situation: { state: 'em_producao' } };
+    const { stages, completedStages, currentStage } = progress;
+    return {
+      ...brief,
+      situation: { state: 'em_producao', progress: { stages, completedStages, currentStage } },
+    };
   }
   const final =
     progress.status === 'completed'
@@ -101,5 +119,8 @@ async function settle(
     .set({ ...final, updatedAt: new Date() })
     .where(and(eq(briefs.id, brief.id), isNull(briefs.outcome)));
   const stored = { ...brief, ...final };
-  return { ...stored, situation: storedSituation(stored) ?? { state: 'em_producao' } };
+  return {
+    ...stored,
+    situation: storedSituation(stored) ?? { state: 'em_producao', progress: null },
+  };
 }

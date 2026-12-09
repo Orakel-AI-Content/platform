@@ -406,7 +406,13 @@ describe('situação da pauta', () => {
         briefs: [
           { id: done, situation: { state: 'entregue', contentId } },
           { id: stopped, situation: { state: 'parada', stopReason: 'attempts_exhausted' } },
-          { id: running, situation: { state: 'em_producao' } },
+          {
+            id: running,
+            situation: {
+              state: 'em_producao',
+              progress: { stages: ['research', 'write'], currentStage: 'write' },
+            },
+          },
         ],
       },
     });
