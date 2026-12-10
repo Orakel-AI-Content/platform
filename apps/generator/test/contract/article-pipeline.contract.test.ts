@@ -123,7 +123,11 @@ describe('pipeline do artigo em modo fixture', () => {
       pipelineId: ARTICLE_PIPELINE_ID,
       brief: 'Como podar roseiras no inverno.',
       attachments: ['Ficha da roseira.'],
-      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+      profile: {
+        theme_audience: 'Quem cuida de jardim',
+        editorial_style: 'Didático',
+        visual_style: 'Fotos claras, com luz natural.',
+      },
     });
     const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
@@ -158,7 +162,11 @@ describe('pipeline do artigo em modo fixture', () => {
       pipelineId: ARTICLE_PIPELINE_ID,
       brief: 'Como podar roseiras no inverno.',
       blockTypes: ['text', 'image', 'faq'],
-      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+      profile: {
+        theme_audience: 'Quem cuida de jardim',
+        editorial_style: 'Didático',
+        visual_style: 'Fotos claras, com luz natural.',
+      },
     });
     const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');
@@ -194,7 +202,11 @@ describe('pipeline do artigo em modo fixture', () => {
       pipelineId: ARTICLE_PIPELINE_ID,
       brief: 'Como podar roseiras no inverno.',
       blockTypes: ['text'],
-      profile: { theme_audience: 'Quem cuida de jardim', editorial_style: 'Didático' },
+      profile: {
+        theme_audience: 'Quem cuida de jardim',
+        editorial_style: 'Didático',
+        visual_style: 'Fotos claras, com luz natural.',
+      },
     });
     const started = await startProduction(db, request, { maxAttempts: 3, maxRunning: 2 });
     if (!started.ok) throw new Error('produção não iniciada');

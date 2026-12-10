@@ -316,17 +316,18 @@ async function route(
     return;
   }
   if (production !== null) {
-    let result;
     if (production.kind === 'produce') {
       const body = await readBody(req, res, PRODUCE_MAX_BODY_BYTES);
       if (body === NO_BODY) return;
-      result = await produceArticle(db, body, {
+      const result = await produceArticle(db, body, {
         maxRunning: env.GENERATOR_MAX_RUNNING_PRODUCTIONS,
         maxAttempts: env.PRODUCTION_STAGE_MAX_ATTEMPTS,
       });
-    } else {
-      result = await getProductionProgress(db, production.id);
+      if (result.ok) sendJson(res, 200, result.value);
+      else sendRunRecipeError(res, result);
+      return;
     }
+    const result = await getProductionProgress(db, production.id);
     if (result.ok) sendJson(res, 200, result.value);
     else sendError(res, result.code, result.message);
     return;

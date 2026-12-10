@@ -10,7 +10,11 @@
 // produção; a entrega da versão corrigida, pelo `deliverVersion`, presa ao site, ao conteúdo e à
 // versão-base do pedido de correção.
 import type { ReadSnapshot } from '@orakel/content-client/v1';
-import type { ArticleAssessment, ProduceArticleRequest } from '@orakel/generator-contract';
+import type {
+  ArticleAssessment,
+  ProduceArticleRequest,
+  ProfileSectionId,
+} from '@orakel/generator-contract';
 import type { DeliveredContent } from '../backoffice/contents.ts';
 import type { GeneratedImage, ImageOptions } from '../llm/image.ts';
 import type { ConsultedPage } from '../llm/search.ts';
@@ -111,6 +115,12 @@ export type Pipeline = {
   readonly id: string;
   /** Etapas na ordem em que rodam; ao menos uma. */
   readonly stages: readonly Stage[];
+  /**
+   * Seções do perfil sem as quais o pipeline não conclui (platform#1305): o início da produção
+   * recusa o pedido que não as tem, antes de gravar a produção. Sem o campo, nada é conferido
+   * no início e cada etapa responde pelo que exige.
+   */
+  readonly requiredSections?: readonly ProfileSectionId[];
 };
 
 /** Erro de uma etapa: a etapa não conclui e o job falha (o Graphile tenta de novo). */

@@ -498,8 +498,26 @@ export const deliverStage: Stage = {
   },
 };
 
+/**
+ * Seções que barram o início da produção (platform#1305): a união das exigidas pelas receitas
+ * das etapas que conferem o perfil e param sem ele, sem repetição. Derivada das receitas, para
+ * não divergir quando uma delas mudar.
+ */
+export const ARTICLE_REQUIRED_SECTIONS = [
+  ...new Set(
+    [
+      articleResearchRecipe,
+      articleWriteRecipe,
+      articleSeoRecipe,
+      articleImagePlanRecipe,
+      articleAssessRecipe,
+    ].flatMap((recipe) => recipe.requiredSections),
+  ),
+];
+
 export const articlePipeline: Pipeline = {
   id: ARTICLE_PIPELINE_ID,
+  requiredSections: ARTICLE_REQUIRED_SECTIONS,
   stages: [
     researchStage,
     writeStage,

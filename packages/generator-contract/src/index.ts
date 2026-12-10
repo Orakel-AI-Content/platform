@@ -13,6 +13,7 @@
 //   custo            motor → Backoffice  SiteCostSchema (total de um site num período)
 //   produzir artigo  Backoffice → motor  ProduceArticleRequestSchema
 //                    motor → Backoffice  ProduceArticleResponseSchema (id da produção)
+//                    falha               RunRecipeErrorResponseSchema (seção do perfil ausente)
 //   andamento        motor → Backoffice  ProductionProgressSchema
 //   avaliação        motor → Backoffice  ArticleAssessmentSchema (nota, parecer e sinais)
 //   custo do artigo  motor → Backoffice  ArticleCostSchema (por produção e por etapa)
