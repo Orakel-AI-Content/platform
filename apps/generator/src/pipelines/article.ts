@@ -6,7 +6,7 @@
 // `research`: a receita de pesquisa, pela leitura externa (`callRecipeWithWeb`), com a pauta no
 // bloco do pedido e os anexos no material de consulta, nunca no `system`. Grava o roteiro e as
 // fontes, que são exatamente as páginas que as ferramentas consultaram na chamada, nunca as que o
-// modelo cita. Sem nenhuma página, o roteiro não tem em que se apoiar: a etapa falha e tenta de
+// modelo cita: os endereços que ele lista em `urls` são descartados (platform#1303). Sem nenhuma página, o roteiro não tem em que se apoiar: a etapa falha e tenta de
 // novo.
 //
 // `write`: a receita de escrita, pela chamada sem web (`callRecipe`), com o roteiro, as fontes e os
@@ -59,7 +59,7 @@ import {
   type ArticleAssessment,
   ArticleAssessmentSchema,
   ImagePlanRecipeOutputSchema,
-  ResearchRecipeOutputSchema,
+  ResearchOutlineSchema,
   TaxonomySuggestionSchema,
 } from '@orakel/generator-contract';
 import { z } from 'zod';
@@ -109,7 +109,7 @@ export const DELIVER_STAGE_ID = 'deliver';
 
 /** O resultado gravado pela etapa `research`, como a `write` o lê. */
 export const ResearchResultSchema = z.object({
-  outline: ResearchRecipeOutputSchema,
+  outline: ResearchOutlineSchema,
   sources: z.array(z.object({ url: z.string(), title: z.string() })).min(1),
 });
 
@@ -129,8 +129,10 @@ export const researchStage: Stage = {
     );
     const { output, pages } = await callRecipeWithWeb(articleResearchRecipe, prompt);
     if (pages.length === 0) throw new StageError('Pesquisa sem nenhuma página consultada');
+    // Só o roteiro segue: os endereços que o modelo listou (`urls`) nunca viram fonte.
+    const { angle, sections } = output;
     return {
-      outline: output,
+      outline: { angle, sections },
       sources: pages.map(({ url, title }) => ({ url, title })),
     };
   },

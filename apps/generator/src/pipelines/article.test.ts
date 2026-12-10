@@ -10,6 +10,7 @@ import {
   SEO_TITLE_MAX_LENGTH,
   type SeoRecipeOutput,
   WRITE_RECIPE_ID,
+  type ResearchOutline,
   type ResearchRecipeOutput,
 } from '@orakel/generator-contract';
 import { generateText, Output } from 'ai';
@@ -55,7 +56,7 @@ const request = ProduceArticleRequestSchema.parse({
   extraInstructions: 'Tom leve.',
 });
 
-const outline: ResearchRecipeOutput = {
+const outline: ResearchOutline = {
   angle: 'Poda de inverno sem medo.',
   sections: [{ heading: 'Quando podar', points: ['No fim do inverno, antes da brotação.'] }],
 };
@@ -63,6 +64,8 @@ const pages = [
   { url: 'https://a.invalid/poda', title: 'Poda de roseiras' },
   { url: 'https://b.invalid/inverno', title: 'Roseiras no inverno' },
 ];
+/** A saída da receita de pesquisa: o roteiro e os endereços que o modelo listou. */
+const researched: ResearchRecipeOutput = { ...outline, urls: pages.map(({ url }) => url) };
 
 function context(
   callRecipeWithWeb: StageContext['callRecipeWithWeb'],
@@ -109,7 +112,7 @@ describe('pipeline do artigo', () => {
   });
 
   it('research grava o roteiro e, como fontes, exatamente as páginas consultadas', async () => {
-    const web = webRead({ output: outline, pages });
+    const web = webRead({ output: researched, pages });
     const ctx = context(web.fn);
 
     expect(await researchStage.run(ctx)).toEqual({ outline, sources: pages });
@@ -122,13 +125,14 @@ describe('pipeline do artigo', () => {
     const cited = {
       angle: 'Veja https://citado.invalid/so-no-texto',
       sections: [{ heading: 'Fonte', points: ['Segundo https://citado.invalid/outro'] }],
+      urls: ['https://citado.invalid/so-na-lista'],
     };
     const result = await researchStage.run(context(webRead({ output: cited, pages }).fn));
     expect(result.sources).toEqual(pages);
   });
 
   it('leva a pauta no bloco do pedido e os anexos no material de consulta, nunca no system', async () => {
-    const web = webRead({ output: outline, pages });
+    const web = webRead({ output: researched, pages });
     await researchStage.run(context(web.fn));
     const { system, prompt } = web.calls[0]?.prompt ?? { system: '', prompt: '' };
 
@@ -143,7 +147,7 @@ describe('pipeline do artigo', () => {
   });
 
   it('sem anexos, o pedido não leva o material de consulta', async () => {
-    const web = webRead({ output: outline, pages });
+    const web = webRead({ output: researched, pages });
     await researchStage.run(context(web.fn, { request: { ...request, attachments: undefined } }));
     expect(web.calls[0]?.prompt.prompt).not.toContain(REFERENCES_LABEL);
   });
@@ -160,9 +164,15 @@ describe('pipeline do artigo', () => {
     expect(callRecipeWithWeb).not.toHaveBeenCalled();
   });
 
-  it('sem nenhuma página consultada, a etapa falha', async () => {
-    const run = researchStage.run(context(webRead({ output: outline, pages: [] }).fn));
-    await expect(run).rejects.toThrow(StageError);
+  it('o roteiro gravado só tem o ângulo e as seções, sem os endereços que o modelo listou', async () => {
+    const result = await researchStage.run(context(webRead({ output: researched, pages }).fn));
+    expect(Object.keys(result.outline as object).sort()).toEqual(['angle', 'sections']);
+  });
+
+  it('sem nenhuma página consultada, a etapa falha, mesmo com endereços listados pelo modelo', async () => {
+    expect(researched.urls).not.toHaveLength(0);
+    const run = researchStage.run(context(webRead({ output: researched, pages: [] }).fn));
+    await expect(run).rejects.toThrow(new StageError('Pesquisa sem nenhuma página consultada'));
   });
 });
 

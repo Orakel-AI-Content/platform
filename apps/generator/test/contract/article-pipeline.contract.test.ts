@@ -7,6 +7,7 @@ import {
   type ImagePlanRecipeOutput,
   ProduceArticleRequestSchema,
   RESEARCH_RECIPE_ID,
+  ResearchOutlineSchema,
   SEO_RECIPE_ID,
   WRITE_RECIPE_ID,
 } from '@orakel/generator-contract';
@@ -138,7 +139,8 @@ describe('pipeline do artigo em modo fixture', () => {
     const rows = await db.select().from(executions);
     expect(outcome).not.toBe('stopped_cost_ceiling');
     expect(step?.result).toEqual({
-      outline: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID],
+      // A etapa grava só o roteiro, sem os endereços que o modelo listou (platform#1303).
+      outline: ResearchOutlineSchema.parse(FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID]),
       sources: [{ url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.title }],
     });
     expect(rows).toHaveLength(1);

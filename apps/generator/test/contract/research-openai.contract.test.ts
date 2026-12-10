@@ -1,5 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { ProduceArticleRequestSchema, RESEARCH_RECIPE_ID } from '@orakel/generator-contract';
+import {
+  ProduceArticleRequestSchema,
+  RESEARCH_RECIPE_ID,
+  ResearchOutlineSchema,
+} from '@orakel/generator-contract';
 import { and, eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -223,7 +227,8 @@ describe('pesquisa na web pela OpenAI', () => {
         ),
       );
     expect(step?.result).toEqual({
-      outline: FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID],
+      // A etapa grava só o roteiro, sem os endereços que o modelo listou (platform#1303).
+      outline: ResearchOutlineSchema.parse(FIXTURE_RECIPE_OUTPUTS[RESEARCH_RECIPE_ID]),
       sources: [
         { url: FIXTURE_PAGE.url, title: FIXTURE_PAGE.url },
         { url: 'https://b.example/inverno', title: 'https://b.example/inverno' },

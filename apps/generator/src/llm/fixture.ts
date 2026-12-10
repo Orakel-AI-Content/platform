@@ -77,6 +77,7 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
         points: ['Argumento de teste do modo fixture.'],
       },
     ],
+    urls: [FIXTURE_PAGE.url],
   } satisfies ResearchRecipeOutput,
   // Só blocos de texto, para servir a todo pedido que permita `text`, e o único link para a
   // página fixa da busca `fixture`, a fonte que a pesquisa em fixture grava.

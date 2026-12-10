@@ -16,7 +16,7 @@ import {
   type Inline,
   type RichText,
 } from '@orakel/content-model/v1';
-import { WRITE_RECIPE_ID, type ResearchRecipeOutput } from '@orakel/generator-contract';
+import { WRITE_RECIPE_ID, type ResearchOutline } from '@orakel/generator-contract';
 import { z } from 'zod';
 import { REFERENCES_LABEL, REQUEST_LABEL } from './prompt.ts';
 import type { Recipe } from './recipe.ts';
@@ -74,7 +74,7 @@ export function oneLine(text: string): string {
 
 export type WriteRequestInputs = {
   brief: string;
-  outline: ResearchRecipeOutput;
+  outline: ResearchOutline;
   sources: readonly { url: string; title: string }[];
   blockTypes: readonly WrittenBlockType[];
 };
