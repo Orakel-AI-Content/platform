@@ -22,7 +22,10 @@
 //
 // OpenRouter (platform#1271): o modelo é criado com `usage: { include: true }`, que pede o custo da
 // chamada na resposta (a biblioteca só o pede assim), e traz o leitor desse custo
-// (`reportedCostUsd`). É o único provedor com custo informado; os demais seguem pela tabela.
+// (`reportedCostUsd`). É o único provedor com custo informado; os demais seguem pela tabela. A
+// saída estruturada vai sem o modo estrito (`structuredOutputs: { strict: false }`), como na
+// OpenAI e pelo mesmo motivo: a biblioteca o liga por padrão, e o provedor recusa com 400 o
+// schema com campo opcional (platform#1300).
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
@@ -101,7 +104,10 @@ export function resolveModel(id: string, keys: ProviderKeys = {}): ResolvedModel
       return {
         id,
         provider,
-        languageModel: createOpenRouter({ apiKey })(model, { usage: { include: true } }),
+        languageModel: createOpenRouter({ apiKey })(model, {
+          usage: { include: true },
+          structuredOutputs: { strict: false },
+        }),
         reportedCostUsd: openrouterReportedCostUsd,
       };
   }
