@@ -1,5 +1,6 @@
-import { generateText } from 'ai';
+import { generateText, Output } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import type { SettingsToSave } from '../settings.ts';
 import { memorySettingsStore } from '../testing/memory-settings.ts';
 import {
@@ -161,6 +162,47 @@ describe('resolveModel com o OpenRouter', () => {
       openrouterReportedCostUsd,
     );
     expect(openrouterReportedCostUsd(result.steps)).toBe(0.0042);
+  });
+
+  it('pede a saída estruturada sem o modo estrito, que recusa schema com campo opcional', async () => {
+    const formats: unknown[] = [];
+    const api: typeof fetch = (_, init) => {
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        response_format?: unknown;
+      };
+      formats.push(body.response_format);
+      return Promise.resolve(
+        Response.json({
+          id: 'gen-1',
+          object: 'chat.completion',
+          created: 1,
+          model: 'fornecedor/modelo-x',
+          choices: [
+            {
+              index: 0,
+              finish_reason: 'stop',
+              message: { role: 'assistant', content: '{"title":"Olá"}' },
+            },
+          ],
+          usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
+        }),
+      );
+    };
+    vi.stubGlobal('fetch', api);
+
+    const { languageModel } = resolveModel('openrouter:fornecedor/modelo-x', { openrouter: KEY });
+    const result = await generateText({
+      model: languageModel,
+      prompt: 'Oi',
+      maxRetries: 0,
+      output: Output.object({
+        schema: z.object({ title: z.string(), note: z.string().optional() }),
+      }),
+    });
+
+    expect(formats).toHaveLength(1);
+    expect(formats[0]).toMatchObject({ type: 'json_schema', json_schema: { strict: false } });
+    expect(result.output).toEqual({ title: 'Olá' });
   });
 });
 

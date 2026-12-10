@@ -101,7 +101,11 @@ export function resolveModel(id: string, keys: ProviderKeys = {}): ResolvedModel
       return {
         id,
         provider,
-        languageModel: createOpenRouter({ apiKey })(model, { usage: { include: true } }),
+        languageModel: createOpenRouter({ apiKey })(model, {
+          usage: { include: true },
+          // Sem o modo estrito, como na OpenAI: ele recusa schema com campo opcional.
+          structuredOutputs: { strict: false },
+        }),
         reportedCostUsd: openrouterReportedCostUsd,
       };
   }
