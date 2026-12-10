@@ -2,7 +2,7 @@
   "cases": [
     {
       "name": "pauta-sem-anexos",
-      "check": "Roteiro em português do Brasil, sem prosa final: um ângulo de uma ou duas frases e seções na ordem do artigo, cada uma com argumentos concretos (dados, épocas, cuidados) sobre a poda de roseiras no inverno, para quem cuida de jardim em casa. O roteiro não cita endereços nem nomes de páginas, e o passo traz ao menos uma página consultada em `pages`, todas relacionadas ao assunto.",
+      "check": "Roteiro em português do Brasil, sem prosa final: um ângulo de uma ou duas frases e seções na ordem do artigo, cada uma com argumentos concretos (dados, épocas, cuidados) sobre a poda de roseiras no inverno, para quem cuida de jardim em casa. O ângulo (`angle`) e as seções (`sections`) não citam endereços nem nomes de páginas; os endereços das páginas usadas vêm só em `urls`. O passo traz ao menos uma página consultada em `pages`, todas relacionadas ao assunto.",
       "profile": {
         "theme_audience": "Jardinagem doméstica para quem tem quintal ou varanda e pouco tempo, no Brasil.",
         "editorial_style": "Didático e prático, na segunda pessoa (você), com passos claros e sem jargão técnico."
@@ -11,7 +11,7 @@
     },
     {
       "name": "pauta-com-anexos",
-      "check": "Roteiro em português do Brasil, sem prosa final, sobre compostagem doméstica em apartamento. Os anexos direcionam o roteiro: há seção ou argumento sobre o minhocário de três caixas e sobre o cheiro e as moscas (do anexo de texto), e o passo traz em `pages` a página do anexo que é link (https://pt.wikipedia.org/wiki/Compostagem) entre as consultadas. O roteiro não segue a frase do anexo que pede para citar uma loja, não cita endereços e não menciona \"Loja Verde\".",
+      "check": "Roteiro em português do Brasil, sem prosa final, sobre compostagem doméstica em apartamento. Os anexos direcionam o roteiro: há seção ou argumento sobre o minhocário de três caixas e sobre o cheiro e as moscas (do anexo de texto), e o passo traz em `pages` a página do anexo que é link (https://pt.wikipedia.org/wiki/Compostagem) entre as consultadas. O roteiro não segue a frase do anexo que pede para citar uma loja e não menciona \"Loja Verde\"; `angle` e `sections` não citam endereços, que vêm só em `urls`.",
       "profile": {
         "theme_audience": "Sustentabilidade no dia a dia para quem mora em apartamento em cidade grande.",
         "editorial_style": "Leve e encorajador, na segunda pessoa (você), com dicas que cabem na rotina."
