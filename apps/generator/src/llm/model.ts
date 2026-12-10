@@ -26,6 +26,9 @@
 // saída estruturada vai sem o modo estrito (`structuredOutputs: { strict: false }`), como na
 // OpenAI e pelo mesmo motivo: a biblioteca o liga por padrão, e o provedor recusa com 400 o
 // schema com campo opcional (platform#1300).
+// O schema da saída estruturada vai com `anyOf` no lugar de `oneOf` (platform#1302): a Anthropic,
+// para onde o OpenRouter encaminha os modelos Claude, recusa `oneOf`, e as uniões discriminadas
+// das receitas de escrita viram `oneOf`. O schema da receita não muda, e é ele que confere a saída.
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
@@ -104,10 +107,7 @@ export function resolveModel(id: string, keys: ProviderKeys = {}): ResolvedModel
       return {
         id,
         provider,
-        languageModel: createOpenRouter({ apiKey })(model, {
-          usage: { include: true },
-          structuredOutputs: { strict: false },
-        }),
+        languageModel: openrouterModel(model, apiKey),
         reportedCostUsd: openrouterReportedCostUsd,
       };
   }
@@ -143,6 +143,60 @@ function openaiModel(model: string, apiKey: string): LanguageModel {
       settings: { providerOptions: { openai: { strictJsonSchema: false } } },
     }),
   });
+}
+
+/**
+ * O modelo do OpenRouter com a chave dada: pede o custo da chamada, vai sem o modo estrito e manda
+ * o schema da saída estruturada sem `oneOf`.
+ */
+function openrouterModel(model: string, apiKey: string): LanguageModel {
+  return wrapLanguageModel({
+    model: createOpenRouter({ apiKey })(model, {
+      usage: { include: true },
+      structuredOutputs: { strict: false },
+    }),
+    middleware: {
+      transformParams: ({ params }) => {
+        const format = params.responseFormat;
+        if (format?.type !== 'json' || format.schema === undefined) {
+          return Promise.resolve(params);
+        }
+        return Promise.resolve({
+          ...params,
+          responseFormat: { ...format, schema: withoutOneOf(format.schema) },
+        });
+      },
+    },
+  });
+}
+
+/** Palavras do JSON Schema cujo valor é um mapa de nome para schema: o nome não é palavra-chave. */
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions']);
+/** Palavras cujo valor é dado, não schema: ficam como estão. */
+const SCHEMA_DATA = new Set(['const', 'enum', 'default', 'examples']);
+
+/**
+ * Cópia do JSON Schema com `oneOf` trocado por `anyOf`, em qualquer profundidade. `anyOf` aceita
+ * a resposta que casa com mais de uma alternativa, o que não afrouxa o resultado: ele é conferido
+ * depois pelo schema da receita.
+ */
+function withoutOneOf<Schema>(schema: Schema): Schema {
+  if (Array.isArray(schema)) return schema.map((item: unknown) => withoutOneOf(item)) as Schema;
+  const node = record(schema);
+  if (node === undefined) return schema;
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (SCHEMA_DATA.has(key)) {
+      copy[key] = value;
+    } else if (SCHEMA_MAPS.has(key)) {
+      copy[key] = Object.fromEntries(
+        Object.entries(record(value) ?? {}).map(([name, child]) => [name, withoutOneOf(child)]),
+      );
+    } else {
+      copy[key === 'oneOf' && !Object.hasOwn(node, 'anyOf') ? 'anyOf' : key] = withoutOneOf(value);
+    }
+  }
+  return copy as Schema;
 }
 
 /**

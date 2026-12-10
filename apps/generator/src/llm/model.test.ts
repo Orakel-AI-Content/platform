@@ -1,4 +1,4 @@
-import { generateText, Output } from 'ai';
+import { generateText, NoObjectGeneratedError, Output } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { SettingsToSave } from '../settings.ts';
@@ -208,6 +208,76 @@ describe('resolveModel com o OpenRouter', () => {
       },
     ]);
     expect(result.output).toEqual({ titulo: 'Olá' });
+  });
+
+  // A saída estruturada da Anthropic, para onde o OpenRouter encaminha os modelos Claude, recusa
+  // `oneOf` (platform#1302). A união fica aninhada, como nos blocos das receitas de escrita.
+  const blocksSchema = z.object({
+    blocos: z.array(
+      z.discriminatedUnion('tipo', [
+        z.object({ tipo: z.literal('texto'), texto: z.string() }),
+        z.object({ tipo: z.literal('lista'), itens: z.array(z.string()) }),
+      ]),
+    ),
+  });
+
+  function stubStructuredReply(content: string): unknown[] {
+    const formats: unknown[] = [];
+    const api: typeof fetch = (_input, init) => {
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        response_format?: unknown;
+      };
+      formats.push(body.response_format);
+      return Promise.resolve(
+        Response.json({
+          id: 'gen-3',
+          object: 'chat.completion',
+          created: 1,
+          model: 'fornecedor/modelo-x',
+          choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content } }],
+          usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
+        }),
+      );
+    };
+    vi.stubGlobal('fetch', api);
+    return formats;
+  }
+
+  it('manda o schema da união discriminada com anyOf no lugar de oneOf', async () => {
+    const formats = stubStructuredReply('{"blocos":[{"tipo":"texto","texto":"Olá"}]}');
+
+    const { languageModel } = resolveModel('openrouter:fornecedor/modelo-x', { openrouter: KEY });
+    const result = await generateText({
+      model: languageModel,
+      prompt: 'Oi',
+      maxRetries: 0,
+      output: Output.object({ schema: blocksSchema, name: 'saida' }),
+    });
+
+    expect(formats).toHaveLength(1);
+    const sent = JSON.stringify(formats[0]);
+    expect(sent).not.toContain('"oneOf"');
+    expect(sent).toContain('"anyOf"');
+    // O resto do pedido segue como era: o nome e o modo estrito desligado.
+    expect(formats[0]).toMatchObject({
+      type: 'json_schema',
+      json_schema: { name: 'saida', strict: false },
+    });
+    expect(result.output).toEqual({ blocos: [{ tipo: 'texto', texto: 'Olá' }] });
+  });
+
+  it('a resposta que viola a união é recusada pelo schema original', async () => {
+    stubStructuredReply('{"blocos":[{"tipo":"video","url":"https://exemplo.test/v"}]}');
+
+    const { languageModel } = resolveModel('openrouter:fornecedor/modelo-x', { openrouter: KEY });
+    const call = generateText({
+      model: languageModel,
+      prompt: 'Oi',
+      maxRetries: 0,
+      output: Output.object({ schema: blocksSchema, name: 'saida' }),
+    });
+
+    await expect(call).rejects.toSatisfy((error) => NoObjectGeneratedError.isInstance(error));
   });
 });
 
