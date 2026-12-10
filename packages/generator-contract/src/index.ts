@@ -287,12 +287,19 @@ export type BriefSuggestionsRecipeOutput = z.infer<typeof BriefSuggestionsRecipe
  * perfil, dos anexos e das páginas que lê na web, um roteiro do artigo, sem prosa final: o ângulo
  * e as seções, cada uma com os argumentos que ela cobre. As fontes não vêm daqui: são as páginas
  * que as ferramentas consultaram, guardadas pelo motor no resultado da etapa.
+ *
+ * A saída da receita é o roteiro mais `urls`, os endereços das páginas que o modelo usou
+ * (platform#1303). O campo existe para o provedor que só informa o que a busca achou quando o
+ * modelo escreve o endereço na resposta (as anotações do OpenRouter); ele nunca vira fonte, e a
+ * etapa o descarta: o que ela grava e a escrita recebe é só o roteiro.
  */
 export const RESEARCH_RECIPE_ID = 'article-research';
 export const RESEARCH_TEXT_MAX_LENGTH = 1000;
 export const RESEARCH_SECTIONS_MAX_COUNT = 12;
 export const RESEARCH_POINTS_MAX_COUNT = 10;
-export const ResearchRecipeOutputSchema = z.object({
+export const RESEARCH_URLS_MAX_COUNT = 50;
+export const RESEARCH_URL_MAX_LENGTH = 2000;
+export const ResearchOutlineSchema = z.object({
   /** O recorte do artigo: o que ele defende ou explica, em uma ou duas frases. */
   angle: z.string().trim().min(1).max(RESEARCH_TEXT_MAX_LENGTH),
   sections: z
@@ -308,6 +315,11 @@ export const ResearchRecipeOutputSchema = z.object({
     )
     .min(1)
     .max(RESEARCH_SECTIONS_MAX_COUNT),
+});
+export type ResearchOutline = z.infer<typeof ResearchOutlineSchema>;
+export const ResearchRecipeOutputSchema = ResearchOutlineSchema.extend({
+  /** Endereços das páginas usadas, um por item; pode vir vazia. Nunca é lida como fonte. */
+  urls: z.array(z.string().trim().min(1).max(RESEARCH_URL_MAX_LENGTH)).max(RESEARCH_URLS_MAX_COUNT),
 });
 export type ResearchRecipeOutput = z.infer<typeof ResearchRecipeOutputSchema>;
 
