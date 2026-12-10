@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   CORRECTION_PIPELINE_ID,
+  MissingSectionsErrorSchema,
   ErrorResponseSchema,
   ProduceArticleRequestSchema,
   ProduceArticleResponseSchema,
@@ -16,6 +17,7 @@ import { createDb, type Db } from '../../src/db/client.ts';
 import { productionSteps, productions } from '../../src/db/schema.ts';
 import { migrateQueue, QUEUE_SCHEMA } from '../../src/jobs/runner.ts';
 import { resolveModel, singleModel } from '../../src/llm/model.ts';
+import { ARTICLE_PIPELINE_ID } from '../../src/pipelines/article.ts';
 import { EXAMPLE_PIPELINE_ID } from '../../src/pipelines/example.ts';
 import { createGeneratorServer } from '../../src/server.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
@@ -119,6 +121,17 @@ describe('POST /v1/productions', () => {
     expect(res.status).toBe(200);
     const [row] = await db.select().from(productions);
     expect(row?.request).toMatchObject({ authorId: 7 });
+  });
+
+  it('perfil sem as seções do pipeline: 422 com a lista, sem produção nem job', async () => {
+    const res = await produce({ ...request, pipelineId: ARTICLE_PIPELINE_ID });
+    expect(res.status).toBe(422);
+    expect(MissingSectionsErrorSchema.parse(res.body).error).toMatchObject({
+      code: 'missing_profile_sections',
+      missingSections: ['visual_style'],
+    });
+    expect(await db.select().from(productions)).toEqual([]);
+    expect(await jobCount()).toBe(0);
   });
 
   it.each([

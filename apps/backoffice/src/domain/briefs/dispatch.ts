@@ -16,6 +16,7 @@ import { BRIEF_COLUMNS, lockSite, waitingBrief, type Brief } from './briefs.ts';
 // fica presa durante a chamada ao motor (no máximo o prazo do cliente): dois disparos da mesma
 // pauta não geram duas produções, porque o segundo espera e já encontra a pauta fora da fila.
 // Recusa ou falha do motor não grava nada: a pauta segue aguardando. Não vai para o site.
+// O motor recusa o pedido cujo perfil não tem as seções que o pipeline exige (platform#1305).
 
 /** Pede ao motor a produção de um artigo; `produceArticle` com as credenciais do Backoffice. */
 export type ArticleProducer = (
@@ -87,10 +88,18 @@ export async function dispatchBrief(
   return { ok: true, value: row };
 }
 
-/** Motivo da recusa do motor, pelo tipo da falha; a mensagem é a do cliente. */
+/**
+ * Motivo da recusa do motor, pelo tipo da falha; a mensagem é a do cliente. Perfil sem as seções
+ * que o pipeline exige (platform#1305) segue como recusa do motor, com a mensagem que as nomeia.
+ */
 function generatorRefusal(error: GeneratorFailure): Result<never> {
-  const kind = error.kind === 'missing_sections' ? 'generator' : error.kind;
-  return refuse(`brief.generator_${kind}`, error.message);
+  if (error.kind === 'missing_sections') {
+    return refuse(
+      'brief.generator_generator',
+      `O perfil do site não tem as seções exigidas para produzir o artigo: ${error.missingSections.join(', ')}`,
+    );
+  }
+  return refuse(`brief.generator_${error.kind}`, error.message);
 }
 
 function refuse(code: string, message: string): Result<never> {

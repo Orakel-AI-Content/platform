@@ -717,6 +717,22 @@ describe('produceArticle', () => {
     });
   });
 
+  it('perfil sem as seções do pipeline vira missing_sections, com a lista', async () => {
+    const result = await produceClient(
+      json(422, {
+        error: {
+          code: 'missing_profile_sections',
+          message: 'O perfil não tem as seções exigidas pelo pipeline',
+          missingSections: ['theme_audience', 'visual_style'],
+        },
+      }),
+    ).call();
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: 'missing_sections', missingSections: ['theme_audience', 'visual_style'] },
+    });
+  });
+
   it('pedido inválido é erro de programação, não chega ao motor', async () => {
     const doFetch = vi.fn<typeof fetch>();
     const options = { baseUrl: 'http://generator:8080', token: TOKEN, fetch: doFetch };

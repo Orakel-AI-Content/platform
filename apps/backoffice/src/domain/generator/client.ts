@@ -114,7 +114,7 @@ export type GeneratorClientOptions = {
  * - `contract`: a resposta não segue o contrato (inclusive em 2xx);
  * - `generator`: o motor respondeu com um erro do contrato (provedor fora do ar, interno…);
  * - `missing_sections`: a receita exige seções do perfil ausentes ou vazias, listadas em
- *   `missingSections` (em "executar receita" e em "outra imagem");
+ *   `missingSections` (em "executar receita", em "outra imagem" e em "produzir artigo");
  * - `provider`: a chamada de teste de uma escolha de provedor e modelo falhou no provedor. O
  *   `reason` diz qual foi (`provider_not_available`, `provider_rejected` ou `provider_timeout`)
  *   e `providerStatus` leva o status HTTP do provedor na recusa (nulo nos outros casos e na
@@ -432,7 +432,10 @@ export async function getSiteGenerations(
 // sem esperar etapa nenhuma, então as duas chamadas usam o prazo curto. Produção inexistente
 // volta como `generator` (not_found), como a execução inexistente.
 
-/** Pede ao motor a produção de um artigo e devolve o id da produção. */
+/**
+ * Pede ao motor a produção de um artigo e devolve o id da produção. Perfil sem as seções que o
+ * pipeline exige volta como `missing_sections` (platform#1305): o motor não cria a produção.
+ */
 export async function produceArticle(
   options: GeneratorClientOptions,
   request: ProduceArticleRequest,
@@ -442,6 +445,7 @@ export async function produceArticle(
     body: ProduceArticleRequestSchema.parse(request),
     defaultTimeoutMs: GENERATOR_TIMEOUT_MS,
     success: ProduceArticleResponseSchema,
+    onError: missingSectionsError,
   });
 }
 

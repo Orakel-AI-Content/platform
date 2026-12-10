@@ -174,6 +174,34 @@ describe('disparo da pauta', () => {
     },
   );
 
+  it('perfil sem seção exigida: a pauta continua aguardando e a mensagem nomeia a seção', async () => {
+    const briefId = await newBrief();
+    const produce = vi.fn<ArticleProducer>(() =>
+      Promise.resolve({
+        ok: false,
+        error: {
+          kind: 'missing_sections',
+          message: 'o perfil não tem as seções exigidas pela receita (422): theme_audience',
+          missingSections: ['theme_audience', 'visual_style'],
+        },
+      }),
+    );
+    expect(await dispatch(briefId, { produce })).toEqual({
+      ok: false,
+      issues: [
+        {
+          code: 'brief.generator_generator',
+          message:
+            'O perfil do site não tem as seções exigidas para produzir o artigo: theme_audience, visual_style',
+          path: [],
+        },
+      ],
+    });
+    expect(await stored(briefId)).toBeNull();
+    const listed = await listBriefs(db, editor, 'exemplo-a');
+    expect(listed.ok && listed.value.map((b) => b.id)).toContain(briefId);
+  });
+
   it('dois disparos simultâneos da mesma pauta chamam o motor uma vez só', async () => {
     const briefId = await newBrief();
     let calls = 0;

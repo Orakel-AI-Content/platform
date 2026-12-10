@@ -72,6 +72,21 @@ describe('produceArticle', () => {
       message: 'Pipeline desconhecido: nao-existe',
     });
   });
+
+  it('perfil sem as seções do pipeline é missing_profile_sections com a lista, antes do banco', async () => {
+    expect(
+      await produceArticle(
+        untouchable,
+        { ...valid, pipelineId: 'article' },
+        { maxRunning: 2, maxAttempts: 3 },
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'missing_profile_sections',
+      message: 'O perfil não tem as seções exigidas pelo pipeline',
+      missingSections: ['editorial_style', 'visual_style'],
+    });
+  });
 });
 
 describe('toProgress', () => {

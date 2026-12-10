@@ -8,6 +8,8 @@
 //                              not_found
 //
 // O pedido é validado pelo contrato antes de tocar no banco; pipeline desconhecido é bad_request.
+// Perfil sem as seções que o pipeline exige (platform#1305) é missing_profile_sections, com a
+// lista, como em "executar receita"; nada é gravado.
 // A etapa atual (e a da parada) é a primeira do pipeline que ainda não foi concluída, e não a
 // linha aberta em production_steps: entre o enfileiramento e o job abrir a etapa, ela não existe.
 import {
@@ -23,6 +25,7 @@ import { productionSteps, productions } from '../db/schema.ts';
 import { getPipeline } from '../pipelines/registry.ts';
 import type { EnqueueStage } from '../productions/queue.ts';
 import { startProduction } from '../productions/start.ts';
+import type { RunRecipeFailure } from './run-recipe.ts';
 import type { QueryResult } from './runs.ts';
 
 /** Caminho das produções; o cliente do Backoffice monta o mesmo. */
@@ -61,13 +64,21 @@ export async function produceArticle(
   db: Db,
   body: unknown,
   options: { maxRunning: number; maxAttempts: number; enqueue?: EnqueueStage },
-): Promise<QueryResult<ProduceArticleResponse>> {
+): Promise<{ ok: true; value: ProduceArticleResponse } | RunRecipeFailure> {
   const parsed = ProduceArticleRequestSchema.safeParse(body);
   if (!parsed.success) {
     return { ok: false, code: 'bad_request', message: 'Pedido fora do contrato' };
   }
   const started = await startProduction(db, parsed.data, options);
   if (!started.ok) {
+    if (started.code === 'missing_profile_sections') {
+      return {
+        ok: false,
+        code: 'missing_profile_sections',
+        message: 'O perfil não tem as seções exigidas pelo pipeline',
+        missingSections: started.missingSections,
+      };
+    }
     return {
       ok: false,
       code: 'bad_request',
