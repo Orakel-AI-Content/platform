@@ -26,7 +26,10 @@ import {
   RESEARCH_RECIPE_ID,
   RESEARCH_SECTIONS_MAX_COUNT,
   RESEARCH_TEXT_MAX_LENGTH,
+  RESEARCH_URL_MAX_LENGTH,
+  RESEARCH_URLS_MAX_COUNT,
   WRITE_RECIPE_ID,
+  ResearchOutlineSchema,
   ResearchRecipeOutputSchema,
   SEO_DESCRIPTION_MAX_LENGTH,
   SEO_RECIPE_ID,
@@ -1447,9 +1450,7 @@ describe('saída da receita de pesquisa do artigo', () => {
   });
 
   it('aceita o ângulo e as seções com argumentos, sem espaços nas pontas', () => {
-    expect(
-      ResearchRecipeOutputSchema.parse({ angle: ' Poda certa ', sections: [section] }),
-    ).toEqual({
+    expect(ResearchOutlineSchema.parse({ angle: ' Poda certa ', sections: [section] })).toEqual({
       angle: 'Poda certa',
       sections: [{ heading: 'Por que podar', points: ['Estimula a brotação'] }],
     });
@@ -1457,7 +1458,7 @@ describe('saída da receita de pesquisa do artigo', () => {
 
   it('recusa roteiro sem seção, seção sem argumento, listas e textos acima do teto', () => {
     const refuse = (output: unknown) =>
-      expect(ResearchRecipeOutputSchema.safeParse(output).success).toBe(false);
+      expect(ResearchOutlineSchema.safeParse(output).success).toBe(false);
     const long = 'a'.repeat(RESEARCH_TEXT_MAX_LENGTH + 1);
     refuse({ angle: 'Poda', sections: [] });
     refuse({ angle: '  ', sections: [section] });
@@ -1478,6 +1479,36 @@ describe('saída da receita de pesquisa do artigo', () => {
       ],
     });
     refuse({ angle: 'Poda' });
+  });
+  it('a saída da receita é o roteiro mais os endereços das páginas usadas, que podem faltar todos', () => {
+    const roteiro = { angle: 'Poda certa', sections: [section] };
+    expect(
+      ResearchRecipeOutputSchema.parse({ ...roteiro, urls: [' https://a.invalid/poda '] }),
+    ).toEqual({
+      angle: 'Poda certa',
+      sections: [{ heading: 'Por que podar', points: ['Estimula a brotação'] }],
+      urls: ['https://a.invalid/poda'],
+    });
+    expect(ResearchRecipeOutputSchema.safeParse({ ...roteiro, urls: [] }).success).toBe(true);
+  });
+
+  it('recusa a saída sem a lista de endereços, com endereço vazio ou acima dos tetos', () => {
+    const roteiro = { angle: 'Poda certa', sections: [section] };
+    const refuse = (output: unknown) =>
+      expect(ResearchRecipeOutputSchema.safeParse(output).success).toBe(false);
+    refuse(roteiro);
+    refuse({ ...roteiro, urls: ['  '] });
+    refuse({ ...roteiro, urls: ['a'.repeat(RESEARCH_URL_MAX_LENGTH + 1)] });
+    refuse({
+      ...roteiro,
+      urls: Array.from({ length: RESEARCH_URLS_MAX_COUNT + 1 }, () => 'https://a.invalid'),
+    });
+    refuse({ angle: 'Poda', sections: [], urls: [] });
+  });
+
+  it('o roteiro não guarda os endereços', () => {
+    const output = { angle: 'Poda certa', sections: [section], urls: ['https://a.invalid'] };
+    expect(ResearchOutlineSchema.parse(output)).not.toHaveProperty('urls');
   });
 });
 

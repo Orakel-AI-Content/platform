@@ -160,3 +160,35 @@ texto recebe mais o "sem busca" provisório da platform#1259; o código dele sai
 - **Alternativas descartadas:** entregar sem teto de buscas; chamar a API por fora do pacote
   para ter a leitura de página ou o `max_uses` tipado; contar as anotações como buscas, que
   mede resultados e não buscas.
+
+## Revisão (2026-12-10): o modelo lista os endereços que usou
+
+A pesquisa pelo OpenRouter falhava com "Pesquisa sem nenhuma página consultada" mesmo com a
+busca feita (platform#1303). O item "Fontes" da revisão anterior dizia que não se sabia se as
+anotações traziam tudo o que a busca achou; agora se sabe que não.
+
+- **Medição.** Três chamadas reais ao `/chat/completions` em 2026-12-10, com
+  `anthropic/claude-haiku-5.5`, a ferramenta `openrouter:web_search` e a instrução de não citar
+  endereços: busca feita e cobrada (`web_search_requests: 1`), nenhuma anotação
+  `url_citation` e nenhum outro campo do corpo com endereço. O provedor só devolve a anotação
+  de uma página quando o modelo escreve o endereço dela na resposta; os resultados da busca
+  não chegam a quem chama por nenhum outro caminho.
+- **Decisão.** A saída da receita `article-research` ganha `urls`, os endereços das páginas
+  que o modelo usou, e a instrução manda listá-los ali, só os que vieram da busca ou da
+  leitura. `angle` e `sections` continuam sem endereços. A receita vai para a versão 2 e vale
+  para todo provedor, sem ramo por provedor.
+- **O campo não é fonte.** As páginas consultadas continuam saindo só do que o provedor
+  devolve: as anotações no OpenRouter, o resultado da ferramenta na Anthropic e na OpenAI. A
+  etapa `research` descarta `urls` e grava o roteiro só com `angle` e `sections`; `search.ts`
+  não mudou.
+- **Risco aceito.** No OpenRouter, a lista de fontes passa a depender de o modelo citar, e a
+  garantia de que o endereço anotado saiu da busca é do provedor: como ele não devolve os
+  resultados, o motor não tem com o que comparar. Se o provedor anotar um endereço que o
+  modelo inventou, ele entra como fonte. A regra "nunca do texto do modelo" segue valendo no
+  código, que só lê anotações.
+- **Prova.** `pnpm eval article-research` com `LLM_MODEL=openrouter:anthropic/claude-haiku-5.5`
+  e `pages` não vazio nos dois casos. Com `openrouter:openai/gpt-4.1-mini`, as anotações já
+  vinham iguais aos endereços escritos na saída.
+- **Alternativas descartadas:** ler os resultados no corpo bruto da resposta, que não os traz;
+  a API Responses do OpenRouter, não verificada e fora do pacote em uso; buscar fora do
+  modelo, com chave e custo novos, maior que o defeito.

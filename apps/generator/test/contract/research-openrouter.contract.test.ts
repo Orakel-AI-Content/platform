@@ -1,5 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { ProduceArticleRequestSchema, RESEARCH_RECIPE_ID } from '@orakel/generator-contract';
+import {
+  ProduceArticleRequestSchema,
+  RESEARCH_RECIPE_ID,
+  ResearchOutlineSchema,
+} from '@orakel/generator-contract';
 import { and, eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -244,7 +248,11 @@ describe('pesquisa na web pelo OpenRouter', () => {
         ),
       );
     // O endereço que o modelo escreveu no roteiro não entra nas fontes.
-    expect(step?.result).toEqual({ outline: OUTLINE, sources: SOURCES });
+    // A etapa grava só o roteiro, sem os endereços que o modelo listou (platform#1303).
+    expect(step?.result).toEqual({
+      outline: ResearchOutlineSchema.parse(OUTLINE),
+      sources: SOURCES,
+    });
 
     // As buscas que o provedor informa no `usage`, somadas ao custo dos tokens.
     const rows = await db
