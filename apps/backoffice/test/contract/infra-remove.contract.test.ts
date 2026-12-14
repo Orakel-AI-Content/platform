@@ -565,8 +565,6 @@ describe('segredos', () => {
     const worker = workerTasks({
       db,
       store: memoryStore(),
-      generation: {} as never,
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as never,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });

@@ -234,37 +234,20 @@ no `.env.local` e suba com `LOCAL_INFRA_DRIVER=tofu LOCAL_INFRA_FAIL_STEP= pnpm 
 
 ## Geração
 
-A aba Geração de cada site (`/sites/<site>/geracao`) dispara um artigo por tema; o
-`backoffice-worker` chama o LLM e o artigo vai para a fila de revisão (ADRs 0018 e 0019 do
-backoffice). O site precisa de um contexto editorial (aba Contextos) e de um autor.
+Só o motor (`generator`, ADR 0034) fala com o LLM; o Backoffice o chama e não tem chave de
+provedor. O `LLM_MODEL` e as chaves do `.env.local` valem só para o motor.
 
-- **Modo `fixture` (padrão):** os processos do backoffice no compose local sobem com
-  `LLM_MODEL=fixture`, mesmo que o `.env.local` aponte para o provedor ou não defina
-  `LLM_MODEL`, e o worker responde sem rede. O `db:migrate` e o `db:seed` que rodam no host
-  (`pnpm local:up` e `pnpm local:seed`) seguem a mesma regra. É o modo do E2E
-  (`pnpm local:e2e:area geracao`) e do CI. O tema `fixture-saida-invalida` exercita a falha.
-  Para o fixture ter custo na lista, o `LLM_PRICING` do `.env.local` precisa da entrada
-  `fixture`, como no `.env.example`.
-- **Chave do provedor:** `LLM_API_KEY=<chave da Anthropic>` no `.env.local`, nunca em outro
-  arquivo (é lida por `src/env.ts` e passada ao provedor; `ANTHROPIC_API_KEY` é ignorada). O
-  preço do modelo fica no `LLM_PRICING`; modelo fora da tabela aparece sem custo.
+- **Modo `fixture` (padrão):** o motor do compose local sobe com `LLM_MODEL=fixture`, mesmo que
+  o `.env.local` aponte para o provedor ou não defina `LLM_MODEL`, e responde sem rede. É o modo
+  do E2E e do CI.
 - **Limite de gasto (RN-GEN-07):** fica no provedor, não no código. No Console da Anthropic,
   crie uma chave num workspace só da geração local e defina o limite de gasto mensal do
-  workspace (Settings → Limits); ao atingir o limite, as chamadas são recusadas e a execução
-  aparece como falha na lista.
-- **Rodada com o LLM real:** suba a pilha com o modelo no shell, que vale para os processos
-  do backoffice e tem precedência sobre o `.env.local`:
+  workspace (Settings → Limits); ao atingir o limite, as chamadas são recusadas.
+- **Rodada com o LLM real:** suba a pilha com o modelo no shell, que tem precedência sobre o
+  `.env.local`, e com a `GENERATOR_LLM_API_KEY` no `.env.local`:
 
   ```sh
   LOCAL_LLM_MODEL=anthropic:claude-haiku-5-5 pnpm local:up
-  ```
-
-  Dispare os temas pela aba Geração e acompanhe custo e tokens na lista. Para conferir por
-  site:
-
-  ```sh
-  infra/local/compose.sh exec postgres psql -U orakel -d orakel -c \
-    "SELECT site_id, status, count(*), sum(cost_usd) FROM generation_runs GROUP BY 1, 2 ORDER BY 1, 2"
   ```
 
   Volte ao fixture com `pnpm local:up` sem a variável antes de rodar o E2E.
@@ -272,9 +255,9 @@ backoffice). O site precisa de um contexto editorial (aba Contextos) e de um aut
 ### Motor de geração
 
 O motor (`generator`, ADR 0034) sobe com a pilha, só na rede `orakel-internal` e sem porta no
-host, como na VPS. Ele também usa `fixture` por padrão, pelo mesmo `LOCAL_LLM_MODEL`. Na rodada
-com o LLM real, ele lê a própria chave, `GENERATOR_LLM_API_KEY` no `.env.local`, separada da
-`LLM_API_KEY` do Backoffice. As chaves dos outros provedores de texto,
+host, como na VPS. Ele usa `fixture` por padrão, pelo `LOCAL_LLM_MODEL`. Na rodada com o LLM
+real, ele lê a chave dele, `GENERATOR_LLM_API_KEY` no `.env.local`. As chaves dos outros
+provedores de texto,
 `GENERATOR_OPENAI_API_KEY` e `GENERATOR_OPENROUTER_API_KEY`, são opcionais e ficam no mesmo
 arquivo. O `GENERATOR_SERVICE_TOKEN` do `.env.example` é a credencial com
 que o Backoffice o chama; um `.env.local` antigo sem ela faz o `compose.sh` listá-la como

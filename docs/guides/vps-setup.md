@@ -71,8 +71,8 @@ sobem na seção 15, e o motor de geração (`generator`), na seção 16.
 
 - [ ] Conta da Cloudflare protegida, com chave de segurança e Workers Paid (workspace#123).
 - [ ] Domínio do control plane registrado no Registro.br (workspace#124).
-- [ ] Chave da Anthropic com limite de gasto (workspace#126). Sem ela, suba com
-      `LLM_MODEL=fixture` (seção 8).
+- [ ] Workspace da Anthropic com limite de gasto (workspace#126), onde nasce a chave do motor
+      (seção 8).
 - [ ] VPS contratada na Hostinger, com acesso ao hPanel (https://hpanel.hostinger.com).
 - [ ] Acesso de leitura aos pacotes da organização `Orakel-AI-Content` no GitHub.
 - [ ] Um gestor de senhas, para as chaves privadas e as datas de rotação.
@@ -637,11 +637,13 @@ sozinho.
 
 ## 8. Chave do LLM
 
-A chave da Anthropic vem da workspace#126: workspace `producao`, com limite de gasto. Ela é o
-`LLM_API_KEY` da seção 9.
+O Backoffice não fala com o LLM: só o motor (ADR 0034), com a chave própria dele
+(`GENERATOR_LLM_API_KEY`, 16.1). Aqui fica só o workspace `producao` da Anthropic, da
+workspace#126, com o limite de gasto, onde essa chave nasce.
 
-Para testar a instalação sem gastar, suba com `LLM_MODEL=fixture` e sem a chave. Quando a chave
-existir, acrescente-a e remova o `LLM_MODEL` (`deploy.md`, "Mudar um valor que já existe").
+Para testar a instalação sem gastar, suba com `LLM_MODEL=fixture`, que vale só para o motor.
+Quando a chave existir, acrescente-a e remova o `LLM_MODEL` (`deploy.md`, "Mudar um valor que
+já existe").
 
 ## 9. Valores de produção cifrados
 
@@ -817,7 +819,6 @@ O arquivo cifrado precisa ter estas variáveis. O `BACKOFFICE_TAG` não entra: o
 | `CLOUDFLARED_CREDENTIALS_FILE`      | Seção 4                      | —        |
 | `CLOUDFLARE_ACCOUNT_ID`             | 3.2                          | —        |
 | `CLOUDFLARE_ZONE_READ_TOKEN`        | 3.3                          | 90 dias  |
-| `LLM_API_KEY`                       | Seção 8                      | 12 meses |
 | `GENERATOR_LLM_API_KEY`             | 16.1                         | 12 meses |
 | `GENERATOR_OPENAI_API_KEY`          | Opcional, painel da OpenAI   | 90 dias  |
 | `GENERATOR_OPENROUTER_API_KEY`      | Opcional, painel OpenRouter  | 90 dias  |
@@ -863,9 +864,8 @@ O que cada grupo exige:
   sobe sem ela, e o deploy a confere nos dois serviços do motor.
 - **`CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_ZONE_READ_TOKEN`:** com `DEPLOY_TARGET=cloudflare`, o
   `backoffice-worker` não sobe sem as duas preenchidas. Uma delas vazia barra o deploy.
-- **`LLM_API_KEY`:** sem ela, o Backoffice só sobe com `LLM_MODEL=fixture`, que gera sem LLM.
-- **`GENERATOR_LLM_API_KEY`:** a chave do provedor do motor, separada da `LLM_API_KEY` do
-  Backoffice (seção 16). Sem ela, o motor só sobe com `LLM_MODEL=fixture`. O deploy só a
+- **`GENERATOR_LLM_API_KEY`:** a chave do provedor do motor, o único que fala com o LLM
+  (seção 16). Sem ela, o motor só sobe com `LLM_MODEL=fixture`. O deploy só a
   confere depois que o motor está instalado (16.4).
 - **`GENERATOR_OPENAI_API_KEY` e `GENERATOR_OPENROUTER_API_KEY` (motor):** as chaves dos outros
   provedores de texto, uma por provedor; o compose as passa como `OPENAI_API_KEY` e
@@ -1738,9 +1738,7 @@ a conferência depois dela estão no [calendário de rotação](rotation.md#iten
    **Create Key**, no mesmo workspace `producao` da seção 8, que já tem o limite de gasto. Dê o
    nome `orakel-motor`. A chave aparece uma vez só: copie-a para o passo 16.2.
 
-   É uma chave separada da `LLM_API_KEY` do Backoffice: cada uma pode ser trocada ou revogada
-   sem derrubar a outra. A do Backoffice sai quando a geração antiga for removida
-   (workspace#188).
+   É a única chave de LLM da instalação: o Backoffice não fala com o provedor (ADR 0034).
 
 **Conferência:** no Console, **API keys** lista a `orakel-motor` como ativa, no workspace
 `producao`.

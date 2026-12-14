@@ -13,7 +13,6 @@ import { DAILY_GENERATION_TASK } from '../domain/briefs/daily-round.ts';
 import type { BuildSettings } from '../domain/builds/plan.ts';
 import type { ContainerRuntime } from '../domain/builds/runtime.ts';
 import { CHECK_SITE_INFRA_TASK, CHECK_SITE_UP_TASK } from '../domain/builds/site-state.ts';
-import { resolveModel } from '../domain/generation/generate.ts';
 import { RESTORE_MEDIA_TASK } from '../domain/media/schedule.ts';
 import type { ObjectStore } from '../domain/media/store.ts';
 import { EMPTY_SITE_MEDIA_TASK } from '../domain/media/variants.ts';
@@ -50,8 +49,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -83,8 +80,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -99,8 +94,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -130,8 +123,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -142,8 +133,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
       aeClient: () => {
@@ -160,8 +149,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -174,8 +161,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -191,8 +176,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -205,8 +188,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -219,8 +200,6 @@ describe('backoffice-worker', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -232,8 +211,6 @@ describe('backoffice-worker', () => {
     const worker = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
@@ -268,8 +245,6 @@ describe('build-runner', () => {
     const worker = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
-      generation: { model: resolveModel('fixture'), pricing: {} },
-      api: { url: 'http://backoffice-web:3000', token: 'g'.repeat(32) },
       zones: {} as ZoneChecker,
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
