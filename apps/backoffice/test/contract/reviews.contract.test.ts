@@ -10,7 +10,6 @@ import {
   generationRuns,
   publications,
   reviewConfirmations,
-  reviewOpinions,
   reviews,
   sites,
 } from '../../src/db/schema/index.ts';
@@ -54,16 +53,10 @@ import {
   linkCheckFor,
   recordLinkCheck,
 } from '../../src/domain/reviews/link-checks.ts';
-import { recordAssessment } from '../../src/domain/reviews/assessments.ts';
+import { assessmentFor, recordAssessment } from '../../src/domain/reviews/assessments.ts';
 import { REQUEST_CORRECTION_TASK } from '../../src/domain/reviews/correction-requests.ts';
-import type { Opinion, OpinionPoint } from '../../src/domain/reviews/opinion.ts';
-import {
-  enqueueOpinion,
-  opinionFor,
-  opinionOutlook,
-  recordOpinion,
-  type OpinionTarget,
-} from '../../src/domain/reviews/opinions.ts';
+import type { OpinionPoint } from '../../src/domain/reviews/opinion.ts';
+import { opinionOutlook } from '../../src/domain/reviews/opinions.ts';
 import { reviewCheckItems } from '../../src/components/review/reviewCheckItems.ts';
 import type * as Sites from '../../src/domain/sites/sites.ts';
 import { unresolvedPendingChangeIds } from '../../src/domain/sites/sites.ts';
@@ -90,6 +83,8 @@ vi.mock('../../src/domain/sites/sites.ts', async (importOriginal) => {
       release.override ?? (await original.resourcesFor(...args)),
   };
 });
+
+type Target = { siteId: string; contentId: number; version: number };
 
 let db: Db;
 let close: () => Promise<void>;
@@ -1347,73 +1342,50 @@ describe('fila de revisão com pendências e devolvidos (#772)', () => {
     expect(await entryOf(1)).toMatchObject({ returned: false });
   });
 
-  it('o parecer de cada item é o da tela de revisão, nos cinco resultados, sem mudar as pendências (#774)', async () => {
+  it('o parecer de cada item vem da avaliação do motor que a tela mostra; sem ela, ausente, sem mudar as pendências (#774)', async () => {
     const point = (verdict: 'atende' | 'nao_atende'): OpinionPoint => ({
       verdict,
       justification: 'Justificativa.',
       excerpts: ['Trecho.'],
     });
-    const opinion = (verdict: 'atende' | 'nao_atende'): Opinion => ({
-      valor_original: point('atende'),
-      politicas_anuncios_afiliados: point(verdict),
-      linha_editorial: { verdict: 'nao_avaliado' },
+    const assessed = (verdict: 'atende' | 'nao_atende'): ArticleAssessment => ({
+      score: 5,
+      criteria: {
+        estrutura_blocos: 'Ok.',
+        tamanho: 'Ok.',
+        valor_original: 'Ok.',
+        trechos_repetidos: 'Ok.',
+        links_internos: 'Ok.',
+      },
+      opinion: {
+        valor_original: point('atende'),
+        politicas_anuncios_afiliados: point(verdict),
+        linha_editorial: { verdict: 'nao_avaliado' },
+      },
+      manipulationSignals: [],
     });
-    const targets = new Map<number, OpinionTarget>();
+    const targets = new Map<number, Target>();
     for (const contentId of [1, 2, 3]) {
       targets.set(contentId, { siteId: SITE, contentId, version: await draft(contentId) });
     }
     const pendingBefore = new Map((await queueOf()).map((item) => [item.id, item.pending]));
-    /** Desfecho do job do parecer, gravado como o job grava. */
-    const finish = async (contentId: number, outcome: { opinion: Opinion } | { issues: [] }) => {
-      const recorded = await recordOpinion(
-        db,
-        targets.get(contentId)!,
-        {
-          result: {
-            prompt: { system: 's', user: 'u' },
-            provider: 'anthropic',
-            model: 'teste',
-            usage: { inputTokens: 1, outputTokens: 1 },
-            costUsd: null,
-            durationMs: 1,
-            ...('opinion' in outcome ? { ok: true, ...outcome } : { ok: false, ...outcome }),
-          },
-          editorialContextVersion: null,
-        },
-        new Date(),
-      );
-      expect(recorded).toBe(true);
-    };
-    /** Resultado de cada item da fila, conferido contra o `opinionFor` da tela de revisão. */
-    const outlooks = async () => {
-      const queue = await queueOf();
-      for (const item of queue) {
-        const shown = await opinionFor(db, role('revisor'), targets.get(item.id)!);
-        if (!shown.ok) throw new Error('leitura recusada');
-        expect(item.opinion).toBe(opinionOutlook(shown.value));
-        expect(item.pending).toBe(pendingBefore.get(item.id));
-      }
-      return Object.fromEntries(queue.map((item) => [item.id, item.opinion]));
-    };
+    // 3 fica sem avaliação, como a versão escrita à mão.
+    await db.transaction((tx) => recordAssessment(tx, targets.get(1)!, assessed('atende')));
+    await db.transaction((tx) => recordAssessment(tx, targets.get(2)!, assessed('nao_atende')));
 
-    // 3 continua pendente: o job não rodou.
-    await finish(1, { opinion: opinion('atende') });
-    await finish(2, { opinion: opinion('nao_atende') });
-    expect(await outlooks()).toEqual({ 1: 'favoravel', 2: 'com_ressalvas', 3: 'pendente' });
-
-    // 1 refeito e falho; 2 sem parecer, como uma versão enviada antes de ele existir.
-    await db.transaction((tx) => enqueueOpinion(tx, targets.get(1)!));
-    await finish(1, { issues: [] });
-    await db
-      .delete(reviewOpinions)
-      .where(
-        and(
-          eq(reviewOpinions.siteId, SITE),
-          eq(reviewOpinions.contentId, 2),
-          eq(reviewOpinions.version, targets.get(2)!.version),
-        ),
-      );
-    expect(await outlooks()).toEqual({ 1: 'falha', 2: 'ausente', 3: 'pendente' });
+    const queue = await queueOf();
+    for (const item of queue) {
+      // A tela de revisão mostra a mesma avaliação (ou nenhuma) que a fila resume.
+      const shown = await assessmentFor(db, role('revisor'), targets.get(item.id)!);
+      if (!shown.ok) throw new Error('leitura recusada');
+      expect(item.opinion).toBe(opinionOutlook(shown.value?.assessment.opinion ?? null));
+      expect(item.pending).toBe(pendingBefore.get(item.id));
+    }
+    expect(Object.fromEntries(queue.map((item) => [item.id, item.opinion]))).toEqual({
+      1: 'favoravel',
+      2: 'com_ressalvas',
+      3: 'ausente',
+    });
   });
 
   it('sem conteúdo em revisão, fila vazia; sem papel, forbidden', async () => {
@@ -1437,46 +1409,59 @@ describe('aprovar e publicar em lote (#775)', () => {
     db.transaction((tx) => approveAndPublishBatch(tx, actor, SITE, items, { now: NOW }));
 
   /** Termina a checagem de links da versão, sem link externo (`sem_links`). */
-  const finishLinks = (target: OpinionTarget) =>
+  const finishLinks = (target: Target) =>
     db.transaction((tx) => recordLinkCheck(tx, target, [], new Date()));
 
-  /** Termina o parecer da versão, favorável ou com ressalvas. */
-  async function finishOpinion(target: OpinionTarget, verdict: 'atende' | 'nao_atende') {
-    const point = (v: 'atende' | 'nao_atende'): OpinionPoint => ({
-      verdict: v,
-      justification: 'Justificativa.',
-      excerpts: ['Trecho.'],
-    });
-    const recorded = await recordOpinion(
-      db,
-      target,
-      {
-        result: {
-          ok: true,
-          opinion: {
-            valor_original: point('atende'),
-            politicas_anuncios_afiliados: point(verdict),
-            linha_editorial: { verdict: 'nao_avaliado' },
-          },
-          prompt: { system: 's', user: 'u' },
-          provider: 'anthropic',
-          model: 'teste',
-          usage: { inputTokens: 1, outputTokens: 1 },
-          costUsd: null,
-          durationMs: 1,
-        },
-        editorialContextVersion: null,
-      },
-      new Date(),
+  const atende: OpinionPoint = {
+    verdict: 'atende',
+    justification: 'Justificativa.',
+    excerpts: ['Trecho.'],
+  };
+
+  /** Avaliação do motor com a nota `score`; `manipulated` traz um sinal de manipulação. */
+  const assessed = (
+    score: number,
+    options: { manipulated?: boolean; opinion?: Partial<ArticleAssessment['opinion']> } = {},
+  ): ArticleAssessment => ({
+    score,
+    criteria: {
+      estrutura_blocos: 'Blocos variados.',
+      tamanho: 'Tamanho adequado.',
+      valor_original: 'Comparação própria.',
+      trechos_repetidos: 'Nenhum trecho repetido.',
+      links_internos: 'Links do próprio site.',
+    },
+    opinion: {
+      valor_original: atende,
+      politicas_anuncios_afiliados: atende,
+      linha_editorial: { verdict: 'nao_avaliado' },
+      ...options.opinion,
+    },
+    manipulationSignals:
+      options.manipulated === true
+        ? [{ description: 'Promoção fora de contexto.', excerpts: ['Trecho.'] }]
+        : [],
+  });
+
+  /** Grava a avaliação do motor da versão, nota 5, com parecer favorável ou com ressalvas. */
+  const finishOpinion = (target: Target, verdict: 'atende' | 'nao_atende') =>
+    db.transaction((tx) =>
+      recordAssessment(
+        tx,
+        target,
+        assessed(5, { opinion: { politicas_anuncios_afiliados: { ...atende, verdict } } }),
+      ),
     );
-    if (!recorded) throw new Error('parecer não gravado');
-  }
 
   /**
-   * Nova versão em revisão, sem pendência, com links conferidos e parecer favorável. Os conteúdos
-   * 2 e 3 da fixture não têm capa, descrição nem (o 3) categoria: ganham as do conteúdo 1.
+   * Nova versão em revisão, sem pendência, com links conferidos e a avaliação do motor
+   * `assessment` (por padrão, nota 5 e parecer favorável); `null` a deixa sem avaliação. Os
+   * conteúdos 2 e 3 da fixture não têm capa, descrição nem (o 3) categoria: ganham as do 1.
    */
-  async function clean(contentId: number): Promise<OpinionTarget> {
+  async function clean(
+    contentId: number,
+    assessment: ArticleAssessment | null = assessed(5),
+  ): Promise<Target> {
     const [model] = await versions(1);
     const last = (await versions(contentId)).at(-1);
     if (model === undefined || last === undefined) throw new Error('conteúdo sem versão');
@@ -1494,11 +1479,11 @@ describe('aprovar e publicar em lote (#775)', () => {
     await db.transaction((tx) => submitForReview(tx, SYSTEM_ACTOR, SITE, contentId));
     const target = { siteId: SITE, contentId, version: saved.value.version };
     await finishLinks(target);
-    await finishOpinion(target, 'atende');
+    if (assessment !== null) await db.transaction((tx) => recordAssessment(tx, target, assessment));
     return target;
   }
 
-  const item = ({ contentId, version }: OpinionTarget) => ({ contentId, version });
+  const item = ({ contentId, version }: Target) => ({ contentId, version });
 
   /** Recusa por inelegibilidade cuja mensagem cita `reason`. */
   const ineligible = (reason: RegExp): unknown => ({
@@ -1506,11 +1491,11 @@ describe('aprovar e publicar em lote (#775)', () => {
     message: expect.stringMatching(reason) as unknown,
   });
 
-  const statusOf = async ({ contentId, version }: OpinionTarget) =>
+  const statusOf = async ({ contentId, version }: Target) =>
     (await versions(contentId)).find((v) => v.version === version)?.status;
 
   /** Nada gravado para o artigo: sem confirmação, sem revisão e a versão onde estava. */
-  async function untouched(target: OpinionTarget, status = 'em_revisao') {
+  async function untouched(target: Target, status = 'em_revisao') {
     expect(await confirmations(target.contentId, target.version)).toEqual([]);
     expect(
       await db
@@ -1617,11 +1602,12 @@ describe('aprovar e publicar em lote (#775)', () => {
     expect(await statusOf(ok)).toBe('publicado');
   });
 
-  it('recusa com código próprio o artigo sem parecer favorável ou fora de em_revisao, e os outros seguem', async () => {
-    const reserved = { siteId: SITE, contentId: 1, version: await draft(1) };
+  it('recusa com código próprio o artigo sem parecer favorável, sem avaliação ou fora de em_revisao, e os outros seguem', async () => {
+    // O conteúdo 2 da fixture também tem pendências; o 1, não, e entra no lote no fim.
+    const reserved = { siteId: SITE, contentId: 2, version: await draft(2) };
     await finishLinks(reserved);
     await finishOpinion(reserved, 'nao_atende');
-    const unopined = { siteId: SITE, contentId: 2, version: await draft(2) };
+    const unopined = { siteId: SITE, contentId: 1, version: await draft(1) };
     await finishLinks(unopined);
     const drafted = { siteId: SITE, contentId: 3, version: await draft(3, false) };
 
@@ -1638,7 +1624,7 @@ describe('aprovar e publicar em lote (#775)', () => {
         {
           ...item(unopined),
           outcome: 'failed',
-          issues: [ineligible(/pendente/)],
+          issues: [ineligible(/não é favorável \(ausente\)/)],
         },
         {
           ...item(drafted),
@@ -1651,12 +1637,11 @@ describe('aprovar e publicar em lote (#775)', () => {
     await untouched(unopined);
     await untouched(drafted, 'rascunho');
 
-    // Com o parecer favorável, o mesmo artigo entra no lote.
-    await db.transaction((tx) => enqueueOpinion(tx, reserved));
-    await finishOpinion(reserved, 'atende');
-    expect(await batch([item(reserved)])).toMatchObject({
+    // Com a avaliação favorável, o artigo sem parecer entra no lote.
+    await finishOpinion(unopined, 'atende');
+    expect(await batch([item(unopined)])).toMatchObject({
       ok: true,
-      value: [{ ...item(reserved), outcome: 'published' }],
+      value: [{ ...item(unopined), outcome: 'published' }],
     });
   });
 
@@ -1743,48 +1728,10 @@ describe('aprovar e publicar em lote (#775)', () => {
   });
 
   describe('com a avaliação automática da versão (workspace#172)', () => {
-    const atende: OpinionPoint = {
-      verdict: 'atende',
-      justification: 'Justificativa.',
-      excerpts: ['Trecho.'],
-    };
-
-    /** Avaliação do motor com a nota `score`; `manipulated` traz um sinal de manipulação. */
-    const assessed = (
-      score: number,
-      options: { manipulated?: boolean; opinion?: Partial<ArticleAssessment['opinion']> } = {},
-    ): ArticleAssessment => ({
-      score,
-      criteria: {
-        estrutura_blocos: 'Blocos variados.',
-        tamanho: 'Tamanho adequado.',
-        valor_original: 'Comparação própria.',
-        trechos_repetidos: 'Nenhum trecho repetido.',
-        links_internos: 'Links do próprio site.',
-      },
-      opinion: {
-        valor_original: atende,
-        politicas_anuncios_afiliados: atende,
-        linha_editorial: { verdict: 'nao_avaliado' },
-        ...options.opinion,
-      },
-      manipulationSignals:
-        options.manipulated === true
-          ? [{ description: 'Promoção fora de contexto.', excerpts: ['Trecho.'] }]
-          : [],
-    });
-
-    /** Versão limpa (`clean`) com a avaliação gravada. */
-    async function cleanAssessed(contentId: number, assessment: ArticleAssessment) {
-      const target = await clean(contentId);
-      await db.transaction((tx) => recordAssessment(tx, target, assessment));
-      return target;
-    }
-
     it('a fila mostra a nota e o sinal, e tira do lote a nota abaixo de 4 e a manipulação', async () => {
-      const good = await cleanAssessed(1, assessed(4));
-      const low = await cleanAssessed(2, assessed(3));
-      const manipulated = await cleanAssessed(3, assessed(5, { manipulated: true }));
+      const good = await clean(1, assessed(4));
+      const low = await clean(2, assessed(3));
+      const manipulated = await clean(3, assessed(5, { manipulated: true }));
 
       const queue = await reviewQueue(db, role('revisor'), SITE);
       if (!queue.ok) throw new Error(JSON.stringify(queue.issues));
@@ -1806,9 +1753,9 @@ describe('aprovar e publicar em lote (#775)', () => {
     });
 
     it('o lote recusa item a item a nota abaixo de 4 e a manipulação, e publica a nota 4 limpa', async () => {
-      const good = await cleanAssessed(1, assessed(4));
-      const low = await cleanAssessed(2, assessed(1));
-      const manipulated = await cleanAssessed(3, assessed(5, { manipulated: true }));
+      const good = await clean(1, assessed(4));
+      const low = await clean(2, assessed(1));
+      const manipulated = await clean(3, assessed(5, { manipulated: true }));
 
       expect(await batch([item(good), item(low), item(manipulated)])).toMatchObject({
         ok: true,
@@ -1822,8 +1769,8 @@ describe('aprovar e publicar em lote (#775)', () => {
       await untouched(manipulated);
     });
 
-    it('o parecer da avaliação vale no lugar do antigo: ponto não atendido ou inconclusivo barra o lote', async () => {
-      const reserved = await cleanAssessed(
+    it('o parecer da avaliação: ponto não atendido ou inconclusivo barra o lote', async () => {
+      const reserved = await clean(
         1,
         assessed(5, {
           opinion: {
@@ -1845,20 +1792,30 @@ describe('aprovar e publicar em lote (#775)', () => {
       });
     });
 
-    it('a versão sem avaliação segue o parecer antigo e não mostra nota', async () => {
-      const plain = await clean(1);
+    it('a versão sem avaliação fica com parecer ausente, sem nota, fora do lote e aprovável uma a uma (workspace#188)', async () => {
+      const plain = await clean(1, null);
 
       const queue = await reviewQueue(db, role('revisor'), SITE);
       if (!queue.ok) throw new Error(JSON.stringify(queue.issues));
       expect(queue.value.find((entry) => entry.id === plain.contentId)).toMatchObject({
-        opinion: 'favoravel',
+        opinion: 'ausente',
         assessment: null,
-        batchBlockers: [],
+        batchBlockers: [expect.stringMatching(/não é favorável \(ausente\)/)],
       });
+      expect(await assessmentFor(db, role('revisor'), plain)).toEqual({ ok: true, value: null });
+      expect(await batch([item(plain)])).toMatchObject({
+        ok: true,
+        value: [{ outcome: 'failed', issues: [ineligible(/não é favorável \(ausente\)/)] }],
+      });
+      await untouched(plain);
+
+      await confirm(plain.contentId, plain.version);
+      expect(await approve(plain.contentId, plain.version)).toMatchObject({ ok: true });
+      expect(await statusOf(plain)).toBe('aprovado');
     });
 
     it('a versão com nota 1 continua aprovável individualmente', async () => {
-      const low = await cleanAssessed(1, assessed(1, { manipulated: true }));
+      const low = await clean(1, assessed(1, { manipulated: true }));
       await confirm(low.contentId, low.version);
 
       expect(await approve(low.contentId, low.version)).toMatchObject({ ok: true });

@@ -1,11 +1,9 @@
 import type { Content } from '@orakel/content-model/v1';
-import { MockLanguageModelV4 } from 'ai/test';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import type { JobHelpers } from 'graphile-worker';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Db } from '../../src/db/client.ts';
-import { contentVersions, editorialContexts, reviewOpinions } from '../../src/db/schema/index.ts';
+import { contentVersions, reviewOpinions } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
@@ -14,30 +12,23 @@ import {
   submitForReview,
   updateContent,
 } from '../../src/domain/content/contents.ts';
-import { resolveModel, type ResolvedModel } from '../../src/domain/generation/generate.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
-import {
-  reviewConfirmations,
-  setAllConfirmations,
-} from '../../src/domain/reviews/confirmations.ts';
-import {
-  listReviewOpinions,
-  opinionFor,
-  type OpinionTarget,
-} from '../../src/domain/reviews/opinions.ts';
-import { approveVersion, returnVersion } from '../../src/domain/reviews/reviews.ts';
-import { createReviewOpinionTask } from '../../src/jobs/tasks/review-opinion.ts';
+import { assessmentFor } from '../../src/domain/reviews/assessments.ts';
+import { listReviewOpinions } from '../../src/domain/reviews/opinions.ts';
+import { returnVersion } from '../../src/domain/reviews/reviews.ts';
 import { resetDatabase, setupDatabase } from './helpers.ts';
 
-// Parecer automático da revisão (workspace#94): nasce pendente, com o job, na transação de
-// quem leva a versão a `em_revisao`; o job grava ok ou falha; a correção sem mudar o texto
-// copia o parecer. Nenhum desfecho mexe no status, nas confirmações nem na aprovação.
+// Parecer da revisão sem a chamada própria do Backoffice (workspace#188): enviar, corrigir na
+// revisão e reenviar não gravam parecer em `review_opinions` nem enfileiram `review-opinion`; a
+// versão escrita à mão fica sem avaliação (parecer `ausente`). A lista de pareceres antigos
+// (#796) ainda lê a tabela até sair com a tela `geracao` (#1311).
 
 let db: Db;
 let close: () => Promise<void>;
 const SITE = 'exemplo-a';
 const revisor: Actor = { email: 'revisor@orakel.local', roles: ['revisor'] };
-const FINISHED = new Date('2026-11-13T12:00:00Z');
+
+type Target = { siteId: string; contentId: number; version: number };
 
 beforeAll(async () => {
   ({ db, close } = await setupDatabase());
@@ -65,7 +56,7 @@ async function latest(contentId: number): Promise<Omit<Content, 'id'>> {
 }
 
 /** Artigo criado na tela (não pelo gerador) e enviado para revisão. */
-async function createAndSubmit(): Promise<OpinionTarget> {
+async function createAndSubmit(): Promise<Target> {
   const created = await db.transaction((tx) =>
     createContent(tx, SYSTEM_ACTOR, SITE, {
       kind: 'article',
@@ -95,7 +86,7 @@ async function createAndSubmit(): Promise<OpinionTarget> {
 }
 
 /** Conteúdo 1 com uma versão nova em revisão. */
-async function submitContentOne(): Promise<OpinionTarget> {
+async function submitContentOne(): Promise<Target> {
   const base = await latest(1);
   const edited = await db.transaction((tx) =>
     updateContent(tx, SYSTEM_ACTOR, SITE, 1, { ...base, title: 'Guia revisado' }),
@@ -106,7 +97,7 @@ async function submitContentOne(): Promise<OpinionTarget> {
   return { siteId: SITE, contentId: 1, version: submitted.value.version };
 }
 
-async function amend(target: OpinionTarget, change: Partial<Omit<Content, 'id'>>) {
+async function amend(target: Target, change: Partial<Omit<Content, 'id'>>) {
   const amended = await db.transaction(async (tx) =>
     amendInReview(tx, revisor, SITE, target.contentId, target.version, {
       ...(await latest(target.contentId)),
@@ -118,291 +109,122 @@ async function amend(target: OpinionTarget, change: Partial<Omit<Content, 'id'>>
   return { ...target, version: amended.value.version };
 }
 
-async function jobs(target?: OpinionTarget) {
-  const { rows } = await db.execute<{ payload: unknown; max_attempts: number; key: string }>(
-    sql`select j.payload, j.max_attempts, j.key from graphile_worker._private_jobs j
+/** Jobs do parecer antigo na fila do Graphile Worker, de qualquer versão. */
+async function opinionJobs() {
+  const { rows } = await db.execute(
+    sql`select j.id from graphile_worker._private_jobs j
         join graphile_worker._private_tasks t on t.id = j.task_id
-        where t.identifier = 'review-opinion' order by j.id`,
+        where t.identifier = 'review-opinion'`,
   );
-  return target === undefined
-    ? rows
-    : rows.filter((row) => JSON.stringify(row.payload) === JSON.stringify(target));
+  return rows;
 }
 
-async function row(target: OpinionTarget) {
-  const [found] = await db
-    .select()
-    .from(reviewOpinions)
-    .where(
-      and(
-        eq(reviewOpinions.siteId, target.siteId),
-        eq(reviewOpinions.contentId, target.contentId),
-        eq(reviewOpinions.version, target.version),
-      ),
-    );
-  return found;
-}
+const opinionRows = () => db.select().from(reviewOpinions);
 
-/** Roda o job do parecer contra o banco de verdade. */
-async function runJob(target: OpinionTarget, model: ResolvedModel = resolveModel('fixture')) {
-  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-  await createReviewOpinionTask({
-    db,
-    generation: { model, pricing: { fixture: { input: 0.1, output: 0.5 } } },
-    now: () => FINISHED,
-  })(target, { logger } as unknown as JobHelpers);
-}
-
-/** Modelo que responde fora do schema. */
-function invalidModel(): ResolvedModel {
-  const mock = new MockLanguageModelV4({
-    doGenerate: {
-      content: [{ type: 'text', text: 'não é JSON' }],
-      finishReason: { unified: 'stop', raw: undefined },
-      usage: {
-        inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
-        outputTokens: { total: 20, text: 20, reasoning: undefined },
-      },
-      warnings: [],
-    },
-  });
-  return { id: 'fixture', provider: 'anthropic', model: 'teste', languageModel: mock };
-}
-
-const read = (target: OpinionTarget, actor: Actor = revisor) => opinionFor(db, actor, target);
-
-describe('parecer automático da revisão (workspace#94)', () => {
-  it('enviar um conteúdo criado na tela grava o parecer pendente e enfileira o job, uma tentativa', async () => {
+describe('parecer da revisão sem a chamada antiga (workspace#188)', () => {
+  it('enviar um conteúdo criado na tela não grava parecer nem enfileira o job; fica sem avaliação', async () => {
     const target = await createAndSubmit();
 
-    expect(await row(target)).toMatchObject({ status: 'pendente', finishedAt: null });
-    expect(await read(target)).toEqual({ ok: true, value: { state: 'pendente' } });
-    expect(await jobs()).toEqual([
-      {
-        payload: target,
-        max_attempts: 1,
-        key: `review-opinion:${SITE}:${target.contentId}:${target.version}`,
-      },
-    ]);
-  });
-
-  it('a recusa do envio não grava parecer nem job', async () => {
-    const target = await createAndSubmit();
-    const again = await db.transaction((tx) =>
-      submitForReview(tx, SYSTEM_ACTOR, SITE, target.contentId),
-    );
-
-    expect(again.ok).toBe(false);
-    expect(await jobs()).toHaveLength(1);
-  });
-
-  it('com o fixture, o job conclui ok com os pontos, tokens, custo, duração e o contexto usado', async () => {
-    await db.insert(editorialContexts).values({
-      siteId: SITE,
-      version: 1,
-      body: 'Tom leve, público iniciante.',
-      createdBy: 'operacao@orakel.local',
-    });
-    const target = await createAndSubmit();
-
-    await runJob(target);
-
-    expect(await row(target)).toMatchObject({
-      status: 'ok',
-      error: null,
-      editorialContextVersion: 1,
-      copiedFromVersion: null,
-      provider: 'fixture',
-      model: 'fixture',
-      inputTokens: expect.any(Number) as number,
-      outputTokens: expect.any(Number) as number,
-      costUsd: expect.any(Number) as number,
-      durationMs: expect.any(Number) as number,
-      finishedAt: FINISHED,
-    });
-    const state = await read(target);
-    expect(state).toMatchObject({
-      ok: true,
-      value: {
-        state: 'pronto',
-        opinion: {
-          valor_original: { verdict: expect.any(String) as string },
-          politicas_anuncios_afiliados: { verdict: expect.any(String) as string },
-          linha_editorial: { verdict: expect.any(String) as string },
-        },
-      },
-    });
-  });
-
-  it('com saída inválida, o job conclui falha com os problemas e os dados de execução', async () => {
-    const target = await createAndSubmit();
-
-    await runJob(target, invalidModel());
-
-    expect(await row(target)).toMatchObject({
-      status: 'falha',
-      opinion: null,
-      editorialContextVersion: null,
-      provider: 'anthropic',
-      model: 'teste',
-      inputTokens: 10,
-      outputTokens: 20,
-      durationMs: expect.any(Number) as number,
-      finishedAt: FINISHED,
-    });
-    expect((await row(target))?.prompt?.user).toContain('Artigo:');
-    expect(await read(target)).toMatchObject({
-      ok: true,
-      value: { state: 'falha', issues: [{ code: 'opinion.invalid_output' }] },
-    });
+    expect(await opinionRows()).toEqual([]);
+    expect(await opinionJobs()).toEqual([]);
+    expect(await assessmentFor(db, revisor, target)).toEqual({ ok: true, value: null });
   });
 
   it.each([
-    ['ok', () => resolveModel('fixture')],
-    ['falha', invalidModel],
-  ])('o desfecho %s não muda o status, as confirmações nem a aprovação', async (_, model) => {
+    ['que muda o texto', { title: 'Guia corrigido na revisão' }],
+    ['que não muda o texto', { publishedAt: '2026-12-01T12:00:00-03:00' }],
+  ])('a correção na revisão %s não grava parecer nem enfileira o job', async (_, change) => {
     const target = await submitContentOne();
-    const confirmed = await db.transaction((tx) =>
-      setAllConfirmations(tx, revisor, SITE, 1, target.version, true),
-    );
-    if (!confirmed.ok) throw new Error(JSON.stringify(confirmed.issues));
-    const before = await reviewConfirmations(db, revisor, SITE, 1, target.version);
 
-    await runJob(target, model());
+    const next = await amend(target, change);
 
-    const [version] = await db
-      .select({ status: contentVersions.status })
-      .from(contentVersions)
-      .where(
-        and(
-          eq(contentVersions.siteId, SITE),
-          eq(contentVersions.contentId, 1),
-          eq(contentVersions.version, target.version),
-        ),
-      );
-    expect(version?.status).toBe('em_revisao');
-    expect(await reviewConfirmations(db, revisor, SITE, 1, target.version)).toEqual(before);
-    const approved = await db.transaction((tx) =>
-      approveVersion(tx, revisor, SITE, 1, target.version),
-    );
-    expect(approved.ok).toBe(true);
+    expect(next.version).toBe(target.version + 1);
+    expect(await opinionRows()).toEqual([]);
+    expect(await opinionJobs()).toEqual([]);
+    expect(await assessmentFor(db, revisor, next)).toEqual({ ok: true, value: null });
   });
 
-  it('a correção que muda o texto grava parecer pendente para a N+1 e enfileira o job', async () => {
+  it('reenviar a versão devolvida não grava parecer nem enfileira o job', async () => {
     const target = await submitContentOne();
-    await runJob(target);
-
-    const next = await amend(target, { title: 'Guia corrigido na revisão' });
-
-    expect(await row(next)).toMatchObject({ status: 'pendente', copiedFromVersion: null });
-    expect(await jobs(next)).toHaveLength(1);
-  });
-
-  it('a correção que não muda o texto copia o parecer concluído da N, sem enfileirar', async () => {
-    const target = await submitContentOne();
-    await runJob(target);
-    const source = await row(target);
-
-    const next = await amend(target, { publishedAt: '2026-12-01T12:00:00-03:00' });
-
-    const copied = await row(next);
-    expect(copied).toMatchObject({
-      status: 'ok',
-      copiedFromVersion: target.version,
-      opinion: source?.opinion,
-      inputTokens: source?.inputTokens,
-      costUsd: source?.costUsd,
-    });
-    expect(await jobs(next)).toHaveLength(0);
-    expect(await read(next)).toEqual(await read(target));
-  });
-
-  it('a correção que não muda o texto, com o parecer da N ainda pendente, enfileira o da N+1', async () => {
-    const target = await submitContentOne();
-
-    const next = await amend(target, { publishedAt: '2026-12-01T12:00:00-03:00' });
-
-    expect(await row(next)).toMatchObject({ status: 'pendente', copiedFromVersion: null });
-    expect(await jobs(next)).toHaveLength(1);
-  });
-
-  it('reenviar a versão devolvida volta o parecer a pendente, com um job só', async () => {
-    const target = await submitContentOne();
-    await runJob(target);
     const returned = await db.transaction((tx) =>
       returnVersion(tx, revisor, SITE, 1, target.version, 'Corrija a fonte.'),
     );
     expect(returned.ok).toBe(true);
 
-    await db.transaction((tx) => submitForReview(tx, SYSTEM_ACTOR, SITE, 1));
+    const again = await db.transaction((tx) => submitForReview(tx, SYSTEM_ACTOR, SITE, 1));
 
-    expect(await row(target)).toMatchObject({
-      status: 'pendente',
-      opinion: null,
-      inputTokens: null,
-      finishedAt: null,
-    });
-    expect(await jobs()).toHaveLength(1);
-  });
-
-  it('versão sem parecer (anterior a ele existir) lê como ausente; sem site.read, recusa', async () => {
-    const target = { siteId: SITE, contentId: 1, version: 1 };
-
-    expect(await read(target)).toEqual({ ok: true, value: { state: 'ausente' } });
-    const denied = await read(target, { email: 'ninguem@orakel.local', roles: [] });
-    expect(denied.ok).toBe(false);
+    expect(again.ok).toBe(true);
+    expect(await opinionRows()).toEqual([]);
+    expect(await opinionJobs()).toEqual([]);
   });
 });
 
 describe('lista de pareceres do site (#796)', () => {
-  it('lista os pareceres do site, o mais recente primeiro, com título, versão e o custo da chamada', async () => {
+  it('lista os pareceres antigos do site, o mais recente primeiro, com título, versão e o custo da chamada', async () => {
     const first = await submitContentOne();
-    await runJob(first);
     const copied = await amend(first, { publishedAt: '2026-12-01T12:00:00-03:00' });
-    const pending = await createAndSubmit();
+    const older = new Date('2026-11-13T12:00:00Z');
+    const newer = new Date('2026-11-14T12:00:00Z');
+    await db.insert(reviewOpinions).values([
+      {
+        siteId: SITE,
+        contentId: 1,
+        version: first.version,
+        status: 'ok',
+        opinion: {},
+        provider: 'fixture',
+        model: 'fixture',
+        inputTokens: 100,
+        outputTokens: 50,
+        costUsd: 0.000035,
+        durationMs: 12,
+        requestedAt: older,
+        finishedAt: older,
+      },
+      {
+        siteId: SITE,
+        contentId: 1,
+        version: copied.version,
+        status: 'pendente',
+        requestedAt: newer,
+      },
+    ]);
 
     const listed = await listReviewOpinions(db, revisor, SITE);
 
-    if (!listed.ok) throw new Error(JSON.stringify(listed.issues));
-    const source = await row(first);
-    expect(listed.value).toEqual([
-      expect.objectContaining({
-        contentId: pending.contentId,
-        contentTitle: 'Escrito à mão',
-        version: pending.version,
-        status: 'pendente',
-        copiedFromVersion: null,
-        costUsd: null,
-        inputTokens: null,
-      }),
-      expect.objectContaining({
-        contentId: 1,
-        contentTitle: 'Guia revisado',
-        version: copied.version,
-        status: 'ok',
-        copiedFromVersion: first.version,
-      }),
-      {
-        contentId: 1,
-        contentTitle: 'Guia revisado',
-        version: first.version,
-        status: 'ok',
-        copiedFromVersion: null,
-        provider: 'fixture',
-        model: 'fixture',
-        inputTokens: source?.inputTokens,
-        outputTokens: source?.outputTokens,
-        costUsd: source?.costUsd,
-        durationMs: source?.durationMs,
-        requestedAt: source?.requestedAt,
-      },
-    ]);
+    expect(listed).toEqual({
+      ok: true,
+      value: [
+        expect.objectContaining({
+          contentId: 1,
+          contentTitle: 'Guia revisado',
+          version: copied.version,
+          status: 'pendente',
+          costUsd: null,
+        }),
+        {
+          contentId: 1,
+          contentTitle: 'Guia revisado',
+          version: first.version,
+          status: 'ok',
+          copiedFromVersion: null,
+          provider: 'fixture',
+          model: 'fixture',
+          inputTokens: 100,
+          outputTokens: 50,
+          costUsd: 0.000035,
+          durationMs: 12,
+          requestedAt: older,
+        },
+      ],
+    });
   });
 
   it('só devolve os pareceres do site pedido; sem site.read, recusa', async () => {
     const other = await importSnapshot(db, SYSTEM_ACTOR, await readFixture('exemplo-b'));
     if (!other.ok) throw new Error(JSON.stringify(other.issues));
-    await createAndSubmit();
+    const target = await createAndSubmit();
+    await db.insert(reviewOpinions).values({ ...target, status: 'pendente' });
 
     expect(await listReviewOpinions(db, revisor, 'exemplo-b')).toEqual({ ok: true, value: [] });
     const denied = await listReviewOpinions(db, { email: 'ninguem@orakel.local', roles: [] }, SITE);
