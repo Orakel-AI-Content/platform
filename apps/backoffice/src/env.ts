@@ -72,8 +72,8 @@ const EnvObjectSchema = z.object({
   LLM_API_KEY: optional(z.string().min(1)),
   LLM_PRICING: blankAsUndefined(llmPricing.default({})),
   /**
-   * Backoffice-web visto pelo backoffice-worker: a task generate-article cria o artigo pela
-   * rota interna, com o GENERATOR_TOKEN (contrato motor → Backoffice), na rede `internal`.
+   * Backoffice-web visto pelo backoffice-worker, na rede `internal`: o comando de diagnóstico de
+   * erros (src/bin/error-test.ts) chama a rota de teste por ele.
    */
   GENERATOR_API_URL: blankAsUndefined(z.url().default('http://backoffice-web:3000')),
   /**

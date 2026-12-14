@@ -2,7 +2,7 @@ import type { TaskList } from 'graphile-worker';
 
 import { AGGREGATE_AUDIENCE_TASK, AUDIENCE_QUEUE } from '../domain/audience/schedule.ts';
 import { DAILY_GENERATION_TASK } from '../domain/briefs/daily-round.ts';
-import { CORRECT_ARTICLE_TASK, GENERATE_ARTICLE_TASK } from '../domain/generation/runs.ts';
+import type { GenerationSettings } from '../domain/generation/generate.ts';
 import { REPROCESS_TASK } from '../domain/media/reprocess.ts';
 import { RESTORE_MEDIA_TASK } from '../domain/media/schedule.ts';
 import { INGEST_TASK } from '../domain/media/upload.ts';
@@ -29,7 +29,6 @@ import { createCheckContentLinksTask } from './tasks/check-content-links.ts';
 import { createCheckReleaseImageTask } from './tasks/check-release-image.ts';
 import { createCheckSiteInfraTask, type CheckSiteInfraTaskDeps } from './tasks/check-site-infra.ts';
 import { createCheckSiteUpTask } from './tasks/check-site-up.ts';
-import { createCorrectArticleTask } from './tasks/correct-article.ts';
 import {
   createDailyGenerationTask,
   type DailyGenerationTaskDeps,
@@ -40,10 +39,6 @@ import {
   ERROR_TEST_BUILD_RUNNER_TASK,
   ERROR_TEST_WORKER_TASK,
 } from './tasks/error-test.ts';
-import {
-  createGenerateArticleTask,
-  type GenerateArticleTaskDeps,
-} from './tasks/generate-article.ts';
 import { createEmptySiteMediaTask } from './tasks/empty-site-media.ts';
 import { heartbeat } from './tasks/heartbeat.ts';
 import { createInfraApplyTask } from './tasks/infra-apply.ts';
@@ -77,8 +72,11 @@ import {
 } from './tasks/weekly-issues-summary.ts';
 
 export type WorkerTaskDeps = MediaVariantsTaskDeps &
-  Pick<GenerateArticleTaskDeps, 'generation' | 'api'> &
-  Pick<CheckSiteInfraTaskDeps, 'zones'> &
+  // Sem task que os use desde a #1311: saem com as variáveis LLM_* do worker (#1312).
+  { generation: GenerationSettings; api: { url: string; token: string } } & Pick<
+    CheckSiteInfraTaskDeps,
+    'zones'
+  > &
   Pick<NotifyNewIssuesTaskDeps, 'alerts'> &
   Pick<DailyGenerationTaskDeps, 'briefDispatch'> &
   Partial<Omit<AggregateAudienceTaskDeps, 'db'>>;
@@ -99,8 +97,6 @@ export function workerTasks(deps: WorkerTaskDeps): TaskList {
     [EMPTY_SITE_MEDIA_TASK]: createEmptySiteMediaTask(deps),
     [RESTORE_MEDIA_TASK]: createRestoreSiteMediaTask(deps),
     [PUBLISH_SCHEDULED_TASK]: createPublishScheduledTask(deps),
-    [GENERATE_ARTICLE_TASK]: createGenerateArticleTask(deps),
-    [CORRECT_ARTICLE_TASK]: createCorrectArticleTask(deps),
     [REQUEST_CORRECTION_TASK]: createRequestCorrectionTask(deps),
     [AGGREGATE_AUDIENCE_TASK]: createAggregateAudienceTask(deps),
     [CHECK_SITE_INFRA_TASK]: createCheckSiteInfraTask(deps),
