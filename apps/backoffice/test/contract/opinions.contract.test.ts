@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Db } from '../../src/db/client.ts';
-import { contentVersions, reviewOpinions } from '../../src/db/schema/index.ts';
+import { contentVersions } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
@@ -18,8 +18,8 @@ import { returnVersion } from '../../src/domain/reviews/reviews.ts';
 import { resetDatabase, setupDatabase } from './helpers.ts';
 
 // Parecer da revisão sem a chamada própria do Backoffice (workspace#188): enviar, corrigir na
-// revisão e reenviar não gravam parecer em `review_opinions` nem enfileiram `review-opinion`; a
-// versão escrita à mão fica sem avaliação (parecer `ausente`).
+// revisão e reenviar não enfileiram `review-opinion`; a versão escrita à mão fica sem avaliação
+// (parecer `ausente`).
 
 let db: Db;
 let close: () => Promise<void>;
@@ -117,13 +117,10 @@ async function opinionJobs() {
   return rows;
 }
 
-const opinionRows = () => db.select().from(reviewOpinions);
-
 describe('parecer da revisão sem a chamada antiga (workspace#188)', () => {
-  it('enviar um conteúdo criado na tela não grava parecer nem enfileira o job; fica sem avaliação', async () => {
+  it('enviar um conteúdo criado na tela não enfileira o job do parecer; fica sem avaliação', async () => {
     const target = await createAndSubmit();
 
-    expect(await opinionRows()).toEqual([]);
     expect(await opinionJobs()).toEqual([]);
     expect(await assessmentFor(db, revisor, target)).toEqual({ ok: true, value: null });
   });
@@ -131,18 +128,17 @@ describe('parecer da revisão sem a chamada antiga (workspace#188)', () => {
   it.each([
     ['que muda o texto', { title: 'Guia corrigido na revisão' }],
     ['que não muda o texto', { publishedAt: '2026-12-01T12:00:00-03:00' }],
-  ])('a correção na revisão %s não grava parecer nem enfileira o job', async (_, change) => {
+  ])('a correção na revisão %s não enfileira o job do parecer', async (_, change) => {
     const target = await submitContentOne();
 
     const next = await amend(target, change);
 
     expect(next.version).toBe(target.version + 1);
-    expect(await opinionRows()).toEqual([]);
     expect(await opinionJobs()).toEqual([]);
     expect(await assessmentFor(db, revisor, next)).toEqual({ ok: true, value: null });
   });
 
-  it('reenviar a versão devolvida não grava parecer nem enfileira o job', async () => {
+  it('reenviar a versão devolvida não enfileira o job do parecer', async () => {
     const target = await submitContentOne();
     const returned = await db.transaction((tx) =>
       returnVersion(tx, revisor, SITE, 1, target.version, 'Corrija a fonte.'),
@@ -152,7 +148,6 @@ describe('parecer da revisão sem a chamada antiga (workspace#188)', () => {
     const again = await db.transaction((tx) => submitForReview(tx, SYSTEM_ACTOR, SITE, 1));
 
     expect(again.ok).toBe(true);
-    expect(await opinionRows()).toEqual([]);
     expect(await opinionJobs()).toEqual([]);
   });
 });

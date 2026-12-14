@@ -3,12 +3,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/client.ts';
-import {
-  contents,
-  contentVersions,
-  reviewAssessments,
-  reviewOpinions,
-} from '../../src/db/schema/index.ts';
+import { contents, contentVersions, reviewAssessments } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { GENERATOR_ACTOR, SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
@@ -287,7 +282,6 @@ describe('avaliação do motor na entrega (workspace#172)', () => {
     });
     if (!created.ok) throw new Error(JSON.stringify(created.issues));
 
-    expect(await db.select().from(reviewOpinions)).toEqual([]);
     expect(await opinionJobs()).toEqual([]);
     const { rows } = await db.execute(
       sql`select 1 from graphile_worker._private_jobs j
@@ -300,7 +294,6 @@ describe('avaliação do motor na entrega (workspace#172)', () => {
   it('sem avaliação, a versão fica sem parecer: nada é pedido nem gravado (workspace#188)', async () => {
     await generate();
 
-    expect(await db.select().from(reviewOpinions)).toEqual([]);
     expect(await opinionJobs()).toEqual([]);
     expect(await db.select().from(reviewAssessments)).toEqual([]);
   });
@@ -444,12 +437,6 @@ describe('versão corrigida pelo gerador (#799)', () => {
       { siteId: SITE, contentId: id, version: 2, assessment, copiedFromVersion: null },
     ]);
     expect(await opinionJobs()).toEqual(before);
-    expect(
-      await db
-        .select()
-        .from(reviewOpinions)
-        .where(and(eq(reviewOpinions.contentId, id), eq(reviewOpinions.version, 2))),
-    ).toEqual([]);
   });
 
   it('sem avaliação, a N+1 fica sem parecer: nada é pedido (workspace#188)', async () => {
@@ -609,7 +596,6 @@ describe('correção à mão na revisão herda a avaliação (workspace#172)', (
         { version: 1, assessment, copiedFromVersion: null },
         { version: 2, assessment, copiedFromVersion: 1 },
       ]);
-      expect(await db.select().from(reviewOpinions)).toEqual([]);
       expect(await opinionJobs()).toEqual([]);
       // A revisão lê a herdada com a origem, para avisar de qual versão ela veio.
       expect(

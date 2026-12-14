@@ -1,11 +1,9 @@
-import { readFile } from 'node:fs/promises';
-
 import { ProfileSchema } from '@orakel/generator-contract';
-import { asc, count, eq, sql } from 'drizzle-orm';
+import { count, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/client.ts';
-import { editorialContexts, pendingChanges, siteProfiles } from '../../src/db/schema/index.ts';
+import { pendingChanges, siteProfiles } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import {
@@ -124,58 +122,5 @@ describe('perfil do site', () => {
     });
     const [row] = await db.select({ total: count() }).from(siteProfiles);
     expect(row?.total).toBe(0);
-  });
-});
-
-describe('cópia do contexto editorial na migração', () => {
-  const backfill = async () => {
-    const migration = await readFile(
-      new URL('../../drizzle/0042_perfil_do_site.sql', import.meta.url),
-      'utf8',
-    );
-    await db.execute(sql.raw(migration.split('--> statement-breakpoint').at(-1) ?? ''));
-  };
-  const contexts = () =>
-    db
-      .select()
-      .from(editorialContexts)
-      .orderBy(asc(editorialContexts.siteId), asc(editorialContexts.version));
-  // A tabela antiga só existe para a migração ler: as linhas entram direto pelo schema.
-  const write = (version: number, body: string, createdBy: string) =>
-    db.insert(editorialContexts).values({ siteId: 'exemplo-a', version, body, createdBy });
-
-  it('copia a versão de maior número, idêntica, e deixa sem perfil o site sem contexto', async () => {
-    await write(1, 'Tom leve.', 'primeira@exemplo.com');
-    await write(2, 'Tom sério.\n\nCom parágrafos.', 'segunda@exemplo.com');
-    const before = await contexts();
-
-    await backfill();
-
-    const rows = await db.select().from(siteProfiles);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      siteId: 'exemplo-a',
-      editorialStyle: 'Tom sério.\n\nCom parágrafos.',
-      updatedBy: 'segunda@exemplo.com',
-      updatedAt: before[1]?.createdAt,
-      description: '',
-      themeAudience: '',
-      factResponsible: '',
-    });
-    expect(await contexts()).toEqual(before);
-  });
-
-  it('rodar de novo não duplica nem sobrescreve o perfil já existente', async () => {
-    await write(1, 'Tom leve.', editor.email);
-    await backfill();
-    await save('exemplo-a', { editorialStyle: 'Editado depois.' });
-
-    await backfill();
-
-    const rows = await db
-      .select({ editorialStyle: siteProfiles.editorialStyle })
-      .from(siteProfiles)
-      .where(eq(siteProfiles.siteId, 'exemplo-a'));
-    expect(rows).toEqual([{ editorialStyle: 'Editado depois.' }]);
   });
 });

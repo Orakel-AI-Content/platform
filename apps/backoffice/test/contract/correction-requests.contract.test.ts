@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import type { Db } from '../../src/db/client.ts';
 import { readFixture } from '../../src/bin/seed.ts';
-import { contentVersions, correctionRequests, generationRuns } from '../../src/db/schema/index.ts';
+import { contentVersions, correctionRequests } from '../../src/db/schema/index.ts';
 import { GENERATOR_ACTOR, SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
 import type { ArticleProducer } from '../../src/domain/briefs/dispatch.ts';
 import type { ContentEdit } from '../../src/domain/content/contents.ts';
@@ -236,15 +236,6 @@ describe('pedido de correção ao motor', () => {
       { productionId: null, failure: 'correction.generator_unreachable: ECONNREFUSED' },
     ]);
     await expectStillReturned(id);
-  });
-
-  it('não grava execução da rotina antiga', async () => {
-    const id = await generated();
-    const { requestId } = await returnedWithCorrection(id);
-
-    await requestCorrection(db, SYSTEM_ACTOR, requestId, accepting());
-
-    expect(await db.select().from(generationRuns)).toEqual([]);
   });
 
   it('pedido inexistente é recusado sem chamar o motor', async () => {
