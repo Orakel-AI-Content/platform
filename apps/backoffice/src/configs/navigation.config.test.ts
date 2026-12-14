@@ -32,7 +32,6 @@ const groups = ({ configure = false, write = false } = {}) => [
       ...(write ? ['Perfil do site', 'Instruções extras'] : []),
       'Contextos editoriais',
       'Pautas',
-      'Geração',
       'Custo da geração',
     ],
   ],
