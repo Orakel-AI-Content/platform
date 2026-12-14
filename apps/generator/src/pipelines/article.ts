@@ -90,6 +90,7 @@ import {
   articleWriteRecipe,
   articleWriteSchema,
   linksOutsideSources,
+  toWrittenBlocks,
   WRITTEN_BLOCKS,
   writeRequest,
   writtenBlockTypes,
@@ -167,7 +168,12 @@ export const writeStage: Stage = {
       request.attachments,
       writeRequest({ brief: request.brief, outline, sources, blockTypes: types }),
     );
-    const { title, description, blocks } = await callRecipe(recipe, prompt);
+    const { title, description, blocks: written } = await callRecipe(recipe, prompt);
+    const converted = toWrittenBlocks(written);
+    if (!converted.ok) {
+      throw new StageError(`Escrita inválida: ${converted.issues.join('; ')}`);
+    }
+    const { blocks } = converted;
     const outside = linksOutsideSources(blocks, sources);
     if (outside.length > 0) {
       throw new StageError(`Link fora das fontes da pesquisa: ${outside.join(', ')}`);

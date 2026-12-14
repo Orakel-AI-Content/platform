@@ -1,6 +1,7 @@
 import { BlockSchema } from '@orakel/content-model/v1';
 import { WRITE_RECIPE_ID } from '@orakel/generator-contract';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   ArticleWriteOutputSchema,
   BLOCK_TYPES_HEADING,
@@ -11,8 +12,11 @@ import {
   blockLinks,
   linksOutsideSources,
   normalizeUrl,
+  toModelBlock,
+  toWrittenBlocks,
   writeRequest,
   writtenBlockTypes,
+  type ModelBlock,
   type WrittenBlock,
 } from './article-write.ts';
 import {
@@ -55,7 +59,7 @@ const toc: WrittenBlock = { type: 'toc' };
 describe('receita de escrita do artigo', () => {
   it('declara id, versão, as seções exigidas e os fatos das fontes, sem ler a web', () => {
     expect(articleWriteRecipe.id).toBe(WRITE_RECIPE_ID);
-    expect(articleWriteRecipe.version).toBe(1);
+    expect(articleWriteRecipe.version).toBe(2);
     expect(articleWriteRecipe.requiredSections).toEqual(['theme_audience', 'editorial_style']);
     expect(articleWriteRecipe.outputSchema).toBe(ArticleWriteOutputSchema);
     expect(articleWriteRecipe.factsFromSources).toBe(true);
@@ -99,28 +103,81 @@ describe('tipos de bloco escritos', () => {
   });
 });
 
-describe('schema da saída', () => {
-  const output = { title: ' Poda ', description: ' Como podar. ', blocks: [text, quote, faq, toc] };
+/** Os mesmos quatro blocos, como o modelo os escreve. */
+const modelText: ModelBlock = {
+  type: 'text',
+  markdown:
+    '## Quando podar\n\nNo fim do inverno, [fonte](https://a.invalid/poda)\n\n- [fonte](https://b.invalid/lista)',
+};
+const modelQuote: ModelBlock = {
+  type: 'quote',
+  text: 'Pode-se podar[fonte](https://c.invalid/citacao)',
+  attribution: 'Especialista',
+  sourceUrl: 'https://d.invalid/origem',
+};
+const modelFaq: ModelBlock = {
+  type: 'faq',
+  items: [{ question: 'Quando?', answer: '[fonte](https://e.invalid/resposta)' }],
+};
+const modelToc: ModelBlock = { type: 'toc' };
 
-  it('aceita os quatro tipos e, com o número atribuído, cada bloco vale pelo modelo de conteúdo', () => {
+describe('schema da saída', () => {
+  const output = {
+    title: ' Poda ',
+    description: ' Como podar. ',
+    blocks: [modelText, modelQuote, modelFaq, modelToc],
+  };
+
+  it('aceita os quatro tipos, com o texto rico em Markdown', () => {
     const parsed = ArticleWriteOutputSchema.parse(output);
     expect(parsed.title).toBe('Poda');
-    for (const [index, block] of parsed.blocks.entries()) {
-      expect(BlockSchema.safeParse({ n: index + 1, ...block }).success).toBe(true);
-    }
+    expect(parsed.blocks).toEqual([modelText, modelQuote, modelFaq, modelToc]);
   });
 
   it('estreitado a uma lista sem perguntas frequentes, recusa o bloco faq', () => {
     const schema = articleWriteSchema(['text', 'quote']);
-    expect(schema.safeParse({ ...output, blocks: [text, quote] }).success).toBe(true);
-    expect(schema.safeParse({ ...output, blocks: [text, faq] }).success).toBe(false);
+    expect(schema.safeParse({ ...output, blocks: [modelText, modelQuote] }).success).toBe(true);
+    expect(schema.safeParse({ ...output, blocks: [modelText, modelFaq] }).success).toBe(false);
   });
 
-  it('recusa bloco de imagem, corpo vazio e título vazio', () => {
+  it('recusa bloco de imagem, bloco na árvore do texto rico, corpo vazio e título vazio', () => {
     const image = { type: 'image', mediaId: 1, alt: 'Foto' };
     expect(ArticleWriteOutputSchema.safeParse({ ...output, blocks: [image] }).success).toBe(false);
+    expect(ArticleWriteOutputSchema.safeParse({ ...output, blocks: [text] }).success).toBe(false);
     expect(ArticleWriteOutputSchema.safeParse({ ...output, blocks: [] }).success).toBe(false);
     expect(ArticleWriteOutputSchema.safeParse({ ...output, title: '  ' }).success).toBe(false);
+  });
+
+  it('o JSON Schema enviado ao provedor tem uma união só, a dos blocos', () => {
+    const json = JSON.stringify(z.toJSONSchema(ArticleWriteOutputSchema, { io: 'input' }));
+    expect(json.match(/"(oneOf|anyOf)"/gu)).toHaveLength(1);
+  });
+});
+
+describe('blocos do modelo no formato do modelo de conteúdo', () => {
+  it('converte os quatro tipos, e cada bloco, com o número, vale pelo modelo de conteúdo', () => {
+    const converted = toWrittenBlocks([modelText, modelQuote, modelFaq, modelToc]);
+    expect(converted).toEqual({ ok: true, blocks: [text, quote, faq, toc] });
+    if (!converted.ok) return;
+    for (const [index, block] of converted.blocks.entries()) {
+      expect(BlockSchema.safeParse({ n: index + 1, ...block }).success).toBe(true);
+    }
+  });
+
+  it('a volta ao Markdown e a conversão de novo dão os mesmos blocos', () => {
+    const blocks = [text, quote, faq, toc];
+    expect(toWrittenBlocks(blocks.map(toModelBlock))).toEqual({ ok: true, blocks });
+  });
+
+  it('texto que fica vazio e link com endereço inválido voltam como problemas', () => {
+    const converted = toWrittenBlocks([
+      { type: 'text', markdown: '##' },
+      { type: 'faq', items: [{ question: 'P?', answer: '[x](javascript:alert(1))' }] },
+    ]);
+    expect(converted.ok).toBe(false);
+    if (converted.ok) return;
+    expect(converted.issues[0]).toMatch(/^blocks\.0\.content: /u);
+    expect(converted.issues[1]).toMatch(/^blocks\.1\.items\.0\.answer\.0\.href: /u);
   });
 });
 

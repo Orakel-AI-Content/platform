@@ -26,9 +26,12 @@
 // saída estruturada vai sem o modo estrito (`structuredOutputs: { strict: false }`), como na
 // OpenAI e pelo mesmo motivo: a biblioteca o liga por padrão, e o provedor recusa com 400 o
 // schema com campo opcional (platform#1300).
-// O schema da saída estruturada vai com `anyOf` no lugar de `oneOf` (platform#1302): a Anthropic,
-// para onde o OpenRouter encaminha os modelos Claude, recusa `oneOf`, e as uniões discriminadas
-// das receitas de escrita viram `oneOf`. O schema da receita não muda, e é ele que confere a saída.
+// O schema da saída estruturada vai no subconjunto que a Anthropic aceita, para onde o OpenRouter
+// encaminha os modelos Claude (`forAnthropicGrammar`): `anyOf` no lugar de `oneOf` (platform#1302),
+// sem as restrições de tamanho e de número (`minLength`, `maxItems`, `minimum`…; `minItems` só 0
+// ou 1) e com `additionalProperties: false` em todo objeto. O schema da receita não muda, e é ele
+// que confere a saída. Schema raso é o que evita a recusa por tamanho da gramática ("The compiled
+// grammar is too large"): isso é das receitas (recipes/rich-markdown.ts), não daqui.
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
@@ -147,7 +150,7 @@ function openaiModel(model: string, apiKey: string): LanguageModel {
 
 /**
  * O modelo do OpenRouter com a chave dada: pede o custo da chamada, vai sem o modo estrito e manda
- * o schema da saída estruturada sem `oneOf`.
+ * o schema da saída estruturada no subconjunto que a Anthropic aceita.
  */
 function openrouterModel(model: string, apiKey: string): LanguageModel {
   return wrapLanguageModel({
@@ -163,7 +166,7 @@ function openrouterModel(model: string, apiKey: string): LanguageModel {
         }
         return Promise.resolve({
           ...params,
-          responseFormat: { ...format, schema: withoutOneOf(format.schema) },
+          responseFormat: { ...format, schema: forAnthropicGrammar(format.schema) },
         });
       },
     },
@@ -174,27 +177,50 @@ function openrouterModel(model: string, apiKey: string): LanguageModel {
 const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions']);
 /** Palavras cujo valor é dado, não schema: ficam como estão. */
 const SCHEMA_DATA = new Set(['const', 'enum', 'default', 'examples']);
+/** Restrições que a saída estruturada da Anthropic não aceita; `minItems` é tratado à parte. */
+const UNSUPPORTED = new Set([
+  'minLength',
+  'maxLength',
+  'maxItems',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+]);
 
 /**
- * Cópia do JSON Schema com `oneOf` trocado por `anyOf`, em qualquer profundidade. `anyOf` aceita
- * a resposta que casa com mais de uma alternativa, o que não afrouxa o resultado: ele é conferido
- * depois pelo schema da receita.
+ * Cópia do JSON Schema no subconjunto que a Anthropic aceita, em qualquer profundidade: `oneOf`
+ * vira `anyOf`, as restrições de `UNSUPPORTED` e o `minItems` acima de 1 saem, e objeto sem
+ * `additionalProperties` ganha `false`. Nada disso afrouxa o resultado: ele é conferido depois
+ * pelo schema da receita.
  */
-function withoutOneOf<Schema>(schema: Schema): Schema {
-  if (Array.isArray(schema)) return schema.map((item: unknown) => withoutOneOf(item)) as Schema;
+export function forAnthropicGrammar<Schema>(schema: Schema): Schema {
+  if (Array.isArray(schema)) {
+    return schema.map((item: unknown) => forAnthropicGrammar(item)) as Schema;
+  }
   const node = record(schema);
   if (node === undefined) return schema;
   const copy: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
+    if (UNSUPPORTED.has(key)) continue;
+    if (key === 'minItems' && typeof value === 'number' && value > 1) continue;
     if (SCHEMA_DATA.has(key)) {
       copy[key] = value;
     } else if (SCHEMA_MAPS.has(key)) {
       copy[key] = Object.fromEntries(
-        Object.entries(record(value) ?? {}).map(([name, child]) => [name, withoutOneOf(child)]),
+        Object.entries(record(value) ?? {}).map(([name, child]) => [
+          name,
+          forAnthropicGrammar(child),
+        ]),
       );
     } else {
-      copy[key === 'oneOf' && !Object.hasOwn(node, 'anyOf') ? 'anyOf' : key] = withoutOneOf(value);
+      copy[key === 'oneOf' && !Object.hasOwn(node, 'anyOf') ? 'anyOf' : key] =
+        forAnthropicGrammar(value);
     }
+  }
+  if (node['type'] === 'object' && !Object.hasOwn(node, 'additionalProperties')) {
+    copy['additionalProperties'] = false;
   }
   return copy as Schema;
 }

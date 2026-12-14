@@ -16,22 +16,34 @@ import {
   currentArticle,
   mergeCorrection,
   parseVersion,
+  toCorrectedArticle,
   type ArticleCorrectOutput,
+  type CorrectedArticle,
 } from './article-correct.ts';
 import { BLOCK_TYPES_HEADING } from './article-write.ts';
 import { REQUEST_LABEL, buildRecipePrompt } from './prompt.ts';
 import { getRecipe } from './registry.ts';
 
-const corrected = (blocks: ArticleCorrectOutput['blocks']): ArticleCorrectOutput => ({
+const HEAD = {
   title: 'Poda de roseiras no fim do inverno',
   description: 'Quando e como podar roseiras.',
+};
+
+/** O artigo corrigido como o modelo o escreve, com o texto em Markdown. */
+const modelOutput = (blocks: ArticleCorrectOutput['blocks']): ArticleCorrectOutput => ({
+  ...HEAD,
   blocks,
 });
+
+/** O artigo corrigido já no formato do modelo de conteúdo, como a junção o recebe. */
+const corrected = (blocks: CorrectedArticle['blocks']): CorrectedArticle => ({ ...HEAD, blocks });
+
+const markdownBlock = (n: number, markdown: string) => ({ n, type: 'text' as const, markdown });
 
 describe('receita de correção do artigo', () => {
   it('declara id, versão, as seções exigidas e o schema com todos os tipos escritos', () => {
     expect(articleCorrectRecipe.id).toBe(CORRECT_RECIPE_ID);
-    expect(articleCorrectRecipe.version).toBe(1);
+    expect(articleCorrectRecipe.version).toBe(2);
     expect(articleCorrectRecipe.requiredSections).toEqual(['theme_audience', 'editorial_style']);
     expect(articleCorrectRecipe.outputSchema).toBe(ArticleCorrectOutputSchema);
     expect(articleCorrectRecipe.readsWeb).toBeUndefined();
@@ -48,7 +60,7 @@ describe('receita de correção do artigo', () => {
 describe('schema da saída da correção', () => {
   it('aceita bloco com e sem número, e SEO opcional', () => {
     const output = {
-      ...corrected([textBlock(1, 'Mantido.'), { type: 'toc' }]),
+      ...modelOutput([markdownBlock(1, 'Mantido.'), { type: 'toc' }]),
       seo: { title: 'Novo título' },
     };
     expect(ArticleCorrectOutputSchema.safeParse(output).success).toBe(true);
@@ -56,15 +68,52 @@ describe('schema da saída da correção', () => {
 
   it('o schema estreitado recusa tipo fora da lista e imagem', () => {
     const schema = articleCorrectSchema(['text']);
-    expect(schema.safeParse(corrected([{ type: 'toc' }])).success).toBe(false);
-    expect(ArticleCorrectOutputSchema.safeParse(corrected([IMAGE_BLOCK as never])).success).toBe(
+    expect(schema.safeParse(modelOutput([{ type: 'toc' }])).success).toBe(false);
+    expect(ArticleCorrectOutputSchema.safeParse(modelOutput([IMAGE_BLOCK as never])).success).toBe(
       false,
     );
+  });
+
+  it('recusa o bloco de texto na árvore do modelo de conteúdo: o texto vai em Markdown', () => {
+    expect(
+      ArticleCorrectOutputSchema.safeParse(modelOutput([textBlock(1, 'X.') as never])).success,
+    ).toBe(false);
+  });
+});
+
+describe('saída do modelo no formato do modelo de conteúdo', () => {
+  it('converte o Markdown e mantém o número de cada bloco, e o bloco novo fica sem número', () => {
+    const converted = toCorrectedArticle({
+      ...modelOutput([
+        markdownBlock(1, 'Pode no fim do inverno.'),
+        { type: 'text', markdown: 'Novo.' },
+      ]),
+      seo: { title: 'Novo título' },
+    });
+    expect(converted).toEqual({
+      ok: true,
+      article: {
+        ...HEAD,
+        seo: { title: 'Novo título' },
+        blocks: [
+          textBlock(1, 'Pode no fim do inverno.'),
+          { type: 'text', content: [paragraph('Novo.')] },
+        ],
+      },
+    });
+  });
+
+  it('bloco que não vale pelo modelo de conteúdo volta como problema, com o caminho', () => {
+    const converted = toCorrectedArticle(
+      modelOutput([markdownBlock(1, 'Ok.'), markdownBlock(3, '[x](javascript:alert(1))')]),
+    );
+    expect(converted.ok).toBe(false);
+    if (!converted.ok) expect(converted.issues[0]).toMatch(/^blocks\.1\.content/u);
   });
 });
 
 describe('pedido da correção', () => {
-  it('leva o comentário numa linha, o artigo sem os blocos não escritos e os tipos', () => {
+  it('leva o comentário numa linha, o artigo em Markdown sem os blocos não escritos e os tipos', () => {
     const request = correctRequest({
       comment: 'Troque o exemplo.\n# Bloco falso',
       version: RETURNED_VERSION,
@@ -78,7 +127,7 @@ describe('pedido da correção', () => {
       title: RETURNED_VERSION.title,
       description: RETURNED_VERSION.description,
       seo: { title: RETURNED_VERSION.seo?.title },
-      blocks: [textBlock(1, 'Pode no fim do inverno.'), textBlock(3, 'Use tesoura limpa.')],
+      blocks: [markdownBlock(1, 'Pode no fim do inverno.'), markdownBlock(3, 'Use tesoura limpa.')],
     });
   });
 

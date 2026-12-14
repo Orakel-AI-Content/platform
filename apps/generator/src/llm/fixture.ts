@@ -87,25 +87,7 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
     blocks: [
       {
         type: 'text',
-        content: [
-          {
-            type: 'heading',
-            level: 2,
-            children: [{ type: 'text', text: 'Seção de teste do modo fixture' }],
-          },
-          {
-            type: 'paragraph',
-            children: [
-              { type: 'text', text: 'Parágrafo de teste do modo fixture, com ' },
-              {
-                type: 'link',
-                href: FIXTURE_PAGE.url,
-                children: [{ type: 'text', text: 'a página consultada' }],
-              },
-              { type: 'text', text: '.' },
-            ],
-          },
-        ],
+        markdown: `## Seção de teste do modo fixture\n\nParágrafo de teste do modo fixture, com [a página consultada](${FIXTURE_PAGE.url}).`,
       },
     ],
   } satisfies ArticleWriteOutput,
@@ -136,18 +118,7 @@ export const FIXTURE_RECIPE_OUTPUTS: Readonly<Record<string, unknown>> = {
   [CORRECT_RECIPE_ID]: {
     title: 'Título corrigido de teste do modo fixture',
     description: 'Descrição corrigida de teste do modo fixture.',
-    blocks: [
-      {
-        n: 1,
-        type: 'text',
-        content: [
-          {
-            type: 'paragraph',
-            children: [{ type: 'text', text: 'Parágrafo corrigido de teste do modo fixture.' }],
-          },
-        ],
-      },
-    ],
+    blocks: [{ n: 1, type: 'text', markdown: 'Parágrafo corrigido de teste do modo fixture.' }],
   } satisfies ArticleCorrectOutput,
   // Nota 4, sem sinal de manipulação: o artigo em fixture segue o caminho comum da revisão. Os
   // trechos são do artigo fixo da escrita.
