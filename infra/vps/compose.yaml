@@ -35,10 +35,6 @@ x-backoffice: &backoffice
     BUILD_WINDOW_SECONDS: ${BUILD_WINDOW_SECONDS:-60}
     # Limite diário de publicações por site (dia de America/Sao_Paulo); o site pode ter o próprio.
     PUBLISH_DAILY_LIMIT: ${PUBLISH_DAILY_LIMIT:-10}
-    # Geração básica (ADR 0018 do backoffice): fora de fixture, a chave é obrigatória.
-    LLM_MODEL: ${LLM_MODEL:-anthropic:claude-haiku-5-5}
-    LLM_API_KEY: ${LLM_API_KEY:-}
-    LLM_PRICING: ${LLM_PRICING:-}
   networks: [internal]
 
 services:
@@ -181,8 +177,8 @@ services:
       # Chave do Google para imagem, só do motor e à parte da chave do LLM. Com google: no
       # IMAGE_MODEL é obrigatória; quem barra é o check-env, não o compose, para o local (fixture) subir sem ela.
       IMAGE_API_KEY: ${GENERATOR_IMAGE_API_KEY:-}
-      # Chave própria do motor, não a LLM_API_KEY do Backoffice: cada uma troca ou é revogada
-      # sem a outra. Fora de fixture é obrigatória; quem barra é o check-env, não o compose,
+      # Chave própria do motor, o único que fala com o LLM (ADR 0034): troca ou é revogada
+      # sozinha. Fora de fixture é obrigatória; quem barra é o check-env, não o compose,
       # para o ambiente local (fixture) subir sem ela.
       LLM_API_KEY: ${GENERATOR_LLM_API_KEY:-}
       # Chaves dos outros provedores de texto (workspace#201), uma por provedor e sempre
