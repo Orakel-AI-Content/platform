@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Opinion, OpinionPoint } from './opinion.ts';
 import { opinionOutlook } from './opinions.ts';
 
-// Resultado do parecer na fila de revisão (#774): a redução do estado a uma palavra.
+// Resultado do parecer na fila de revisão (#774): a redução da avaliação a uma palavra.
 
 const point = (verdict: 'atende' | 'nao_atende' | 'inconclusivo'): OpinionPoint => ({
   verdict,
@@ -13,13 +13,10 @@ const point = (verdict: 'atende' | 'nao_atende' | 'inconclusivo'): OpinionPoint 
 
 const ready = (opinion: Partial<Opinion>) =>
   opinionOutlook({
-    state: 'pronto',
-    opinion: {
-      valor_original: point('atende'),
-      politicas_anuncios_afiliados: point('atende'),
-      linha_editorial: point('atende'),
-      ...opinion,
-    },
+    valor_original: point('atende'),
+    politicas_anuncios_afiliados: point('atende'),
+    linha_editorial: point('atende'),
+    ...opinion,
   });
 
 describe('opinionOutlook', () => {
@@ -39,9 +36,7 @@ describe('opinionOutlook', () => {
     expect(ready({ valor_original: point('inconclusivo') })).toBe('com_ressalvas');
   });
 
-  it('pendente, falha e ausente ficam como estão', () => {
-    expect(opinionOutlook({ state: 'pendente' })).toBe('pendente');
-    expect(opinionOutlook({ state: 'falha', issues: [] })).toBe('falha');
-    expect(opinionOutlook({ state: 'ausente' })).toBe('ausente');
+  it('sem avaliação do motor: ausente', () => {
+    expect(opinionOutlook(null)).toBe('ausente');
   });
 });

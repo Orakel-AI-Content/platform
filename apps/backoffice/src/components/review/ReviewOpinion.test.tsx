@@ -8,10 +8,9 @@ import type { Opinion } from '@/domain/reviews/opinion.ts';
 
 import { ReviewOpinion, type OpinionPointLabel } from './ReviewOpinion.tsx';
 
-// Parecer automático na revisão (workspace#94): os pontos com veredito, justificativa e trechos
-// quando pronto; um aviso em texto quando pendente, com falha ou ausente. Com a avaliação do
-// motor (workspace#172), "Avaliação automática": nota, motivos por critério, os três pontos e os
-// sinais de manipulação, e a origem da herdada.
+// Avaliação automática na revisão (workspace#94 e #172): nota, motivos por critério, os três
+// pontos do parecer com veredito, justificativa e trechos, os sinais de manipulação e a origem da
+// herdada. Sem avaliação do motor, um aviso em texto (parecer `ausente`, workspace#188).
 
 afterEach(cleanup);
 
@@ -35,12 +34,39 @@ const opinion: Opinion = {
   linha_editorial: { verdict: 'nao_avaliado' },
 };
 
-const section = () => screen.getByRole('region', { name: 'Parecer automático' });
-const pointRow = (label: string) => within(section()).getByText(label).closest('li') as HTMLElement;
+const assessment: ArticleAssessment = {
+  score: 3,
+  criteria: {
+    estrutura_blocos: 'Blocos bem divididos.',
+    tamanho: 'Curto para o tema.',
+    valor_original: 'Pouca análise própria.',
+    trechos_repetidos: 'Nenhum trecho repetido.',
+    links_internos: 'Dois links internos do site.',
+  },
+  opinion,
+  manipulationSignals: [],
+};
 
-describe('parecer automático', () => {
-  it('pronto: cada ponto com rótulo, veredito, justificativa e trechos citados', () => {
-    render(<ReviewOpinion state={{ state: 'pronto', opinion }} points={points} />);
+const assessmentSection = () => screen.getByRole('region', { name: 'Avaliação automática' });
+const pointRow = (label: string) =>
+  within(within(assessmentSection()).getByRole('region', { name: 'Parecer' }))
+    .getByText(label)
+    .closest('li') as HTMLElement;
+
+describe('sem avaliação do motor', () => {
+  it('diz que a versão não tem avaliação, sem os pontos', () => {
+    render(<ReviewOpinion points={points} assessment={null} />);
+
+    const section = screen.getByRole('region', { name: 'Parecer automático' });
+    expect(within(section).getByText(/não tem avaliação do motor/)).toBeTruthy();
+    expect(within(section).queryByText('Valor original')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Avaliação automática' })).toBeNull();
+  });
+});
+
+describe('pontos do parecer', () => {
+  it('cada ponto com rótulo, veredito, justificativa e trechos citados', () => {
+    render(<ReviewOpinion points={points} assessment={{ assessment, copiedFromVersion: null }} />);
 
     const original = pointRow('Valor original');
     expect(within(original).getByText('Atende')).toBeTruthy();
@@ -58,56 +84,19 @@ describe('parecer automático', () => {
     expect(within(policies).getByText('lucro garantido')).toBeTruthy();
   });
 
-  it('pronto: ponto não avaliado mostra o motivo, sem justificativa nem trechos', () => {
-    render(<ReviewOpinion state={{ state: 'pronto', opinion }} points={points} />);
+  it('ponto não avaliado mostra o motivo, sem justificativa nem trechos', () => {
+    render(<ReviewOpinion points={points} assessment={{ assessment, copiedFromVersion: null }} />);
 
     const line = pointRow('Linha editorial');
     expect(within(line).getByText('Não avaliado')).toBeTruthy();
     expect(within(line).getByText(/não tem contexto editorial/)).toBeTruthy();
     expect(within(line).queryByRole('list', { name: 'Trechos citados' })).toBeNull();
   });
-
-  it.each([
-    ['pendente', /Parecer em preparação/],
-    ['falha', /Não foi possível fazer o parecer/],
-    ['ausente', /não tem parecer/],
-  ] as const)('%s: aviso em texto, sem os pontos', (state, notice) => {
-    render(
-      <ReviewOpinion
-        state={state === 'falha' ? { state, issues: [] } : { state }}
-        points={points}
-      />,
-    );
-
-    expect(within(section()).getByText(notice)).toBeTruthy();
-    expect(within(section()).queryByText('Valor original')).toBeNull();
-  });
 });
-
-const assessment: ArticleAssessment = {
-  score: 3,
-  criteria: {
-    estrutura_blocos: 'Blocos bem divididos.',
-    tamanho: 'Curto para o tema.',
-    valor_original: 'Pouca análise própria.',
-    trechos_repetidos: 'Nenhum trecho repetido.',
-    links_internos: 'Dois links internos do site.',
-  },
-  opinion,
-  manipulationSignals: [],
-};
-
-const assessmentSection = () => screen.getByRole('region', { name: 'Avaliação automática' });
 
 describe('avaliação automática', () => {
   it('mostra a nota, um motivo por critério e os três pontos do parecer', () => {
-    render(
-      <ReviewOpinion
-        state={{ state: 'ausente' }}
-        points={points}
-        assessment={{ assessment, copiedFromVersion: null }}
-      />,
-    );
+    render(<ReviewOpinion points={points} assessment={{ assessment, copiedFromVersion: null }} />);
 
     const card = assessmentSection();
     expect(screen.queryByRole('region', { name: 'Parecer automático' })).toBeNull();
@@ -147,7 +136,6 @@ describe('avaliação automática', () => {
   it('nota 4 ou mais não é marcada como baixa', () => {
     render(
       <ReviewOpinion
-        state={{ state: 'ausente' }}
         points={points}
         assessment={{ assessment: { ...assessment, score: 4 }, copiedFromVersion: null }}
       />,
@@ -157,13 +145,7 @@ describe('avaliação automática', () => {
   });
 
   it('sem sinais de manipulação, diz que nenhum foi encontrado', () => {
-    render(
-      <ReviewOpinion
-        state={{ state: 'ausente' }}
-        points={points}
-        assessment={{ assessment, copiedFromVersion: null }}
-      />,
-    );
+    render(<ReviewOpinion points={points} assessment={{ assessment, copiedFromVersion: null }} />);
 
     const card = assessmentSection();
     expect(within(card).getByText('Nenhum sinal de manipulação encontrado.')).toBeTruthy();
@@ -177,7 +159,6 @@ describe('avaliação automática', () => {
     ];
     render(
       <ReviewOpinion
-        state={{ state: 'ausente' }}
         points={points}
         assessment={{
           assessment: { ...assessment, manipulationSignals: signals },
@@ -199,23 +180,8 @@ describe('avaliação automática', () => {
   });
 
   it('herdada: diz de qual versão veio', () => {
-    render(
-      <ReviewOpinion
-        state={{ state: 'ausente' }}
-        points={points}
-        assessment={{ assessment, copiedFromVersion: 2 }}
-      />,
-    );
+    render(<ReviewOpinion points={points} assessment={{ assessment, copiedFromVersion: 2 }} />);
 
     expect(within(assessmentSection()).getByText(/Avaliação herdada da versão 2/)).toBeTruthy();
-  });
-
-  it('sem avaliação, o parecer antigo continua como antes', () => {
-    render(
-      <ReviewOpinion state={{ state: 'pronto', opinion }} points={points} assessment={null} />,
-    );
-
-    expect(section()).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Avaliação automática' })).toBeNull();
   });
 });

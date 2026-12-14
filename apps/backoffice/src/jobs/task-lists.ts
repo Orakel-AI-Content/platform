@@ -13,7 +13,6 @@ import { PUBLISH_SCHEDULED_TASK } from '../domain/publications/schedule.ts';
 import { RECONCILE_PREVIEW_TASK } from '../domain/preview/preview.ts';
 import { REQUEST_CORRECTION_TASK } from '../domain/reviews/correction-requests.ts';
 import { LINK_CHECK_TASK } from '../domain/reviews/link-checks.ts';
-import { REVIEW_OPINION_TASK } from '../domain/reviews/opinions.ts';
 import { CHECK_RELEASE_IMAGE_TASK, RELEASE_RUN_TASK } from '../domain/releases/releases.ts';
 import {
   INFRA_APPLY_TASK,
@@ -71,7 +70,6 @@ import {
 import { createRestoreSiteMediaTask } from './tasks/restore-site-media.ts';
 import { createReleaseRunTask, type ReleaseRunTaskDeps } from './tasks/release-run.ts';
 import { createRequestCorrectionTask } from './tasks/request-correction.ts';
-import { createReviewOpinionTask } from './tasks/review-opinion.ts';
 import { createRollbackTask } from './tasks/rollback.ts';
 import {
   createWeeklyIssuesSummaryTask,
@@ -108,7 +106,6 @@ export function workerTasks(deps: WorkerTaskDeps): TaskList {
     [CHECK_SITE_INFRA_TASK]: createCheckSiteInfraTask(deps),
     [CHECK_SITE_UP_TASK]: createCheckSiteUpTask(deps),
     [LINK_CHECK_TASK]: createCheckContentLinksTask(deps),
-    [REVIEW_OPINION_TASK]: createReviewOpinionTask(deps),
     [NOTIFY_NEW_ISSUES_TASK]: createNotifyNewIssuesTask(deps),
     [WEEKLY_ISSUES_SUMMARY_TASK]: createWeeklyIssuesSummaryTask(deps),
     [DAILY_GENERATION_TASK]: createDailyGenerationTask(deps),

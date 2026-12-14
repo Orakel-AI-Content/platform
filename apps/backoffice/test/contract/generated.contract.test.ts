@@ -281,7 +281,7 @@ describe('avaliação do motor na entrega (workspace#172)', () => {
     ]);
   });
 
-  it('com avaliação, o parecer antigo não é pedido; a checagem de links continua', async () => {
+  it('com avaliação, nenhum parecer é pedido; a checagem de links continua', async () => {
     const created = await createForReview(db, GENERATOR_ACTOR, SITE, await generatedArticle(), {
       assessment,
     });
@@ -297,13 +297,11 @@ describe('avaliação do motor na entrega (workspace#172)', () => {
     expect(rows).toHaveLength(1);
   });
 
-  it('sem avaliação, a versão continua recebendo o parecer, e nenhuma avaliação é gravada', async () => {
-    const id = await generate();
+  it('sem avaliação, a versão fica sem parecer: nada é pedido nem gravado (workspace#188)', async () => {
+    await generate();
 
-    expect(await db.select().from(reviewOpinions)).toMatchObject([
-      { siteId: SITE, contentId: id, version: 1, status: 'pendente' },
-    ]);
-    expect(await opinionJobs()).toEqual([{ siteId: SITE, contentId: id, version: 1 }]);
+    expect(await db.select().from(reviewOpinions)).toEqual([]);
+    expect(await opinionJobs()).toEqual([]);
     expect(await db.select().from(reviewAssessments)).toEqual([]);
   });
 
@@ -454,12 +452,12 @@ describe('versão corrigida pelo gerador (#799)', () => {
     ).toEqual([]);
   });
 
-  it('sem avaliação, a N+1 recebe o parecer antigo, como antes', async () => {
+  it('sem avaliação, a N+1 fica sem parecer: nada é pedido (workspace#188)', async () => {
     const id = await returned();
 
     await correctForReview(db, GENERATOR_ACTOR, SITE, id, 1, await corrected(id));
 
-    expect(await opinionJobs()).toContainEqual({ siteId: SITE, contentId: id, version: 2 });
+    expect(await opinionJobs()).toEqual([]);
     expect(await db.select().from(reviewAssessments)).toEqual([]);
   });
 
@@ -620,12 +618,13 @@ describe('correção à mão na revisão herda a avaliação (workspace#172)', (
     },
   );
 
-  it('a versão sem avaliação continua no caminho do parecer, sem avaliação herdada', async () => {
+  it('a versão sem avaliação, corrigida na revisão, continua sem parecer nem avaliação herdada', async () => {
     const id = await generate();
 
     const next = await amend(id, 1, { title: 'Título corrigido na revisão' });
 
+    expect(next).toBe(2);
     expect(await assessmentRows(id)).toEqual([]);
-    expect(await opinionJobs()).toContainEqual({ siteId: SITE, contentId: id, version: next });
+    expect(await opinionJobs()).toEqual([]);
   });
 });

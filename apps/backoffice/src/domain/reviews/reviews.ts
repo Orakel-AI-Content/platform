@@ -44,7 +44,7 @@ import {
 } from './checks.ts';
 import { linkCheckFor, type LinkCheckState } from './link-checks.ts';
 import { assessmentFor } from './assessments.ts';
-import { opinionFor, opinionOutlook, type OpinionOutlook } from './opinions.ts';
+import { opinionOutlook, type OpinionOutlook } from './opinions.ts';
 import { compareVersions, type VersionChanges } from './changes.ts';
 import { setAllConfirmations } from './confirmations.ts';
 
@@ -199,14 +199,14 @@ export type ReviewQueueEntry = ReviewQueueItem & {
   /** A versão da fila foi criada pela correção automática (`correctionRuns`, `motorCorrections`). */
   autoCorrected: boolean;
   /**
-   * Resultado do parecer automático da versão (#774), reduzido do mesmo `opinionFor` da tela de
-   * revisão. Só informa: não entra em `pending`.
+   * Resultado do parecer automático da versão (#774), reduzido dos pontos da avaliação do motor;
+   * `ausente` quando a versão não tem avaliação. Só informa: não entra em `pending`.
    */
   opinion: OpinionOutlook;
   /**
    * Avaliação automática da versão (workspace#172), reduzida ao que a fila mostra e o lote exige:
    * a nota, se ela está abaixo de `BATCH_MIN_SCORE` e se há sinal de manipulação. `null` quando a
-   * versão não tem avaliação do motor: aí valem o parecer antigo e a regra de antes.
+   * versão não tem avaliação do motor: aí o parecer é `ausente` e a versão fica fora do lote.
    */
   assessment: AssessmentOutlook | null;
   /**
@@ -329,8 +329,8 @@ type ReviewStanding = Pick<ReviewQueueEntry, 'pending' | 'links' | 'opinion' | '
 /**
  * Pendências, links, parecer e avaliação da versão `target`, com os dados `data`, sobre o contexto
  * do site lido uma vez (`siteCheckContext`): o mesmo cálculo para a fila (#772, #774) e o lote
- * (#775). Com avaliação do motor (workspace#172), o parecer sai dos pontos dela, que têm o formato
- * do `Opinion`, e o parecer antigo não é lido; sem ela, vale o parecer antigo.
+ * (#775). O parecer sai dos pontos da avaliação do motor (workspace#172), que têm o formato do
+ * `Opinion`; sem ela, o parecer é `ausente`.
  */
 async function reviewStanding(
   db: Executor,
@@ -355,7 +355,7 @@ async function reviewStanding(
       value: {
         pending,
         links: links.value,
-        opinion: opinionOutlook({ state: 'pronto', opinion }),
+        opinion: opinionOutlook(opinion),
         assessment: {
           score,
           low: score < BATCH_MIN_SCORE,
@@ -364,16 +364,9 @@ async function reviewStanding(
       },
     };
   }
-  const opinion = await opinionFor(db, actor, target);
-  if (!opinion.ok) return opinion;
   return {
     ok: true,
-    value: {
-      pending,
-      links: links.value,
-      opinion: opinionOutlook(opinion.value),
-      assessment: null,
-    },
+    value: { pending, links: links.value, opinion: opinionOutlook(null), assessment: null },
   };
 }
 

@@ -40,7 +40,6 @@ import { recordPendingChange } from '../pending-changes/record.ts';
 import { carryConfirmations } from '../reviews/confirmations.ts';
 import { enqueueLinkCheck } from '../reviews/link-checks.ts';
 import { carryAssessment } from '../reviews/assessments.ts';
-import { carryOpinion, enqueueOpinion } from '../reviews/opinions.ts';
 import { lockVersionInReview } from '../reviews/version-guard.ts';
 import { checkWrite, type WriteOptions } from './write.ts';
 
@@ -443,10 +442,9 @@ export async function updateContent(
  * aprovar e devolver). Grava a N+1 já `em_revisao`, com a autoria de quem corrigiu, pelas regras
  * da edição; a N vai a `substituido` (só histórico, fora da fila), as confirmações que a mudança
  * não afeta passam para a N+1 (`carryConfirmations`) e a checagem de links é enfileirada para
- * ela. O parecer automático é enfileirado para ela se o texto mudou; senão, a N+1 herda o da N
- * (`carryOpinion`). Se a N tem avaliação do motor (workspace#172), a N+1 a herda, marcada com
- * a versão de origem (`carryAssessment`), e o parecer não é pedido nem copiado. Dados iguais aos da versão em revisão não gravam nada, como em
- * `updateContent`.
+ * ela. Se a N tem avaliação do motor (workspace#172), a N+1 a herda, marcada com a versão de
+ * origem (`carryAssessment`); sem ela, a N+1 também fica sem parecer (`ausente`). Dados iguais
+ * aos da versão em revisão não gravam nada, como em `updateContent`.
  */
 export async function amendInReview(
   tx: Executor,
@@ -499,12 +497,7 @@ export async function amendInReview(
     );
   await carryConfirmations(tx, siteId, contentId, version, next, textChanged);
   await enqueueLinkCheck(tx, { siteId, contentId, version: next });
-  // Com avaliação do motor, a N+1 a herda e o parecer antigo não é pedido (workspace#172).
-  const inherited = await carryAssessment(tx, siteId, contentId, version, next);
-  if (!inherited) {
-    if (textChanged) await enqueueOpinion(tx, { siteId, contentId, version: next });
-    else await carryOpinion(tx, siteId, contentId, version, next);
-  }
+  await carryAssessment(tx, siteId, contentId, version, next);
   return { ok: true, value: { version: next, created } };
 }
 
@@ -513,16 +506,14 @@ export async function amendInReview(
  * `status` (os dados da versão continuam imutáveis, ADR 0015) e não registra mudança
  * pendente: o status não entra no snapshot. A linha de `contents` fica travada, como na
  * edição: o envio não marca uma versão que outra gravação acabou de substituir. Na mesma
- * transação, enfileira a checagem dos links externos da versão (#745) e o parecer automático
- * (workspace#94). Com `opinion: false`, o parecer não é enfileirado: a versão chega com a
- * avaliação do motor (workspace#172), que o substitui.
+ * transação, enfileira a checagem dos links externos da versão (#745). O parecer não é pedido:
+ * ele vem só da avaliação do motor (workspace#172), que o gerador grava na mesma transação.
  */
 export async function submitForReview(
   tx: Executor,
   actor: Actor,
   siteId: string,
   contentId: number,
-  options: { opinion?: boolean } = {},
 ): Promise<Result<{ version: number }>> {
   const allowed = checkWrite(actor);
   if (!allowed.ok) return allowed;
@@ -565,9 +556,6 @@ export async function submitForReview(
       ),
     );
   await enqueueLinkCheck(tx, { siteId, contentId, version: latest.version });
-  if (options.opinion !== false) {
-    await enqueueOpinion(tx, { siteId, contentId, version: latest.version });
-  }
   return { ok: true, value: { version: latest.version } };
 }
 

@@ -12,17 +12,16 @@ import Alert from '@/components/ui/Alert';
 import Card from '@/components/ui/Card';
 import type { StoredAssessment } from '@/domain/reviews/assessments.ts';
 import type { OpinionPointKey, OpinionVerdict } from '@/domain/reviews/opinion.ts';
-import type { OpinionState } from '@/domain/reviews/opinions.ts';
 
-// Parecer automático da revisão (workspace#94): o que o modelo achou dos pontos subjetivos, no
-// passo Leitura, acima do checklist. Só informa: fica fora de `blocked`, e o revisor confirma ou
+// Avaliação automática da revisão (workspace#94 e #172): o que o motor achou do artigo, no passo
+// Leitura, acima do checklist. Só informa: fica fora de `blocked`, e o revisor confirma ou
 // discorda pelo checklist e pela decisão. No padrão do `ReviewChecks` (Card do Ecme, `h2` de
 // seção, lista com divisórias), sem `'use client'`. Os rótulos dos pontos vêm da página
-// (`OPINION_POINTS`): `opinion.ts` importa o SDK do modelo e não entra no bundle do cliente.
-// Com a avaliação do motor (workspace#172), o cartão vira "Avaliação automática": a nota, o
-// motivo de cada critério, os mesmos três pontos e os sinais de manipulação em destaque; a
-// herdada de uma correção feita à mão diz de qual versão veio. Sem ela, o parecer antigo, como
-// antes. As cores da nota e da manipulação são as da coluna da fila (`ReviewQueueTable`).
+// (`OPINION_POINTS`). O cartão mostra a nota, o motivo de cada critério, os três pontos do
+// parecer e os sinais de manipulação em destaque; a avaliação herdada de uma correção feita à
+// mão diz de qual versão veio. A versão sem avaliação (escrita ou editada à mão, ou da geração
+// antiga) fica sem parecer: desde a workspace#188 o Backoffice não pede outro. As cores da nota
+// e da manipulação são as da coluna da fila (`ReviewQueueTable`).
 
 /** Ponto avaliado, com o rótulo lido de `OPINION_POINTS` pela página. */
 export type OpinionPointLabel = { key: OpinionPointKey; label: string };
@@ -34,12 +33,9 @@ const VERDICT: Record<OpinionVerdict, { text: string; color: StateTagColor }> = 
   nao_avaliado: { text: 'Não avaliado', color: 'bg-gray-400' },
 };
 
-/** Aviso no lugar dos pontos, quando o parecer não está pronto. */
-const NOTICE: Record<Exclude<OpinionState['state'], 'pronto'>, string> = {
-  pendente: 'Parecer em preparação. Recarregue a página em instantes para vê-lo.',
-  falha: 'Não foi possível fazer o parecer desta versão.',
-  ausente: 'Esta versão não tem parecer: foi enviada antes de ele existir.',
-};
+/** Aviso no lugar da avaliação, quando a versão não tem uma. */
+const ABSENT =
+  'Esta versão não tem avaliação do motor: foi escrita ou editada à mão, ou veio da geração antiga.';
 
 const NOT_EVALUATED = 'O site não tem contexto editorial para comparar.';
 
@@ -70,7 +66,7 @@ function Excerpts({ excerpts, label }: { excerpts: readonly string[]; label: str
   );
 }
 
-/** Pontos do parecer com veredito, justificativa e trechos: os mesmos no parecer e na avaliação. */
+/** Pontos do parecer com veredito, justificativa e trechos. */
 function OpinionPoints({
   points,
   pointOf,
@@ -180,14 +176,12 @@ function Assessment({
 }
 
 export function ReviewOpinion({
-  state,
   points,
-  assessment = null,
+  assessment,
 }: {
-  state: OpinionState;
   points: readonly OpinionPointLabel[];
-  /** Avaliação do motor da versão; com ela, o parecer antigo (`state`) não é mostrado. */
-  assessment?: StoredAssessment | null;
+  /** Avaliação do motor da versão; `null` quando ela não tem (parecer `ausente`). */
+  assessment: StoredAssessment | null;
 }) {
   const id = useId();
   if (assessment !== null) {
@@ -207,11 +201,7 @@ export function ReviewOpinion({
           Avaliação do modelo sobre os pontos subjetivos. Só informa: não aprova, não devolve e não
           impede aprovar.
         </p>
-        {state.state === 'pronto' ? (
-          <OpinionPoints points={points} pointOf={(key) => state.opinion[key]} />
-        ) : (
-          <p className="text-sm">{NOTICE[state.state]}</p>
-        )}
+        <p className="text-sm">{ABSENT}</p>
       </section>
     </Card>
   );

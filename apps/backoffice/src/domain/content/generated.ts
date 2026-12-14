@@ -43,8 +43,8 @@ async function delivered(
  * uso); nos dois casos a transação desfaz e, se a chave criou um conteúdo, ele é a resposta.
  *
  * Com `assessment` (workspace#172), a avaliação do motor é gravada na versão criada, na mesma
- * transação, e o parecer antigo não é enfileirado para ela; a repetição da chave não grava
- * outra. Sem avaliação, a versão recebe o parecer como antes.
+ * transação; a repetição da chave não grava outra. Sem avaliação, a versão fica sem parecer
+ * (`ausente`).
  */
 export async function createForReview(
   db: Db,
@@ -69,9 +69,7 @@ export async function createForReview(
         ...(deliveryKey === undefined ? {} : { deliveryKey }),
       });
       if (!created.ok) return created;
-      const submitted = await submitForReview(tx, actor, siteId, created.value.id, {
-        opinion: assessment === undefined,
-      });
+      const submitted = await submitForReview(tx, actor, siteId, created.value.id);
       // A versão 1 acabou de nascer em rascunho: a recusa aqui é invariante quebrada, e o
       // throw desfaz a criação (nenhum rascunho do gerador fica fora da fila).
       if (!submitted.ok) {
@@ -108,7 +106,7 @@ export async function createForReview(
  * sem correção e com a autoria do editor.
  *
  * Com `assessment` (workspace#172), a avaliação da versão corrigida é gravada na N+1, na mesma
- * transação, e o parecer antigo não é enfileirado para ela; sem avaliação, recebe o parecer.
+ * transação; sem avaliação, a N+1 fica sem parecer (`ausente`).
  */
 export async function correctForReview(
   db: Db,
@@ -185,9 +183,7 @@ export async function correctForReview(
         ],
       };
     }
-    const submitted = await submitForReview(tx, actor, siteId, contentId, {
-      opinion: assessment === undefined,
-    });
+    const submitted = await submitForReview(tx, actor, siteId, contentId);
     // A N+1 acabou de nascer em rascunho: a recusa aqui é invariante quebrada, e o throw
     // desfaz a gravação (nenhuma versão do gerador fica fora da fila).
     if (!submitted.ok) throw new Error(`Envio para revisão recusado: ${submitted.issues[0]?.code}`);
