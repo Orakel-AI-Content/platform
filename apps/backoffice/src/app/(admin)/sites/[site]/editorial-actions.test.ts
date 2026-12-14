@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createAuthorAction,
-  createEditorialContextAction,
   createMenuAction,
   createTaxonomyAction,
   saveExtraInstructionsAction,
@@ -37,9 +36,6 @@ vi.mock('@/domain/content/taxonomies.ts', () => ({
 }));
 vi.mock('@/domain/content/menus.ts', () => ({ createMenu: mocks.write, updateMenu: mocks.write }));
 vi.mock('@/domain/sites/sites.ts', () => ({ updateInstitutionalTexts: mocks.write }));
-vi.mock('@/domain/generation/editorial-contexts.ts', () => ({
-  createEditorialContext: mocks.write,
-}));
 vi.mock('@/domain/generation/site-profile.ts', () => ({ saveSiteProfile: mocks.write }));
 vi.mock('@/domain/generation/extra-instructions.ts', () => ({
   saveExtraInstructions: mocks.write,
@@ -62,11 +58,6 @@ const actions = [
     'institucionais',
     () => updateInstitutionalTextsAction('exemplo-a', {}),
     '/sites/exemplo-a/institucionais',
-  ],
-  [
-    'contexto editorial',
-    () => createEditorialContextAction('exemplo-a', { body: 'Tom leve.' }),
-    '/sites/exemplo-a/contextos',
   ],
   ['perfil do site', () => saveSiteProfileAction('exemplo-a', {}), '/sites/exemplo-a/perfil'],
   [
@@ -123,15 +114,6 @@ describe('ações das entidades editoriais', () => {
     expect(await updateInstitutionalTextsAction('exemplo-a', {})).toMatchObject({
       issues: [{ path: ['about'], message: 'Inválido' }],
     });
-  });
-
-  it('contexto editorial: o texto vai ao domínio; sem texto, vazio', async () => {
-    mocks.write.mockResolvedValue({ ok: true, value: { version: 2 } });
-
-    await createEditorialContextAction('exemplo-a', { body: 'Tom leve.' });
-    await createEditorialContextAction('exemplo-a', {});
-
-    expect(mocks.write.mock.calls.map((call: unknown[]) => call[3])).toEqual(['Tom leve.', '']);
   });
 
   it('perfil do site: os campos vão ao domínio como chegaram', async () => {
