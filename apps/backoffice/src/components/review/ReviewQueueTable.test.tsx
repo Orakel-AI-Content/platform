@@ -168,7 +168,7 @@ describe('fila de revisão', () => {
   });
 
   it('mostra o resultado do parecer de cada item (#774)', () => {
-    const outlooks = ['favoravel', 'com_ressalvas', 'pendente', 'falha', 'ausente'] as const;
+    const outlooks = ['favoravel', 'com_ressalvas', 'ausente'] as const;
     renderTable(
       outlooks.map((opinion, index) => ({
         ...fresh,
@@ -185,13 +185,7 @@ describe('fila de revisão', () => {
       .getAllByRole('row')
       .slice(1)
       .map((row) => within(row).getAllByRole('cell')[4]?.textContent);
-    expect(opinionCells).toEqual([
-      'Favorável',
-      'Com ressalvas',
-      'Pendente',
-      'Falhou',
-      'Sem parecer',
-    ]);
+    expect(opinionCells).toEqual(['Favorável', 'Com ressalvas', 'Sem parecer']);
   });
 
   it('com avaliação, mostra a nota, marca a abaixo de 4 e o sinal de manipulação (workspace#172)', () => {

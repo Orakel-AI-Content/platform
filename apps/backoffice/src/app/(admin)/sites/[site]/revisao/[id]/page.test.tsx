@@ -13,10 +13,10 @@ import type { Role } from '@/db/schema/index.ts';
 // Tela de revisão (#767): com `content.amend` e a versão em revisão, o passo Ajustes recebe o
 // editor no modo `amend`, ligado à versão vista e voltando à revisão em `?passo=ajustes`; a
 // versão não aparece embutida (#880). Sem a permissão, ou fora de revisão, nada de editor (nem as opções
-// dele são lidas), e o "Corrigir" da rota provisória (#751) não existe mais. O parecer automático
-// da versão vista (workspace#94) vai ao painel com os rótulos dos três pontos. O custo do artigo
-// (#1125) e as fontes (#1177) vão a blocos próprios, e o motor fora do ar não tira o painel da tela. A avaliação do
-// motor da versão vista (workspace#172) vai ao mesmo cartão, sem entrar no bloqueio. As
+// dele são lidas), e o "Corrigir" da rota provisória (#751) não existe mais. A avaliação do motor
+// da versão vista (workspace#172) vai ao cartão do parecer, com os rótulos dos três pontos, sem
+// entrar no bloqueio; a tela não lê mais o parecer antigo (workspace#188). O custo do artigo
+// (#1125) e as fontes (#1177) vão a blocos próprios, e o motor fora do ar não tira o painel da tela. As
 // sugestões de taxonomia (#1178) vão ao bloco próprio, sem as já aplicadas, e o aceite só com
 // `content.amend` e a versão em revisão.
 
@@ -28,10 +28,6 @@ const options = vi.hoisted(() => ({
   read: vi.fn(() =>
     Promise.resolve({ blockTypes: ['text'], media: {}, authors: [], taxonomies: [] }),
   ),
-}));
-
-const opinion = vi.hoisted(() => ({
-  read: vi.fn(() => Promise.resolve({ ok: true, value: { state: 'pendente' } })),
 }));
 
 const assessment = vi.hoisted(() => ({
@@ -83,9 +79,6 @@ vi.mock('@/domain/reviews/reviews.ts', () => ({
 }));
 vi.mock('@/domain/reviews/link-checks.ts', () => ({
   linkCheckFor: () => Promise.resolve({ ok: true, value: undefined }),
-}));
-vi.mock('@/domain/reviews/opinions.ts', () => ({
-  opinionFor: opinion.read,
 }));
 vi.mock('@/domain/reviews/assessments.ts', () => ({ assessmentFor: assessment.read }));
 vi.mock('@/domain/reviews/confirmations.ts', () => ({
@@ -182,16 +175,10 @@ describe('tela de revisão, passo Ajustes (#767)', () => {
 });
 
 describe('tela de revisão, parecer automático (workspace#94)', () => {
-  it('lê o parecer da versão vista e o passa ao painel, com os rótulos dos pontos', async () => {
+  it('passa ao painel o cartão do parecer, com os rótulos dos pontos', async () => {
     const page = await render();
-    expect(opinion.read).toHaveBeenCalledWith({}, expect.anything(), {
-      siteId: 'exemplo-a',
-      contentId: 7,
-      version: 2,
-    });
     const panel = findAll(page, ReviewPanel)[0]!;
     const section = findAll(panel.props.opinion as ReactNode, ReviewOpinion)[0]!;
-    expect(section.props.state).toEqual({ state: 'pendente' });
     expect((section.props.points as { key: string }[]).map((point) => point.key)).toEqual([
       'valor_original',
       'politicas_anuncios_afiliados',
@@ -220,12 +207,11 @@ describe('tela de revisão, avaliação automática (workspace#172)', () => {
     expect(panel.props.canApprove).toBe(true);
   });
 
-  it('sem avaliação, o cartão recebe só o parecer antigo', async () => {
+  it('sem avaliação, o cartão recebe `null` (parecer ausente)', async () => {
     const page = await render();
     const panel = findAll(page, ReviewPanel)[0]!;
     const section = findAll(panel.props.opinion as ReactNode, ReviewOpinion)[0]!;
     expect(section.props.assessment).toBeNull();
-    expect(section.props.state).toEqual({ state: 'pendente' });
   });
 });
 

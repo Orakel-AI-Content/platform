@@ -341,7 +341,7 @@ describe('painel de revisão', () => {
   it('o parecer automático fica no passo Leitura, acima do checklist, e não em outro passo', () => {
     renderPanel({
       checks: <ReviewChecks items={warnings} />,
-      opinion: <ReviewOpinion state={{ state: 'pendente' }} points={opinionPoints} />,
+      opinion: <ReviewOpinion points={opinionPoints} assessment={null} />,
     });
 
     const section = screen.getByRole('region', { name: 'Parecer automático', hidden: true });
@@ -361,12 +361,29 @@ describe('painel de revisão', () => {
       step: 'decisao',
       confirmed: allKeys,
       opinion: (
-        <ReviewOpinion state={{ state: 'pronto', opinion: unfavorable }} points={opinionPoints} />
+        <ReviewOpinion
+          points={opinionPoints}
+          assessment={{
+            assessment: {
+              score: 5,
+              criteria: {
+                estrutura_blocos: 'Ok.',
+                tamanho: 'Ok.',
+                valor_original: 'Ok.',
+                trechos_repetidos: 'Ok.',
+                links_internos: 'Ok.',
+              },
+              opinion: unfavorable,
+              manipulationSignals: [],
+            },
+            copiedFromVersion: null,
+          }}
+        />
       ),
     });
 
     expect(
-      screen.getByRole('region', { name: 'Parecer automático', hidden: true }).textContent,
+      screen.getByRole('region', { name: 'Avaliação automática', hidden: true }).textContent,
     ).toContain('Não atende');
     for (const button of approvals()) expect(button.hasAttribute('disabled')).toBe(false);
     expect(
