@@ -4,7 +4,8 @@
 //
 // `correct`: confere a versão devolvida pelo modelo de conteúdo e chama a receita de correção pela
 // chamada sem web (`callRecipe`), com o comentário, o artigo atual (só os blocos dos tipos do
-// pedido que o motor escreve, numerados) e os tipos no bloco do pedido. Sem nenhum tipo escrito
+// pedido que o motor escreve, numerados, com o texto rico em Markdown) e os tipos no bloco do
+// pedido. A resposta volta do Markdown para os blocos do modelo de conteúdo antes da junção. Sem nenhum tipo escrito
 // (ou sem a lista), a etapa falha antes da chamada paga. Grava o artigo corrigido inteiro, no
 // formato da versão (o conteúdo sem o id): os blocos não escritos voltam na posição em que
 // estavam, e slug, autores, taxonomias e capa são os da versão. Número de bloco que não é de
@@ -30,6 +31,7 @@ import {
   currentArticle,
   mergeCorrection,
   parseVersion,
+  toCorrectedArticle,
 } from '../recipes/article-correct.ts';
 import { writtenBlockTypes } from '../recipes/article-write.ts';
 import { buildRecipePrompt } from '../recipes/prompt.ts';
@@ -77,7 +79,11 @@ export const correctStage: Stage = {
       correctRequest({ comment: correction.comment, version, blockTypes: types }),
     );
     const output = await callRecipe(recipe, prompt);
-    const merged = mergeCorrection(version, output, types);
+    const converted = toCorrectedArticle(output);
+    if (!converted.ok) {
+      throw new StageError(`Correção inválida: ${converted.issues.join('; ')}`);
+    }
+    const merged = mergeCorrection(version, converted.article, types);
     if (!merged.ok) {
       throw new StageError(`Correção inválida: ${merged.issues.join('; ')}`);
     }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { SettingsToSave } from '../settings.ts';
 import { memorySettingsStore } from '../testing/memory-settings.ts';
 import {
+  forAnthropicGrammar,
   modelOrMissingKey,
   openrouterReportedCostUsd,
   ProviderKeyMissingError,
@@ -264,6 +265,50 @@ describe('resolveModel com o OpenRouter', () => {
       json_schema: { name: 'saida', strict: false },
     });
     expect(result.output).toEqual({ blocos: [{ tipo: 'texto', texto: 'Olá' }] });
+  });
+
+  it('manda o schema sem as restrições que a Anthropic recusa e com objetos fechados', async () => {
+    const formats = stubStructuredReply('{"titulo":"Olá","itens":["a","b"],"nota":3}');
+    const schema = z.object({
+      titulo: z.string().min(1).max(80),
+      itens: z.array(z.string()).min(2).max(5),
+      vazio: z.array(z.string()).min(1).optional(),
+      nota: z.number().int().min(1).max(5),
+    });
+
+    const { languageModel } = resolveModel('openrouter:fornecedor/modelo-x', { openrouter: KEY });
+    await generateText({
+      model: languageModel,
+      prompt: 'Oi',
+      maxRetries: 0,
+      output: Output.object({ schema, name: 'saida' }),
+    });
+
+    const sent = JSON.stringify(formats[0]);
+    for (const keyword of ['minLength', 'maxLength', 'maxItems', 'minimum', 'maximum']) {
+      expect(sent).not.toContain(`"${keyword}"`);
+    }
+    expect(sent).not.toContain('"minItems":2');
+    expect(sent).toContain('"minItems":1');
+    expect(sent).toContain('"additionalProperties":false');
+  });
+
+  it('a limpeza não confunde propriedade com palavra-chave nem mexe em dado', () => {
+    expect(
+      forAnthropicGrammar({
+        type: 'object',
+        properties: { minLength: { type: 'string', minLength: 1 } },
+        required: ['minLength'],
+        additionalProperties: true,
+        oneOf: [{ const: { maxItems: 3 } }],
+      }),
+    ).toEqual({
+      type: 'object',
+      properties: { minLength: { type: 'string' } },
+      required: ['minLength'],
+      additionalProperties: true,
+      anyOf: [{ const: { maxItems: 3 } }],
+    });
   });
 
   it('a resposta que viola a união é recusada pelo schema original', async () => {

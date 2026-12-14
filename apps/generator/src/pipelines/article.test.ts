@@ -20,7 +20,11 @@ import { FACTS_HEADING } from '../recipes/article-assess.ts';
 import { articleImagePlanRecipe, BODY_IMAGES_HEADING } from '../recipes/article-image-plan.ts';
 import { DeliveryRefusedError, type DeliveredContent } from '../backoffice/contents.ts';
 import { articleResearchRecipe } from '../recipes/article-research.ts';
-import type { ArticleWriteOutput, WrittenBlock } from '../recipes/article-write.ts';
+import {
+  toModelBlock,
+  type ArticleWriteOutput,
+  type WrittenBlock,
+} from '../recipes/article-write.ts';
 import {
   EXTRA_INSTRUCTIONS_LABEL,
   REFERENCES_LABEL,
@@ -216,10 +220,11 @@ describe('etapa write', () => {
       },
     ],
   });
+  /** A saída do modelo com os blocos dados, que ele escreve em Markdown. */
   const article = (blocks: WrittenBlock[]): ArticleWriteOutput => ({
     title: 'Poda de roseiras',
     description: 'Como e quando podar.',
-    blocks,
+    blocks: blocks.map(toModelBlock),
   });
 
   /** Chamada sem web simulada: guarda a receita e o pedido e devolve a saída dada, se o schema aceitar. */

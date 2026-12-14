@@ -29,8 +29,7 @@ import { noStopNotice } from '../../src/productions/notify-stop.ts';
 import { runStage, type RunStageDeps } from '../../src/productions/run-stage.ts';
 import { startProduction } from '../../src/productions/start.ts';
 import { articleAssessRecipe } from '../../src/recipes/article-assess.ts';
-import type { ArticleCorrectOutput } from '../../src/recipes/article-correct.ts';
-import { IMAGE_BLOCK, RETURNED_VERSION } from '../../src/testing/correction-version.ts';
+import { IMAGE_BLOCK, RETURNED_VERSION, textBlock } from '../../src/testing/correction-version.ts';
 import { fakeVersions } from './fake-contents.ts';
 import { createTempDatabase, type TempDatabase } from './helpers.ts';
 
@@ -139,12 +138,12 @@ async function stepResult(productionId: number, stage: string) {
   return rows.find((row) => row.step === stage);
 }
 
-const fixture = FIXTURE_RECIPE_OUTPUTS[CORRECT_RECIPE_ID] as ArticleCorrectOutput;
+// O fixture escreve o bloco 1 em Markdown; a etapa grava o bloco convertido.
 const correctedVersion = {
   ...RETURNED_VERSION,
-  title: fixture.title,
-  description: fixture.description,
-  blocks: [fixture.blocks[0], IMAGE_BLOCK],
+  title: 'Título corrigido de teste do modo fixture',
+  description: 'Descrição corrigida de teste do modo fixture.',
+  blocks: [textBlock(1, 'Parágrafo corrigido de teste do modo fixture.'), IMAGE_BLOCK],
 };
 
 describe('pipeline de correção em modo fixture', () => {

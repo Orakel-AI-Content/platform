@@ -38,8 +38,17 @@ const request = ProduceArticleRequestSchema.parse({
 const output: ArticleCorrectOutput = {
   title: 'Poda de roseiras antes da brotação',
   description: 'Quando e como podar.',
-  blocks: [textBlock(1, 'Pode no fim do inverno, antes da brotação.'), textBlock(3, 'Igual.')],
+  blocks: [
+    { n: 1, type: 'text', markdown: 'Pode no fim do inverno, antes da brotação.' },
+    { n: 3, type: 'text', markdown: 'Igual.' },
+  ],
 };
+
+/** Os blocos da saída acima, já convertidos ao modelo de conteúdo, como a etapa os grava. */
+const WRITTEN = [
+  textBlock(1, 'Pode no fim do inverno, antes da brotação.'),
+  textBlock(3, 'Igual.'),
+];
 
 /** Chamada paga simulada: guarda a receita e o pedido e devolve a saída dada. */
 function recipeCall(result: unknown) {
@@ -89,7 +98,7 @@ describe('pipeline de correção', () => {
       ...RETURNED_VERSION,
       title: output.title,
       description: output.description,
-      blocks: [output.blocks[0], IMAGE_BLOCK, output.blocks[1]],
+      blocks: [WRITTEN[0], IMAGE_BLOCK, WRITTEN[1]],
     });
     expect(call.calls).toHaveLength(1);
   });
@@ -119,7 +128,7 @@ describe('pipeline de correção', () => {
   });
 
   it('número de bloco que não é de bloco escrito da versão faz a etapa falhar', async () => {
-    const wrong = { ...output, blocks: [textBlock(2, 'No lugar da imagem.')] };
+    const wrong = { ...output, blocks: [{ n: 2, type: 'text', markdown: 'No lugar da imagem.' }] };
     await expect(
       correctStage.run(context({ callRecipe: recipeCall(wrong).fn })),
     ).rejects.toBeInstanceOf(StageError);
@@ -148,7 +157,7 @@ const corrected = {
   ...RETURNED_VERSION,
   title: output.title,
   description: output.description,
-  blocks: [output.blocks[0], IMAGE_BLOCK, output.blocks[1]],
+  blocks: [WRITTEN[0], IMAGE_BLOCK, WRITTEN[1]],
 };
 
 const assessment: ArticleAssessment = {

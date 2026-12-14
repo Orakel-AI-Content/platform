@@ -10,13 +10,22 @@
 // que os precedia e sobreviveu (no início, se nenhum). Slug, autores, taxonomias, capa e datas
 // são os da versão devolvida.
 //
-// Como na escrita, o schema da saída deriva dos blocos do @orakel/content-model/v1 e fica aqui;
-// o `outputSchema` da receita aceita todo tipo que o motor escreve, e a etapa pede ao modelo o
+// Como na escrita, o modelo lê e escreve o texto rico em Markdown restrito (`rich-markdown.ts`):
+// o artigo atual vai ao pedido já convertido (`toModelBlock`), e a etapa converte a resposta de
+// volta e a confere pelos blocos do @orakel/content-model/v1 (`toCorrectedBlocks`). O
+// `outputSchema` da receita aceita todo tipo que o motor escreve, e a etapa pede ao modelo o
 // schema estreitado aos tipos do pedido.
 import { ContentSchema, type Block, type Content } from '@orakel/content-model/v1';
 import { CORRECT_RECIPE_ID } from '@orakel/generator-contract';
 import { z } from 'zod';
-import { BLOCK_TYPES_HEADING, WRITTEN_BLOCKS, type WrittenBlockType } from './article-write.ts';
+import {
+  BLOCK_TYPES_HEADING,
+  MODEL_BLOCKS,
+  toModelBlock,
+  toWrittenBlocks,
+  type WrittenBlock,
+  type WrittenBlockType,
+} from './article-write.ts';
 import { REQUEST_LABEL } from './prompt.ts';
 import type { Recipe } from './recipe.ts';
 
@@ -25,28 +34,41 @@ export type ArticleVersion = Omit<Content, 'id'>;
 
 const BlockNumber = z.number().int().positive();
 
-/** Os blocos que o motor escreve, com o número opcional: com ele, mantido ou alterado; sem, novo. */
-const CORRECTED_BLOCKS = {
-  text: WRITTEN_BLOCKS.text.extend({ n: BlockNumber.optional() }),
-  toc: WRITTEN_BLOCKS.toc.extend({ n: BlockNumber.optional() }),
-  quote: WRITTEN_BLOCKS.quote.extend({ n: BlockNumber.optional() }),
-  faq: WRITTEN_BLOCKS.faq.extend({ n: BlockNumber.optional() }),
+/**
+ * Bloco corrigido no formato do modelo de conteúdo, com o número opcional: com ele, mantido ou
+ * alterado; sem, novo.
+ */
+export type CorrectedBlock = WrittenBlock & { n?: number };
+
+/** Os blocos que o motor escreve como o modelo os escreve, com o número opcional. */
+const CORRECTED_MODEL_BLOCKS = {
+  text: MODEL_BLOCKS.text.extend({ n: BlockNumber.optional() }),
+  toc: MODEL_BLOCKS.toc.extend({ n: BlockNumber.optional() }),
+  quote: MODEL_BLOCKS.quote.extend({ n: BlockNumber.optional() }),
+  faq: MODEL_BLOCKS.faq.extend({ n: BlockNumber.optional() }),
 } as const satisfies Record<WrittenBlockType, z.ZodType>;
 
-export type CorrectedBlock = z.infer<(typeof CORRECTED_BLOCKS)[WrittenBlockType]>;
+/** Bloco corrigido como o modelo o escreve. */
+export type CorrectedModelBlock = z.infer<(typeof CORRECTED_MODEL_BLOCKS)[WrittenBlockType]>;
 
+type Seo = { title?: string | undefined; description?: string | undefined } | undefined;
+
+/** A saída da receita, como o modelo a escreve. */
 export type ArticleCorrectOutput = {
   title: string;
   description: string;
-  seo?: { title?: string | undefined; description?: string | undefined } | undefined;
-  blocks: CorrectedBlock[];
+  seo?: Seo;
+  blocks: CorrectedModelBlock[];
 };
+
+/** O artigo corrigido no formato do modelo de conteúdo, como o `mergeCorrection` o recebe. */
+export type CorrectedArticle = Omit<ArticleCorrectOutput, 'blocks'> & { blocks: CorrectedBlock[] };
 
 /** O schema da saída com o corpo restrito aos tipos dados (ao menos um). */
 export function articleCorrectSchema(
   types: readonly [WrittenBlockType, ...WrittenBlockType[]],
 ): z.ZodType<ArticleCorrectOutput> {
-  const [first, ...rest] = types.map((type) => CORRECTED_BLOCKS[type]);
+  const [first, ...rest] = types.map((type) => CORRECTED_MODEL_BLOCKS[type]);
   return z.object({
     title: z.string().trim().min(1),
     description: z.string().trim().min(1),
@@ -61,6 +83,23 @@ export function articleCorrectSchema(
 }
 
 export const ArticleCorrectOutputSchema = articleCorrectSchema(['text', 'toc', 'quote', 'faq']);
+
+/**
+ * A saída do modelo no formato do modelo de conteúdo: os blocos convertidos do Markdown e
+ * conferidos, cada um com o número que o modelo deu. Devolve os problemas quando algum não passa.
+ */
+export function toCorrectedArticle(
+  output: ArticleCorrectOutput,
+): { ok: true; article: CorrectedArticle } | { ok: false; issues: string[] } {
+  // A conversão monta cada bloco de novo, sem o número; ele volta abaixo, pela posição.
+  const converted = toWrittenBlocks(output.blocks);
+  if (!converted.ok) return converted;
+  const blocks = converted.blocks.map((block, index): CorrectedBlock => {
+    const n = output.blocks[index]?.n;
+    return n === undefined ? block : { ...block, n };
+  });
+  return { ok: true, article: { ...output, blocks } };
+}
 
 export const COMMENT_HEADING = 'Comentário de quem revisou';
 export const ARTICLE_HEADING = 'Artigo atual';
@@ -100,6 +139,18 @@ export function currentArticle(version: ArticleVersion, types: readonly WrittenB
   };
 }
 
+/** O artigo atual como o modelo o lê: os blocos com o número e o texto rico em Markdown. */
+export function articleForModel(version: ArticleVersion, types: readonly WrittenBlockType[]) {
+  const article = currentArticle(version, types);
+  return {
+    ...article,
+    blocks: article.blocks.map((block) => ({
+      n: block.n,
+      ...toModelBlock(block as WrittenBlock),
+    })),
+  };
+}
+
 export type CorrectRequestInputs = {
   comment: string;
   version: ArticleVersion;
@@ -113,7 +164,7 @@ export type CorrectRequestInputs = {
 export function correctRequest({ comment, version, blockTypes }: CorrectRequestInputs): string {
   return [
     `## ${COMMENT_HEADING}\n${oneLine(comment)}`,
-    `## ${ARTICLE_HEADING}\n${JSON.stringify(currentArticle(version, blockTypes))}`,
+    `## ${ARTICLE_HEADING}\n${JSON.stringify(articleForModel(version, blockTypes))}`,
     `## ${BLOCK_TYPES_HEADING}\n${blockTypes.map((type) => `- ${type}`).join('\n')}`,
   ].join('\n\n');
 }
@@ -132,7 +183,7 @@ export type MergeResult = { ok: true; content: ArticleVersion } | { ok: false; i
  */
 export function mergeCorrection(
   version: ArticleVersion,
-  corrected: ArticleCorrectOutput,
+  corrected: CorrectedArticle,
   types: readonly WrittenBlockType[],
 ): MergeResult {
   const allowed = new Set<string>(types);
@@ -198,7 +249,7 @@ export function mergeCorrection(
 
 export const articleCorrectRecipe: Recipe<ArticleCorrectOutput> = {
   id: CORRECT_RECIPE_ID,
-  version: 1,
+  version: 2,
   requiredSections: ['theme_audience', 'editorial_style'],
   outputSchema: ArticleCorrectOutputSchema,
   instructions: [
@@ -207,6 +258,7 @@ export const articleCorrectRecipe: Recipe<ArticleCorrectOutput> = {
     'Cada bloco do artigo atual tem um número `n`: para manter ou alterar um bloco, devolva-o com o mesmo `n`; bloco novo vai sem `n`; bloco que não voltar é removido.',
     `\`blocks\` só usa os tipos de "${BLOCK_TYPES_HEADING}". Imagens e outros blocos fora da lista não aparecem no artigo atual e são preservados: não os recrie nem os descreva.`,
     '`title` e `description` são o título e o resumo do artigo, corrigidos se o comentário pedir; `seo` traz o título e a descrição para buscadores só quando eles mudam.',
+    'O texto dos blocos está em Markdown (`markdown` do texto, `text` da citação e `answer` do FAQ) e volta no mesmo Markdown, que só usa: `## ` e `### ` no início da linha, parágrafos separados por linha em branco, itens com `- ` ou `1. `, `**negrito**`, `*itálico*`, `` `código` `` e `[texto](endereço)`. Nada de HTML. A citação e a resposta do FAQ têm uma linha só.',
     'Não acrescente fatos nem links que não estejam no artigo atual ou no comentário.',
     'Siga o tema e o público e a linha editorial do perfil. Escreva em português do Brasil.',
   ].join('\n'),
