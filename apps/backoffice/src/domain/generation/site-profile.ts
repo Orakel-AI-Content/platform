@@ -7,7 +7,7 @@ import { siteProfiles, sites } from '../../db/schema/index.ts';
 import { requireRole, type Actor } from '../access/rbac.ts';
 
 // Perfil do site para a geração (workspace#165, R1): uma linha por site, sem versão, que
-// substitui o contexto editorial (`editorial-contexts.ts`, até a workspace#188). Não vai
+// substituiu o contexto editorial antigo (removido na workspace#188). Não vai
 // para o site: gravar não registra mudança pendente. Escrever exige `content.write`, como os
 // textos institucionais. O motor recebe o `Profile` do contrato, lido do banco a cada pedido.
 
@@ -111,7 +111,7 @@ export async function saveSiteProfile(
 
 /**
  * Perfil do site no formato do motor, lido do banco agora: site sem perfil devolve `{}`.
- * Sem ator, como `currentEditorialContext`: a permissão fica em quem dispara a geração.
+ * Sem ator: a permissão fica em quem dispara a geração.
  */
 export async function siteProfileForGenerator(db: Executor, siteId: string): Promise<Profile> {
   const row = await read(db, siteId);

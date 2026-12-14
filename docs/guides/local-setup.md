@@ -236,7 +236,7 @@ no `.env.local` e suba com `LOCAL_INFRA_DRIVER=tofu LOCAL_INFRA_FAIL_STEP= pnpm 
 
 A aba Geração de cada site (`/sites/<site>/geracao`) dispara um artigo por tema; o
 `backoffice-worker` chama o LLM e o artigo vai para a fila de revisão (ADRs 0018 e 0019 do
-backoffice). O site precisa de um contexto editorial (aba Contextos) e de um autor.
+backoffice). O site precisa de um autor.
 
 - **Modo `fixture` (padrão):** os processos do backoffice no compose local sobem com
   `LLM_MODEL=fixture`, mesmo que o `.env.local` aponte para o provedor ou não defina
