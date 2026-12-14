@@ -250,21 +250,12 @@ backoffice). O site precisa de um autor.
   preço do modelo fica no `LLM_PRICING`; modelo fora da tabela aparece sem custo.
 - **Limite de gasto (RN-GEN-07):** fica no provedor, não no código. No Console da Anthropic,
   crie uma chave num workspace só da geração local e defina o limite de gasto mensal do
-  workspace (Settings → Limits); ao atingir o limite, as chamadas são recusadas e a execução
-  aparece como falha na lista.
-- **Rodada com o LLM real:** suba a pilha com o modelo no shell, que vale para os processos
-  do backoffice e tem precedência sobre o `.env.local`:
+  workspace (Settings → Limits); ao atingir o limite, as chamadas são recusadas.
+- **Rodada com o LLM real:** suba a pilha com o modelo no shell, que tem precedência sobre o
+  `.env.local`, e com a `GENERATOR_LLM_API_KEY` no `.env.local`:
 
   ```sh
   LOCAL_LLM_MODEL=anthropic:claude-haiku-5-5 pnpm local:up
-  ```
-
-  Dispare os temas pela aba Geração e acompanhe custo e tokens na lista. Para conferir por
-  site:
-
-  ```sh
-  infra/local/compose.sh exec postgres psql -U orakel -d orakel -c \
-    "SELECT site_id, status, count(*), sum(cost_usd) FROM generation_runs GROUP BY 1, 2 ORDER BY 1, 2"
   ```
 
   Volte ao fixture com `pnpm local:up` sem a variável antes de rodar o E2E.
@@ -272,9 +263,9 @@ backoffice). O site precisa de um autor.
 ### Motor de geração
 
 O motor (`generator`, ADR 0034) sobe com a pilha, só na rede `orakel-internal` e sem porta no
-host, como na VPS. Ele também usa `fixture` por padrão, pelo mesmo `LOCAL_LLM_MODEL`. Na rodada
-com o LLM real, ele lê a própria chave, `GENERATOR_LLM_API_KEY` no `.env.local`, separada da
-`LLM_API_KEY` do Backoffice. As chaves dos outros provedores de texto,
+host, como na VPS. Ele usa `fixture` por padrão, pelo `LOCAL_LLM_MODEL`. Na rodada com o LLM
+real, ele lê a chave dele, `GENERATOR_LLM_API_KEY` no `.env.local`. As chaves dos outros
+provedores de texto,
 `GENERATOR_OPENAI_API_KEY` e `GENERATOR_OPENROUTER_API_KEY`, são opcionais e ficam no mesmo
 arquivo. O `GENERATOR_SERVICE_TOKEN` do `.env.example` é a credencial com
 que o Backoffice o chama; um `.env.local` antigo sem ela faz o `compose.sh` listá-la como

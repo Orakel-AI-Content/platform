@@ -3,7 +3,6 @@ import * as z from 'zod';
 import { PipelineIdSchema } from '@orakel/generator-contract';
 
 import { INFRA_RESOURCE_STEPS } from './db/schema/index.ts';
-import { PricingTableSchema } from './domain/generation/pricing.ts';
 
 // Única leitura de process.env da unidade (convenção da raiz). Falha no boot com a lista
 // do que falta. Lido sob demanda, para o `next build` não exigir as variáveis.
@@ -24,25 +23,6 @@ const whenValid =
   (...fields: string[]) =>
   (payload: z.core.ParsePayload): boolean =>
     !payload.issues.some((issue) => fields.includes(String(issue.path?.[0])));
-
-/** Modelo da geração: `fixture` (sem rede, para os testes) ou `anthropic:<modelo>`. */
-export const DEFAULT_LLM_MODEL = 'anthropic:claude-haiku-5-5';
-const llmModel = z
-  .string()
-  .regex(/^(fixture|anthropic:[a-z0-9][a-z0-9.-]*)$/, 'Use fixture ou anthropic:<modelo>');
-
-/** Tabela de preços em JSON (`{"anthropic:claude-haiku-5-5":{"input":0.1,"output":0.5}}`). */
-const llmPricing = z
-  .string()
-  .transform((value, ctx) => {
-    try {
-      return JSON.parse(value) as unknown;
-    } catch {
-      ctx.addIssue({ code: 'custom', message: 'Use um JSON válido' });
-      return z.NEVER;
-    }
-  })
-  .pipe(PricingTableSchema);
 
 const EnvObjectSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -67,10 +47,6 @@ const EnvObjectSchema = z.object({
   HEARTBEAT_BASE_URL: z.union([z.url(), z.literal('')]).optional(),
   /** Só no E2E local: liga a página /teste-de-erro, que lança erro de propósito (#77). */
   E2E_ERROR_ROUTE: z.stringbool().default(false),
-  /** Geração básica (workspace#23): modelo, chave do provedor (só no .env.local) e preços. */
-  LLM_MODEL: blankAsUndefined(llmModel.default(DEFAULT_LLM_MODEL)),
-  LLM_API_KEY: optional(z.string().min(1)),
-  LLM_PRICING: blankAsUndefined(llmPricing.default({})),
   /**
    * Backoffice-web visto pelo backoffice-worker, na rede `internal`: o comando de diagnóstico de
    * erros (src/bin/error-test.ts) chama a rota de teste por ele.
@@ -102,14 +78,7 @@ const EnvObjectSchema = z.object({
   ),
 });
 
-export const EnvSchema = EnvObjectSchema.refine(
-  (env) => env.LLM_MODEL === 'fixture' || env.LLM_API_KEY !== undefined,
-  {
-    message: 'Defina LLM_API_KEY, ou LLM_MODEL=fixture para gerar sem LLM',
-    path: ['LLM_API_KEY'],
-    when: whenValid('LLM_MODEL'),
-  },
-);
+export const EnvSchema = EnvObjectSchema;
 
 export type Env = z.infer<typeof EnvSchema>;
 
