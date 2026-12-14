@@ -160,8 +160,8 @@ leading-normal`, antialiased, com o texto em `text-gray-600 dark:text-gray-400` 
   (nós `title`, desenhados pelo `MenuGroup`, cada um uma lista nomeada pelo título), todos no
   mesmo `nav "Áreas do site"`: **Site** (Visão geral, Configuração do site, Mudanças
   pendentes), **Conteúdo** (Conteúdos, Revisão, Mídia), **Estrutura** (Autores, Taxonomias,
-  Menus, Textos institucionais), **Geração** (Contextos editoriais, Geração) e **Análise**
-  (Audiência). Grupo sem item visível para o papel não aparece; recolhida, a barra esconde os
+  Menus, Textos institucionais), **Geração** (Perfil do site, Instruções extras, Pautas, Custo
+  da geração) e **Análise** (Audiência). Grupo sem item visível para o papel não aparece; recolhida, a barra esconde os
   títulos e fica só com os ícones. A barra marca o item pelo endereço (`activeNavigationKey`,
   pelo primeiro segmento depois do site, com `usePathname`), com `aria-current="page"`, também
   nas telas de item. O seletor

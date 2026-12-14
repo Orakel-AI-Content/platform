@@ -11,7 +11,6 @@ import type { Actor } from '@/domain/access/rbac.ts';
 import { createAuthor, updateAuthor } from '@/domain/content/authors.ts';
 import { createMenu, updateMenu } from '@/domain/content/menus.ts';
 import { createTaxonomy, updateTaxonomy } from '@/domain/content/taxonomies.ts';
-import { createEditorialContext } from '@/domain/generation/editorial-contexts.ts';
 import {
   saveExtraInstructions,
   type ExtraInstructionKind,
@@ -19,8 +18,8 @@ import {
 import { saveSiteProfile, type SiteProfileInput } from '@/domain/generation/site-profile.ts';
 import { updateInstitutionalTexts, type InstitutionalTexts } from '@/domain/sites/sites.ts';
 
-// Ações das telas de autores, taxonomias, menus, textos institucionais, contextos editoriais,
-// perfil do site e instruções extras: validação, permissão (content.write) e unicidade ficam no domínio; aqui só a
+// Ações das telas de autores, taxonomias, menus, textos institucionais, perfil do site e
+// instruções extras: validação, permissão (content.write) e unicidade ficam no domínio; aqui só a
 // tradução do Result.
 // O valor chega do formulário sem tipo garantido; o domínio valida pelo schema.
 
@@ -134,15 +133,5 @@ export async function saveExtraInstructionsAction(siteId: string, value: unknown
       ),
     listPath(siteId, 'instrucoes'),
     'Instruções salvas.',
-  );
-}
-
-/** Grava a versão N+1 do contexto editorial do site (as anteriores ficam intactas). */
-export async function createEditorialContextAction(siteId: string, value: unknown) {
-  const body = (value as { body?: unknown } | null)?.body;
-  return run(
-    (tx, actor) => createEditorialContext(tx, actor, siteId, typeof body === 'string' ? body : ''),
-    listPath(siteId, 'contextos'),
-    'Contexto editorial salvo.',
   );
 }

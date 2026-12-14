@@ -234,12 +234,20 @@ no `.env.local` e suba com `LOCAL_INFRA_DRIVER=tofu LOCAL_INFRA_FAIL_STEP= pnpm 
 
 ## Geração
 
-Só o motor (`generator`, ADR 0034) fala com o LLM; o Backoffice o chama e não tem chave de
-provedor. O `LLM_MODEL` e as chaves do `.env.local` valem só para o motor.
+A aba Geração de cada site (`/sites/<site>/geracao`) dispara um artigo por tema; o
+`backoffice-worker` chama o LLM e o artigo vai para a fila de revisão (ADRs 0018 e 0019 do
+backoffice). O site precisa de um autor.
 
-- **Modo `fixture` (padrão):** o motor do compose local sobe com `LLM_MODEL=fixture`, mesmo que
-  o `.env.local` aponte para o provedor ou não defina `LLM_MODEL`, e responde sem rede. É o modo
-  do E2E e do CI.
+- **Modo `fixture` (padrão):** os processos do backoffice no compose local sobem com
+  `LLM_MODEL=fixture`, mesmo que o `.env.local` aponte para o provedor ou não defina
+  `LLM_MODEL`, e o worker responde sem rede. O `db:migrate` e o `db:seed` que rodam no host
+  (`pnpm local:up` e `pnpm local:seed`) seguem a mesma regra. É o modo do E2E
+  (`pnpm local:e2e:area geracao`) e do CI. O tema `fixture-saida-invalida` exercita a falha.
+  Para o fixture ter custo na lista, o `LLM_PRICING` do `.env.local` precisa da entrada
+  `fixture`, como no `.env.example`.
+- **Chave do provedor:** `LLM_API_KEY=<chave da Anthropic>` no `.env.local`, nunca em outro
+  arquivo (é lida por `src/env.ts` e passada ao provedor; `ANTHROPIC_API_KEY` é ignorada). O
+  preço do modelo fica no `LLM_PRICING`; modelo fora da tabela aparece sem custo.
 - **Limite de gasto (RN-GEN-07):** fica no provedor, não no código. No Console da Anthropic,
   crie uma chave num workspace só da geração local e defina o limite de gasto mensal do
   workspace (Settings → Limits); ao atingir o limite, as chamadas são recusadas.

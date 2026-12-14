@@ -8,7 +8,6 @@ import type { Db } from '../../src/db/client.ts';
 import { editorialContexts, pendingChanges, siteProfiles } from '../../src/db/schema/index.ts';
 import { readFixture } from '../../src/bin/seed.ts';
 import { SYSTEM_ACTOR, type Actor } from '../../src/domain/access/rbac.ts';
-import { createEditorialContext } from '../../src/domain/generation/editorial-contexts.ts';
 import {
   getSiteProfile,
   saveSiteProfile,
@@ -141,14 +140,13 @@ describe('cópia do contexto editorial na migração', () => {
       .select()
       .from(editorialContexts)
       .orderBy(asc(editorialContexts.siteId), asc(editorialContexts.version));
+  // A tabela antiga só existe para a migração ler: as linhas entram direto pelo schema.
+  const write = (version: number, body: string, createdBy: string) =>
+    db.insert(editorialContexts).values({ siteId: 'exemplo-a', version, body, createdBy });
 
   it('copia a versão de maior número, idêntica, e deixa sem perfil o site sem contexto', async () => {
-    const write = (body: string, email: string) =>
-      db.transaction((tx) =>
-        createEditorialContext(tx, { email, roles: ['editor'] }, 'exemplo-a', body),
-      );
-    await write('Tom leve.', 'primeira@exemplo.com');
-    await write('Tom sério.\n\nCom parágrafos.', 'segunda@exemplo.com');
+    await write(1, 'Tom leve.', 'primeira@exemplo.com');
+    await write(2, 'Tom sério.\n\nCom parágrafos.', 'segunda@exemplo.com');
     const before = await contexts();
 
     await backfill();
@@ -168,7 +166,7 @@ describe('cópia do contexto editorial na migração', () => {
   });
 
   it('rodar de novo não duplica nem sobrescreve o perfil já existente', async () => {
-    await db.transaction((tx) => createEditorialContext(tx, editor, 'exemplo-a', 'Tom leve.'));
+    await write(1, 'Tom leve.', editor.email);
     await backfill();
     await save('exemplo-a', { editorialStyle: 'Editado depois.' });
 
