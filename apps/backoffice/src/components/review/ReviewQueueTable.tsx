@@ -45,8 +45,6 @@ const LIST: ListConfig = {
 const OPINION: Record<OpinionOutlook, { text: string; color: StateTagColor }> = {
   favoravel: { text: 'Favorável', color: 'bg-success' },
   com_ressalvas: { text: 'Com ressalvas', color: 'bg-warning' },
-  pendente: { text: 'Pendente', color: 'bg-info' },
-  falha: { text: 'Falhou', color: 'bg-error' },
   ausente: { text: 'Sem parecer', color: 'bg-gray-400' },
 };
 

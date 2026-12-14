@@ -23,7 +23,6 @@ import { assessmentFor } from '@/domain/reviews/assessments.ts';
 import { reviewConfirmations } from '@/domain/reviews/confirmations.ts';
 import { linkCheckFor } from '@/domain/reviews/link-checks.ts';
 import { OPINION_POINTS } from '@/domain/reviews/opinion.ts';
-import { opinionFor } from '@/domain/reviews/opinions.ts';
 import { REVIEW_CHECKLIST, reviewChanges, reviewChecks } from '@/domain/reviews/reviews.ts';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageMeta } from '@/components/shared/PageMeta';
@@ -111,25 +110,16 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
   const target = { siteId, contentId, version: latest.version };
   // O custo (#1125), as fontes (#1177) e as sugestões (#1178) vêm do motor, junto das demais
   // leituras; a falha dele fica nos blocos. Fontes e sugestões saem da mesma resposta.
-  const [checks, links, opinion, assessment, confirmations, changes, cost, research] =
-    await Promise.all([
-      reviewChecks(db, actor, siteId, contentId),
-      linkCheckFor(db, actor, target),
-      opinionFor(db, actor, target),
-      assessmentFor(db, actor, target),
-      reviewConfirmations(db, actor, siteId, contentId, latest.version),
-      reviewChanges(db, actor, siteId, contentId),
-      readArticleCost(siteId, contentId),
-      readContentResearch(siteId, contentId),
-    ]);
-  if (
-    !checks.ok ||
-    !links.ok ||
-    !opinion.ok ||
-    !assessment.ok ||
-    !confirmations.ok ||
-    !changes.ok
-  ) {
+  const [checks, links, assessment, confirmations, changes, cost, research] = await Promise.all([
+    reviewChecks(db, actor, siteId, contentId),
+    linkCheckFor(db, actor, target),
+    assessmentFor(db, actor, target),
+    reviewConfirmations(db, actor, siteId, contentId, latest.version),
+    reviewChanges(db, actor, siteId, contentId),
+    readArticleCost(siteId, contentId),
+    readContentResearch(siteId, contentId),
+  ]);
+  if (!checks.ok || !links.ok || !assessment.ok || !confirmations.ok || !changes.ok) {
     return noRead;
   }
   // "O que mudou" só com base (#768): na primeira revisão, nenhuma leitura a mais.
@@ -221,9 +211,7 @@ export default async function ReviewPage({ params, searchParams }: Params & Sear
         canAmend={canAmend}
         opinion={
           // Só informa (workspace#94 e #172): fica fora de `blocked`, que só olha as checagens.
-          // Com a avaliação do motor, ela toma o lugar do parecer antigo.
           <ReviewOpinion
-            state={opinion.value}
             assessment={assessment.value}
             points={OPINION_POINTS.map(({ key, label }) => ({ key, label }))}
           />

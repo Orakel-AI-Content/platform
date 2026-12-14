@@ -22,7 +22,6 @@ import { RECONCILE_PREVIEW_TASK } from '../domain/preview/preview.ts';
 import { CHECK_RELEASE_IMAGE_TASK, RELEASE_RUN_TASK } from '../domain/releases/releases.ts';
 import { REQUEST_CORRECTION_TASK } from '../domain/reviews/correction-requests.ts';
 import { LINK_CHECK_TASK } from '../domain/reviews/link-checks.ts';
-import { REVIEW_OPINION_TASK } from '../domain/reviews/opinions.ts';
 import type { WorkerRemover, ZoneChecker } from '../lib/cloudflare.ts';
 import { DEPLOY_PROBE_TASK } from './tasks/deploy-probe.ts';
 import { ERROR_TEST_BUILD_RUNNER_TASK, ERROR_TEST_WORKER_TASK } from './tasks/error-test.ts';
@@ -172,7 +171,7 @@ describe('backoffice-worker', () => {
     expect(tasks[LINK_CHECK_TASK]).toBeTypeOf('function');
   });
 
-  it('registra a geração, a correção e o parecer automáticos no worker, com o modelo e a rota interna', () => {
+  it('registra a geração e a correção automáticas no worker, com o modelo e a rota interna', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
@@ -182,8 +181,7 @@ describe('backoffice-worker', () => {
       briefDispatch: { produce: null, pipelineId: 'example' },
     });
 
-    expect(REVIEW_OPINION_TASK).toBe('review-opinion');
-    expect(tasks[REVIEW_OPINION_TASK]).toBeTypeOf('function');
+    expect(tasks['review-opinion']).toBeUndefined();
     expect(CORRECT_ARTICLE_TASK).toBe('correct-article');
     expect(tasks[GENERATE_ARTICLE_TASK]).toBeTypeOf('function');
     expect(tasks[CORRECT_ARTICLE_TASK]).toBeTypeOf('function');
