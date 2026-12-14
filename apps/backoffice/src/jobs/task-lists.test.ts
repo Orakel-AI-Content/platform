@@ -14,7 +14,6 @@ import type { BuildSettings } from '../domain/builds/plan.ts';
 import type { ContainerRuntime } from '../domain/builds/runtime.ts';
 import { CHECK_SITE_INFRA_TASK, CHECK_SITE_UP_TASK } from '../domain/builds/site-state.ts';
 import { resolveModel } from '../domain/generation/generate.ts';
-import { CORRECT_ARTICLE_TASK, GENERATE_ARTICLE_TASK } from '../domain/generation/runs.ts';
 import { RESTORE_MEDIA_TASK } from '../domain/media/schedule.ts';
 import type { ObjectStore } from '../domain/media/store.ts';
 import { EMPTY_SITE_MEDIA_TASK } from '../domain/media/variants.ts';
@@ -171,7 +170,7 @@ describe('backoffice-worker', () => {
     expect(tasks[LINK_CHECK_TASK]).toBeTypeOf('function');
   });
 
-  it('registra a geração e a correção automáticas no worker, com o modelo e a rota interna', () => {
+  it('registra só a correção pelo motor no worker, sem as rotinas antigas', () => {
     const tasks = workerTasks({
       db: {} as Db,
       store: {} as ObjectStore,
@@ -182,9 +181,8 @@ describe('backoffice-worker', () => {
     });
 
     expect(tasks['review-opinion']).toBeUndefined();
-    expect(CORRECT_ARTICLE_TASK).toBe('correct-article');
-    expect(tasks[GENERATE_ARTICLE_TASK]).toBeTypeOf('function');
-    expect(tasks[CORRECT_ARTICLE_TASK]).toBeTypeOf('function');
+    expect(tasks['generate-article']).toBeUndefined();
+    expect(tasks['correct-article']).toBeUndefined();
     expect(REQUEST_CORRECTION_TASK).toBe('request-correction');
     expect(tasks[REQUEST_CORRECTION_TASK]).toBeTypeOf('function');
   });

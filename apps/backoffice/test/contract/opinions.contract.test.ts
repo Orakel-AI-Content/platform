@@ -14,14 +14,12 @@ import {
 } from '../../src/domain/content/contents.ts';
 import { importSnapshot } from '../../src/domain/import/import-snapshot.ts';
 import { assessmentFor } from '../../src/domain/reviews/assessments.ts';
-import { listReviewOpinions } from '../../src/domain/reviews/opinions.ts';
 import { returnVersion } from '../../src/domain/reviews/reviews.ts';
 import { resetDatabase, setupDatabase } from './helpers.ts';
 
 // Parecer da revisão sem a chamada própria do Backoffice (workspace#188): enviar, corrigir na
 // revisão e reenviar não gravam parecer em `review_opinions` nem enfileiram `review-opinion`; a
-// versão escrita à mão fica sem avaliação (parecer `ausente`). A lista de pareceres antigos
-// (#796) ainda lê a tabela até sair com a tela `geracao` (#1311).
+// versão escrita à mão fica sem avaliação (parecer `ausente`).
 
 let db: Db;
 let close: () => Promise<void>;
@@ -156,78 +154,5 @@ describe('parecer da revisão sem a chamada antiga (workspace#188)', () => {
     expect(again.ok).toBe(true);
     expect(await opinionRows()).toEqual([]);
     expect(await opinionJobs()).toEqual([]);
-  });
-});
-
-describe('lista de pareceres do site (#796)', () => {
-  it('lista os pareceres antigos do site, o mais recente primeiro, com título, versão e o custo da chamada', async () => {
-    const first = await submitContentOne();
-    const copied = await amend(first, { publishedAt: '2026-12-01T12:00:00-03:00' });
-    const older = new Date('2026-11-13T12:00:00Z');
-    const newer = new Date('2026-11-14T12:00:00Z');
-    await db.insert(reviewOpinions).values([
-      {
-        siteId: SITE,
-        contentId: 1,
-        version: first.version,
-        status: 'ok',
-        opinion: {},
-        provider: 'fixture',
-        model: 'fixture',
-        inputTokens: 100,
-        outputTokens: 50,
-        costUsd: 0.000035,
-        durationMs: 12,
-        requestedAt: older,
-        finishedAt: older,
-      },
-      {
-        siteId: SITE,
-        contentId: 1,
-        version: copied.version,
-        status: 'pendente',
-        requestedAt: newer,
-      },
-    ]);
-
-    const listed = await listReviewOpinions(db, revisor, SITE);
-
-    expect(listed).toEqual({
-      ok: true,
-      value: [
-        expect.objectContaining({
-          contentId: 1,
-          contentTitle: 'Guia revisado',
-          version: copied.version,
-          status: 'pendente',
-          costUsd: null,
-        }),
-        {
-          contentId: 1,
-          contentTitle: 'Guia revisado',
-          version: first.version,
-          status: 'ok',
-          copiedFromVersion: null,
-          provider: 'fixture',
-          model: 'fixture',
-          inputTokens: 100,
-          outputTokens: 50,
-          costUsd: 0.000035,
-          durationMs: 12,
-          requestedAt: older,
-        },
-      ],
-    });
-  });
-
-  it('só devolve os pareceres do site pedido; sem site.read, recusa', async () => {
-    const other = await importSnapshot(db, SYSTEM_ACTOR, await readFixture('exemplo-b'));
-    if (!other.ok) throw new Error(JSON.stringify(other.issues));
-    const target = await createAndSubmit();
-    await db.insert(reviewOpinions).values({ ...target, status: 'pendente' });
-
-    expect(await listReviewOpinions(db, revisor, 'exemplo-b')).toEqual({ ok: true, value: [] });
-    const denied = await listReviewOpinions(db, { email: 'ninguem@orakel.local', roles: [] }, SITE);
-    expect(denied.ok).toBe(false);
   });
 });

@@ -32,7 +32,6 @@ const groups = ({ configure = false, write = false } = {}) => [
       ...(write ? ['Perfil do site', 'Instruções extras'] : []),
       'Contextos editoriais',
       'Pautas',
-      'Geração',
       'Custo da geração',
     ],
   ],
@@ -124,7 +123,6 @@ describe('navigationPath', () => {
       '/sites/exemplo-a/instrucoes',
       '/sites/exemplo-a/contextos',
       '/sites/exemplo-a/pautas',
-      '/sites/exemplo-a/geracao',
       '/sites/exemplo-a/custos',
       '/sites/exemplo-a/audiencia',
     ]);
@@ -148,7 +146,6 @@ describe('activeNavigationKey', () => {
     ['/sites/x/pautas', 'site.briefs'],
     ['/sites/x/pautas/nova', 'site.briefs'],
     ['/sites/x/pautas/4', 'site.briefs'],
-    ['/sites/x/geracao', 'site.generation'],
     ['/sites/x/custos', 'site.generationCost'],
     ['/sites/x/audiencia', 'site.audience'],
     ['/sites/x', 'site.overview'],

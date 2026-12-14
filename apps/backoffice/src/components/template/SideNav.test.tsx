@@ -37,7 +37,6 @@ const AREAS = [
   'Menus',
   'Contextos editoriais',
   'Pautas',
-  'Geração',
   'Custo da geração',
   'Audiência',
 ];
@@ -91,7 +90,6 @@ describe('SideNav', () => {
       '/sites/exemplo-a/menus',
       '/sites/exemplo-a/contextos',
       '/sites/exemplo-a/pautas',
-      '/sites/exemplo-a/geracao',
       '/sites/exemplo-a/custos',
       '/sites/exemplo-a/audiencia',
     ]);
@@ -134,7 +132,6 @@ describe('SideNav', () => {
       'Instruções extras',
       'Contextos editoriais',
       'Pautas',
-      'Geração',
       'Custo da geração',
       'Audiência',
     ]);

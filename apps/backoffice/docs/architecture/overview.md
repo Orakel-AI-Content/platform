@@ -21,12 +21,12 @@ flowchart LR
 
 ## Processos (uma imagem)
 
-| Processo             | Comando                                           | Faz                                                                                                                                                      |
-| -------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backoffice-web`     | `node .next/standalone/apps/backoffice/server.js` | UI e route handlers (API de exportação, saúde)                                                                                                           |
-| `backoffice-worker`  | `node src/bin/worker.ts`                          | Jobs gerais (imagens, publicação agendada, geração de artigos pela rota interna do gerador, ADR 0019) e, pelo cron, agregador e rodada diária da geração |
-| `build-runner`       | `node src/bin/build-runner.ts`                    | Tasks `build` e `rollback` (fila `build:<site>`), concorrência 2 (ADR 0008)                                                                              |
-| `backoffice-migrate` | `node src/bin/migrate.ts`                         | Migrações do Drizzle e do Graphile Worker; sai ao terminar                                                                                               |
+| Processo             | Comando                                           | Faz                                                                                                                        |
+| -------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `backoffice-web`     | `node .next/standalone/apps/backoffice/server.js` | UI e route handlers (API de exportação, saúde)                                                                             |
+| `backoffice-worker`  | `node src/bin/worker.ts`                          | Jobs gerais (imagens, publicação agendada, pedido de correção ao motor) e, pelo cron, agregador e rodada diária da geração |
+| `build-runner`       | `node src/bin/build-runner.ts`                    | Tasks `build` e `rollback` (fila `build:<site>`), concorrência 2 (ADR 0008)                                                |
+| `backoffice-migrate` | `node src/bin/migrate.ts`                         | Migrações do Drizzle e do Graphile Worker; sai ao terminar                                                                 |
 
 ## Fluxo gerado: Sites → exportação
 
@@ -73,8 +73,10 @@ Devolver com "Pedir correção automática" grava, na transação da devolução
 pipeline `correction`, com a versão devolvida, o comentário, o perfil, a instrução extra e os
 tipos de bloco, e grava o id da produção. Motor fora do ar ou não configurado fica no pedido, e
 o artigo continua devolvido. A versão corrigida chega pela rota interna de versões, e a fila a
-reconhece como a N+1 do `generator` sobre o pedido. A rotina antiga `correct-article` (ADR 0023)
-não é mais enfileirada e sai na workspace#188.
+reconhece como a N+1 do `generator` sobre o pedido; a marca de correção automática da fila e o
+comentário da devolução vêm só desse pedido (`motorCorrections`). A geração de uma chamada
+(`generate-article`, ADR 0019) e a correção antiga (`correct-article`, ADR 0023) saíram com a
+workspace#188.
 
 ## Regras
 
