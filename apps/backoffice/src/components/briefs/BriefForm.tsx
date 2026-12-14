@@ -7,7 +7,7 @@ import * as z from 'zod';
 import type { EntityFormResult } from '@/components/editorial/EntityForms';
 import type { PickerOption } from '@/components/forms/PickerFields';
 import { SchemaForm } from '@/components/forms/SchemaForm';
-import { authorField } from '@/components/generation/GenerationForm';
+import { authorField } from '@/components/briefs/authorField';
 import { pushSuccess } from '@/components/shared/ActionFeedback.tsx';
 import Alert from '@/components/ui/Alert';
 import Card from '@/components/ui/Card';

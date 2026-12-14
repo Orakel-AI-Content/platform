@@ -29,7 +29,7 @@ import { getEnv } from '@/env.ts';
 
 // Ações da tela Pautas (workspace#169, R1 e R2): permissão (content.write), tema vazio, autor de
 // outro site, pauta que já não aguarda e fila velha ficam no domínio, numa transação; aqui só a
-// tradução do Result, como em `geracao/actions.ts`. A fila não vai para o site: nada de mudança
+// tradução do Result, como nas ações das outras telas do site. A fila não vai para o site: nada de mudança
 // pendente. O valor chega do cliente sem tipo garantido; o domínio confere.
 
 const NO_SESSION = 'Sessão inválida; entre de novo.';

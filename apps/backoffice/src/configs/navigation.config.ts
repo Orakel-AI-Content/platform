@@ -137,8 +137,6 @@ const navigationConfig: NavigationTree[] = [
     // Fila de pautas do site (workspace#169): ver é site.read; cadastrar, editar, excluir e
     // ordenar, content.write.
     siteArea('site.briefs', 'pautas', 'Pautas', 'siteBriefs'),
-    // Disparo e acompanhamento da geração (R1, R5): ver é site.read; disparar, content.write.
-    siteArea('site.generation', 'geracao', 'Geração', 'siteGeneration'),
     // Custo das gerações do site no mês, lido do motor (workspace#167): ver é site.read.
     siteArea('site.generationCost', 'custos', 'Custo da geração', 'siteGenerationCost'),
   ]),

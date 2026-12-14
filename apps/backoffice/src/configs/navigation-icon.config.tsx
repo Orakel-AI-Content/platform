@@ -19,7 +19,6 @@ import {
   PiNotePencilDuotone,
   PiPackageDuotone,
   PiPlugsConnectedDuotone,
-  PiSparkleDuotone,
   PiSquaresFourDuotone,
   PiTagDuotone,
   PiUsersDuotone,
@@ -44,7 +43,6 @@ const navigationIcon = {
   siteExtraInstructions: <PiNotePencilDuotone aria-hidden />,
   siteEditorialContexts: <PiNotebookDuotone aria-hidden />,
   siteBriefs: <PiClipboardTextDuotone aria-hidden />,
-  siteGeneration: <PiSparkleDuotone aria-hidden />,
   siteGenerationCost: <PiCurrencyDollarDuotone aria-hidden />,
   siteAudience: <PiChartLineUpDuotone aria-hidden />,
 } as const satisfies Record<string, JSX.Element>;
