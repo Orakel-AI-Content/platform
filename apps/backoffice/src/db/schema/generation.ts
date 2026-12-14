@@ -54,7 +54,7 @@ export type GenerationKind = (typeof GENERATION_KINDS)[number];
  * devolvida) e a revisão `devolvido` que a pediu, com o contexto vigente se houver. Um CHECK
  * por tipo garante as colunas de cada um. Operacional: fora do snapshot. Prompt, provedor,
  * tokens, custo e duração ficam nulos enquanto `pendente`; o custo também fica nulo quando o
- * modelo não está em `LLM_PRICING`.
+ * modelo não tinha preço na tabela da geração antiga.
  */
 export const generationRuns = pgTable(
   'generation_runs',
@@ -152,7 +152,7 @@ export const reviewOpinions = pgTable(
     model: text(),
     inputTokens: integer(),
     outputTokens: integer(),
-    /** Em dólares; nulo quando o modelo não está em `LLM_PRICING`. */
+    /** Em dólares; nulo quando o modelo não tinha preço na tabela. */
     costUsd: numeric({ precision: 12, scale: 6, mode: 'number' }),
     durationMs: integer(),
     requestedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

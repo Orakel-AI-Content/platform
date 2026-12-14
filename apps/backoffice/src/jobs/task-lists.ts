@@ -2,7 +2,6 @@ import type { TaskList } from 'graphile-worker';
 
 import { AGGREGATE_AUDIENCE_TASK, AUDIENCE_QUEUE } from '../domain/audience/schedule.ts';
 import { DAILY_GENERATION_TASK } from '../domain/briefs/daily-round.ts';
-import type { GenerationSettings } from '../domain/generation/generate.ts';
 import { REPROCESS_TASK } from '../domain/media/reprocess.ts';
 import { RESTORE_MEDIA_TASK } from '../domain/media/schedule.ts';
 import { INGEST_TASK } from '../domain/media/upload.ts';
@@ -72,11 +71,7 @@ import {
 } from './tasks/weekly-issues-summary.ts';
 
 export type WorkerTaskDeps = MediaVariantsTaskDeps &
-  // Sem task que os use desde a #1311: saem com as variáveis LLM_* do worker (#1312).
-  { generation: GenerationSettings; api: { url: string; token: string } } & Pick<
-    CheckSiteInfraTaskDeps,
-    'zones'
-  > &
+  Pick<CheckSiteInfraTaskDeps, 'zones'> &
   Pick<NotifyNewIssuesTaskDeps, 'alerts'> &
   Pick<DailyGenerationTaskDeps, 'briefDispatch'> &
   Partial<Omit<AggregateAudienceTaskDeps, 'db'>>;

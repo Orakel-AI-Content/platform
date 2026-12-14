@@ -1,7 +1,6 @@
 import { run } from 'graphile-worker';
 
 import { getDb } from '../db/client.ts';
-import { resolveModel } from '../domain/generation/generate.ts';
 import { recoverInterruptedInfraRuns, WORKER_INFRA_RECOVERY } from '../domain/infra/schedule.ts';
 import { getEnv, getSentryAlertConfig, getZoneCheckEnv } from '../env.ts';
 import { produceArticle } from '../domain/generator/client.ts';
@@ -40,11 +39,6 @@ await runProcess('backoffice-worker', async (logger) => {
     taskList: workerTasks({
       db,
       store: s3ObjectStore(createS3Client(env)),
-      generation: {
-        model: resolveModel(env.LLM_MODEL, env.LLM_API_KEY),
-        pricing: env.LLM_PRICING,
-      },
-      api: { url: env.GENERATOR_API_URL, token: env.GENERATOR_TOKEN },
       briefDispatch: {
         produce: generator && ((request) => produceArticle(generator, request)),
         pipelineId: env.GENERATOR_ARTICLE_PIPELINE,

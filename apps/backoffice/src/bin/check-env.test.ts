@@ -25,7 +25,6 @@ const app = {
   S3_ACCESS_KEY_ID: 'k',
   S3_SECRET_ACCESS_KEY: 's',
   PREVIEW_BASE_URL: 'https://preview.orakel.example',
-  LLM_API_KEY: 'sk-ant-teste',
 };
 const accountId = 'a'.repeat(32);
 const worker = {
@@ -104,18 +103,6 @@ describe('checkEnv: ambiente de cada serviço com os schemas do boot', () => {
   // platform#1020: as regras cruzadas rodam mesmo com outro campo do schema inválido. Sem o `when`,
   // um campo ausente (issue que aborta, ao contrário de `min` ou `regex`) as fazia ser puladas.
   describe('lista numa rodada o campo inválido e o que a regra cruzada exige', () => {
-    it('web: a URL do banco ausente e a chave do provedor', () => {
-      expect(
-        checkEnv('backoffice-web', { ...app, DATABASE_URL: undefined, LLM_API_KEY: undefined }),
-      ).toEqual({
-        kind: 'invalid',
-        lines: [
-          expect.stringMatching(/^- DATABASE_URL: /),
-          expect.stringMatching(/^- LLM_API_KEY: /),
-        ],
-      });
-    });
-
     it('build-runner: o DOCKER_HOST ausente e um segredo do tofu', () => {
       expect(
         checkEnv('build-runner', {
@@ -151,8 +138,12 @@ describe('checkEnv: ambiente de cada serviço com os schemas do boot', () => {
 
   it('com a condição da regra cruzada inválida, só ela, sem o que a regra exigiria', () => {
     expect(
-      checkEnv('backoffice-web', { ...app, LLM_MODEL: 'gpt', LLM_API_KEY: undefined }),
-    ).toEqual({ kind: 'invalid', lines: [expect.stringMatching(/^- LLM_MODEL: /)] });
+      checkEnv('build-runner', {
+        ...buildRunner,
+        RELEASE_DRIVER: 'gitlab',
+        GITHUB_RELEASE_TOKEN: undefined,
+      }),
+    ).toEqual({ kind: 'invalid', lines: [expect.stringMatching(/^- RELEASE_DRIVER: /)] });
   });
 
   it('o web não exige o que só o worker usa', () => {
