@@ -127,13 +127,6 @@ const navigationConfig: NavigationTree[] = [
     siteArea('site.extraInstructions', 'instrucoes', 'Instruções extras', 'siteExtraInstructions', [
       'content.write',
     ]),
-    // Versões do contexto editorial da geração (RN-GEN-05): ler é site.read; criar, content.write.
-    siteArea(
-      'site.editorialContexts',
-      'contextos',
-      'Contextos editoriais',
-      'siteEditorialContexts',
-    ),
     // Fila de pautas do site (workspace#169): ver é site.read; cadastrar, editar, excluir e
     // ordenar, content.write.
     siteArea('site.briefs', 'pautas', 'Pautas', 'siteBriefs'),

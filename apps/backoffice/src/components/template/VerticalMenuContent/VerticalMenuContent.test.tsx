@@ -83,7 +83,6 @@ describe('VerticalMenuContent', () => {
       '/sites/exemplo%20b/institucionais',
       '/sites/exemplo%20b/perfil',
       '/sites/exemplo%20b/instrucoes',
-      '/sites/exemplo%20b/contextos',
       '/sites/exemplo%20b/pautas',
       '/sites/exemplo%20b/custos',
       '/sites/exemplo%20b/audiencia',
